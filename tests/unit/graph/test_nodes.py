@@ -9,9 +9,9 @@ def _stub(name: str) -> Node:
     return Node(name, lambda conn, ctx: None)
 
 
-def test_registry_has_ingest_sanitize_classify_then_name() -> None:
-    # SAN-001.4, CLS-002.2, NAME-002.1
-    assert [n.name for n in REGISTRY] == ["ingest", "sanitize", "classify", "name"]
+def test_registry_has_ingest_sanitize_classify_caption_then_name() -> None:
+    # SAN-001.4, CLS-002.2, CAP-001.2, NAME-002.1
+    assert [n.name for n in REGISTRY] == ["ingest", "sanitize", "classify", "caption", "name"]
 
 
 def test_pipeline_order_is_the_design_order() -> None:

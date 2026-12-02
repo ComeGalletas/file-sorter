@@ -135,13 +135,15 @@ def _assign(c: psycopg.Connection, scope: str, category_id: int | None, template
 # --- shape --------------------------------------------------------------------------------
 
 
-def test_0008_extends_0007_and_is_the_single_head(alembic_cfg: Config) -> None:
+def test_0008_extends_0007_and_the_chain_has_one_head(alembic_cfg: Config) -> None:
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_heads() == ["0008"]
+    assert len(script.get_heads()) == 1  # later migrations extend the chain (CAP-001.2.7)
     assert script.get_revision("0008").down_revision == "0007"
 
 
-def test_upgrade_adds_both_tables(conn: psycopg.Connection, schema: str) -> None:
+def test_upgrade_adds_both_tables(
+    conn: psycopg.Connection, schema: str, alembic_cfg: Config
+) -> None:
     assert _columns(conn, schema, "naming_templates") == TEMPLATE_COLUMNS
     assert _columns(conn, schema, "template_assignments") == ASSIGNMENT_COLUMNS
     for table, names in CHECKS.items():
@@ -156,7 +158,8 @@ def test_upgrade_adds_both_tables(conn: psycopg.Connection, schema: str) -> None
             (schema, table),
         ).fetchall()
         assert {n for (n,) in rows} == names
-    assert conn.execute("select version_num from alembic_version").fetchall() == [("0008",)]
+    head = ScriptDirectory.from_config(alembic_cfg).get_heads()
+    assert conn.execute("select version_num from alembic_version").fetchall() == [(head[0],)]
 
 
 def _db_shape(conn: psycopg.Connection) -> dict[str, str]:

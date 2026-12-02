@@ -159,7 +159,14 @@ class ScriptedVlm:
         body = json.loads(request.content)
         picture = Image.open(io.BytesIO(base64.b64decode(body["images"][0]))).convert("RGB")
         properties = body["format"]["properties"]
-        if "nsfw_level" in properties:
+        if "subject" in properties:  # CAP-001.2: the caption call, made-up text
+            answer = {
+                "subject": "plain shape",
+                "detail": "a flat colour field",
+                "caption": "A flat colour field.",
+                "tags": ["flat", "colour"],
+            }
+        elif "nsfw_level" in properties:
             level = "nudity" if picture.getpixel((0, 0))[0] > 128 else "safe"
             answer = {"observation": "synthetic cues", "nsfw_level": level, "traces": False}
         else:

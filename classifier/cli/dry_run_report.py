@@ -111,8 +111,9 @@ _RULES = "select id, axis, name, folder, min_score, branch, parent_id from categ
 def folder_resolver(conn: psycopg.Connection, config: Config) -> FolderOf:
     """`row -> proposed folder` from FOP-002.1's `result_folder` (CLI-005.D1); never stored.
 
-    For a `proposed` row it is the folder of its `proposed_path`. Empty for a row not `classified`
-    or `proposed` yet, or whose category was removed since (DB-003.D1).
+    For a `proposed` row it is the folder of its `proposed_path`. Empty for a row not `classified`,
+    `captioned` or `proposed` yet (`captioned` rows keep their classify columns, CAP-001.2), or
+    whose category was removed since (DB-003.D1).
     Any other problem raises `ReportFolderError`, a fixed text, unchained.
     """
     rules = [
@@ -134,7 +135,7 @@ def folder_resolver(conn: psycopg.Connection, config: Config) -> FolderOf:
     def folder_of(row: LedgerRow) -> str:
         if row.status == "proposed" and row.proposed_path:  # NAME-002.1.3: the name node's folder
             return PurePosixPath(row.proposed_path).parent.as_posix()
-        if row.status != "classified" or row.format is None:
+        if row.status not in ("classified", "captioned") or row.format is None:
             return ""
         fmt = formats.get(row.format)
         topic = by_name.get(row.topic) if row.topic is not None else None

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject",
+        "detail",
+        "caption",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "f5d4a370419df1b2b3bdfb01240777b5c699b305fc8d4b90730a505d6d809ef7"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "Caption this image.",
+    "prompt_source": {
+      "name": "caption_nsfw_v1",
+      "prompt": {
+        "alt": false,
+        "slots": {}
+      },
+      "sha256": "f72620123bc9cb46c631f47841942f8e7378c06c802a500d8172ee571a5ae5ab",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You describe one image for a personal file organizer, which builds a short file name from your answer. The image has already been filed as adult content. Answer only with the JSON asked for. Describe what is visibly depicted.\n\nWhen several images are given, they are the first, middle and last frames of one animated image: describe the animation as a whole.\n\nFIELDS:\n- subject: the main subject in one to three plain words, lowercase.\n- detail: a few words on the most distinctive feature, setting, outfit or pose.\n- caption: one short factual sentence describing the image.\n- tags: up to 8 short lowercase keywords, one or two words each.\n\nRULES:\n- Use neutral, non-graphic wording only, as in a museum catalogue: no explicit, crude or sexual terms, and no description of anatomy or acts. Prefer words such as \"figure\", \"portrait\", \"pose\", \"outfit\", \"setting\".\n- If a fictional character or a franchise is clearly recognizable, name it in subject or tags.\n- Never name a real person, even a famous one. Describe people generically (for example \"a person\", \"a woman in a dress\").\n- Never copy, quote or transcribe text that is visible in the image: no words, names, numbers, handles or addresses from signs, captions, screens or watermarks. Say only that text is present (for example \"a watermark\").\n- Do not guess ages, places, dates or identities that the picture does not show.\n"
+  },
+  "response": {
+    "created_at": "2026-12-02T06:10:45.814986272Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 64,
+    "eval_duration": 485399000,
+    "load_duration": 929385,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 23,
+    "prompt_eval_count": 1348,
+    "prompt_eval_duration": 467224000,
+    "response": "{\n  \"subject\": \"blue background\",\n  \"detail\": \"solid color, no objects\",\n  \"caption\": \"A solid blue background with no visible content.\",\n  \"tags\": [\"blue\", \"solid\", \"background\", \"empty\", \"color\", \"uniform\", \"blank\", \"screen\"]\n}",
+    "total_duration": 1054704894
+  }
+}

@@ -104,6 +104,16 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 
 - **NAME-002.D1 — the input status** (lead, 2026-11-15, confirmed by the human, 2026-11-15): `captioned`. M6 inserts `resolved` between them.
 - **NAME-002.D2 — `proposed_path`** (lead, confirmed by the human, 2026-11-15): relative to `results_root`, `[Adult/]<Topic|General>/<Format>[/Animated]/<name>` or `[Adult/]Unsorted/<name>`, with nested topics, built by FOP-002's `result_folder`.
+- **NAME-002.D3 — template precedence** (lead, 2026-11-15, confirmed by the human, 2026-12-02; on #260): the topic's assignment, then the format's, then the global row, then `naming.default_template` in code. DB-009 seeds the global row to `descriptive` (DB-009.D1). Adult rows use `naming.nsfw_template` when it is set (R-NAME-4).
+- **NAME-002.D4 — re-sanitize after a suffix** (lead, 2026-11-15, confirmed by the human, 2026-12-02; on #260): after `unique()` adds a suffix, the node re-runs the sanitize rules on the final name (R-SAN-7). `unique()` doesn't take the sanitize callable, and it gets `max_len=config.naming.max_len` (NAME-001.D7).
+- **NAME-002.D5 — building ahead of the caption node** (lead, 2026-12-02, confirmed by the human, 2026-12-02; on #260): the node is built against DESIGN §5's `caption` shape (`subject`, `detail`, `caption`, `tags`, and `prompt_version` per CAP-001.D3), with rows seeded in the unit and db tests. The PR opens only after CAP-001.2 (#255) merges, because the full-dry-run integration test needs the real caption node.
+- **NAME-002.D6 — a `captioned` row with no caption** (lead, 2026-12-02, confirmed by the human, 2026-12-02): `error`, with the fixed reason `name_caption_missing`. It never gets a fallback name, because CAP-001.2 sends caption failures to `error`, so such a row is a contract bug, not a normal case.
+- **NAME-002.D7 — a stored template that fails `parse()`** (lead, 2026-12-02, confirmed by the human, 2026-12-02): the row falls back to the default template, with one fixed-text warning carrying the `short_hash` and the template's name, never its text. There is no new `review_reason` value (DESIGN §5's enum) and no `needs_review`.
+- **NAME-002.D8 — `{topic}` and `{category}` on Unsorted rows** (lead, 2026-12-02, confirmed by the human, 2026-12-02): an unsorted row keeps its recorded topic (R-CLS-3). `{format}` is `unsorted`, and `{category}` follows R-NAME-2. The folder is still `[Adult/]Unsorted/` (R-CLS-5).
+- **NAME-002.D9 — every rule, entity included** (lead, 2026-12-02, confirmed by the human, 2026-12-02): both the render and the D4 re-sanitize run all the sanitize rules, the entity rule included (R-SAN-7: "all rules"). The entity detector is built once per node run. An entity outage fails the row with `ENTITY_UNAVAILABLE`, with no literal-and-regex-only fallback.
+- **NAME-002.D10 — names already taken** (lead, 2026-12-02, confirmed by the human, 2026-12-02): `unique()` also treats as taken the `proposed_path` of rows at `proposed` or `filed`, besides the run's set and the target folder on disk, so a second dry-run batch can't reuse a first batch's name.
+- **NAME-002.D11 — `files.template`** (lead, 2026-12-02, confirmed by the human, 2026-12-02): holds the template's name, not its text, so the name stays traceable after the text is edited.
+- **NAME-002.D12 — `{date}`** (lead, 2026-12-02, confirmed by the human, 2026-12-02): the sanitized working copy's `DateTimeOriginal`, read only when it is in the configured EXIF `keep` list (R-SAN-2), else the ingest mtime (R-NAME-3). The original is never read, and the value is never logged.
 
 ## NAME-002 — Tasks
 
@@ -131,6 +141,9 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 ## CLI-010 — Confirmed reading
 
 - **CLI-010.D1 — the preview's rows** (lead, 2026-11-15, confirmed by the human, 2026-11-15): synthetic sample rows with a pinned seed, so the console never prints a real image's name (privacy item 2). Real names are reviewed in the dashboard (API-002).
+- **CLI-010.D2 — `assign ... --clear`** (lead, 2026-11-15, confirmed by the human, 2026-12-02; on #261): yes. It deletes that category's row, so the category falls back to its other axis, then to global. Fixed text if there is no row.
+- **CLI-010.D3 — `preview --template`** (lead, 2026-11-15, confirmed by the human, 2026-12-02): left out.
+- **CLI-010.D4 — `list` prints user template text** (lead, 2026-11-15, confirmed by the human, 2026-12-02): yes. It is configuration on the local console, like category descriptions, and it never prints a file name.
 
 ## CLI-010 — Tasks
 

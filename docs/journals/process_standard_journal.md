@@ -556,3 +556,30 @@ One Makefile comment and one DESIGN.md sentence. No code.
 - **Self-rating:** 9/10, yes; checked against `main` and #263's interface.
 - **Triage:** small. A comment and spec text.
 - **Privacy:** generic wording only.
+
+---
+
+## DOC-022 — Requirement (human, 2026-12-02)
+
+**Objective:** `CLAUDE.md`'s "Current phase" describes M5 being built, not planned.
+
+**Constraint:** human-side PR (RUN-002.D16), written by the human's session; the index row is the lead's (RUN-002.D13). The guard's block on `CLAUDE.md` edits applies to the lead's and the workers' desks, not to the human's session, so this edit is the intended exception, not a workaround (RUN-002.D8).
+
+## DOC-022 — Confirmed reading
+
+- **DOC-022.D1:** "Current phase" says M5 (Name) is being built, its plan `docs/plans/m5.md` was approved by the human at G0 (`status: approved`, DOC-020), and the lead assigns its issues to desks, one issue per desk, and runs G1 when every M5 issue is closed. The "once written" and "nothing is assigned before `status: approved`" wording is dropped, because both are now past; the hard rule and the G0 row that require approval stay as written. The rest of the paragraph is unchanged. (the human's session, 2026-12-02)
+
+## DOC-022 — Plan
+
+One paragraph in `CLAUDE.md`, human-side; no code.
+
+## DOC-022 — Tasks
+
+- [x] DOC-022.1 — `CLAUDE.md` "Current phase" · the human's session · acceptance: `tests/unit/test_role_guard.py` (the rule text itself is checked by the lead's review)
+
+## DOC-022 — Results
+
+- **Status:** written; it waits for the lead's review.
+- **Self-rating:** 9/10, yes; one paragraph, checked against `main` (`14e9cd2`) and `docs/plans/m5.md`.
+- **Triage:** small. Rule text only.
+- **Privacy:** generic wording only.

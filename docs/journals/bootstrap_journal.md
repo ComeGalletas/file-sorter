@@ -1031,3 +1031,24 @@ and then (PR #43 review round 2):
 - **Objective:** Vendor htmx at a pinned 2.x version in `classifier/ui/vendor/htmx.min.js`, with its license and SHA-256.
 - **Constraint:** the host tooling can't fetch from npm or a CDN (RUN-007.D1), so the human's session brings the file in a human-side PR. API-001.4 waits for it. The page loads it from its own origin only.
 - **RUN-021.D1** (lead, provisional; `docs/plans/m4.md`): human-side vendoring as above. **No host tooling or desk downloads it:** neither npm nor a CDN is on RUN-007.D1's list, and `gh` is for metadata only. The human obtains the file themselves. The PR records the version, the upstream release it came from, and its SHA-256. The reviewer checks the vendored file's SHA-256 against the value the PR records; nothing is fetched by a desk or by host tooling.
+
+---
+
+## RUN-022 — Requirement (human, 2026-12-02; human-side)
+
+- **Objective:** Stop the lead from asking a desk for a command the desk's guard refuses, and stop a lead merge from deleting a live desk's worktree.
+- **Why:** two slips in the M5 session of 2026-12-02. The lead told a Pipeline desk to merge another open PR's branch into its own. The guard refused it, as it should, and the desk lost about 50 minutes. Separately, `gh pr merge --delete-branch` run from the main checkout also deleted the local branch, and that removed a live desk's worktree. Nothing was lost either time.
+
+## RUN-022 — Confirmed reading
+
+- **RUN-022.D1:** **The lead asks a desk only for what the worker guard allows** (CLAUDE.md §1.6, RUN-008.D1, D2). The only merge is `origin/main` into the desk's own branch, and the only pull is `--ff-only`. A desk that needs another PR's code waits for that PR to merge, then merges `origin/main`. Until then it works on the parts that don't depend on it, or stops at a safe point with a resume note. If the work can't wait, the lead tells the human. Written into the lead's brief and CLAUDE.md's Merging rule. The guard itself is unchanged; it already refuses these commands. (human, 2026-12-02)
+- **RUN-022.D2:** **The lead merges with `-R ComeGalletas/file-sorter`**, so `--delete-branch` deletes only the GitHub branch and never a local branch that a desk's worktree uses. Written into the lead's brief and CLAUDE.md's merge command. The guard's checks (`--merge`, `--match-head-commit`) are unchanged. (human, 2026-12-02)
+
+## RUN-022 — Tasks
+
+- [x] RUN-022.1 — the lead's brief and CLAUDE.md §1.6 · the human's session · acceptance: `tests/unit/test_role_guard.py` (the guard still refuses the commands D1 names; the text change itself is checked by the lead's review)
+
+## RUN-022 — Results
+
+- **Status:** written; it waits for the lead's review. **For the lead:** add the RUN-022 index row and set Next free to RUN-023 in your next docs PR (only the lead edits the index).
+- **Privacy:** process text only.
