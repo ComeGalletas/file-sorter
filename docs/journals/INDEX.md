@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-005 · CLS-009 · CAP-002 · RAG-001 · NAME-003 · FOP-003 · API-003 · MOD-005 · PIPE-003 · CFG-005 · RUN-022 · DB-010 · CLI-011 · TST-017 · DOC-022
+**Next free:** ING-003 · SAN-005 · CLS-009 · CAP-002 · RAG-001 · NAME-003 · FOP-003 · API-003 · MOD-005 · PIPE-003 · CFG-005 · RUN-023 · DB-010 · CLI-011 · TST-017 · DOC-022
 
 ## Work items
 
@@ -121,6 +121,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | RUN-019 | The localhost-only UI proxy, `app` serving, the `gate-4` rule | RUN, API | feature | done (human-side, PRs #221, #238) | m4 | — | [bootstrap_journal.md](bootstrap_journal.md) | — | 2026-11-10 |
 | RUN-020 | Pin `rich`/`typer` or all runtime dependencies (TST-014) | RUN, TST | refactor | done (human-side, PR #246) | — | PR #246 | [bootstrap_journal.md](bootstrap_journal.md) | — | 2026-11-10 |
 | RUN-021 | Vendor htmx at a pinned version | RUN, UI | feature | cancelled (the human, 2026-11-12: plain JavaScript, no htmx; DOC-016) | m4 | — | [bootstrap_journal.md](bootstrap_journal.md) | — | 2026-11-10 |
+| RUN-022 | The lead asks desks only for what their guard allows, and merges with `-R ComeGalletas/file-sorter` | RUN, DOC | process | done (human-side, PR #276) | m5 | PR #276 | [bootstrap_journal.md](bootstrap_journal.md) | `run-022-lead-desk-orders` | 2026-12-02 |
 
 ## Plans and designs
 
