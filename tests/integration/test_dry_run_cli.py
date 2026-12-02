@@ -149,14 +149,14 @@ def test_csv_lists_the_ledger_rows_by_path(tmp_path: Path, schema_dsn: str) -> N
     paths = [row["source_path"] for row in body]
     assert paths == sorted(paths)
     assert all(Path(p).parent == source for p in paths)
-    assert sorted(row["status"] for row in body) == ["classified", "classified", "skipped"]
+    assert sorted(row["status"] for row in body) == ["captioned", "captioned", "skipped"]
     skipped = next(row for row in body if row["status"] == "skipped")
     assert skipped["reason"]
     assert all(row["proposed_output"] == "" for row in body)
     assert all(row["short_hash"] == row["source_hash"][:8] for row in body)
     # CLI-003.1: the sanitized stem beside the path; empty where the node hasn't run.
     for row in body:
-        expected = Path(row["source_path"]).stem if row["status"] == "classified" else ""
+        expected = Path(row["source_path"]).stem if row["status"] == "captioned" else ""
         assert row["sanitized_name"] == expected
 
 
@@ -454,7 +454,7 @@ def test_csv_holds_the_classify_columns_and_folders_when_nothing_fits(
     vlm.unsorted = True
     source, results, config = _setup(tmp_path)
     assert _invoke(config, schema_dsn, "--csv").exit_code == 0
-    body = [row for row in _report(results) if row["status"] == "classified"]
+    body = [row for row in _report(results) if row["status"] == "captioned"]
     assert len(body) == 2
     for row in body:
         assert row["format"] == "unsorted"
@@ -505,13 +505,13 @@ def test_csv_folders_match_the_ledger_when_every_file_wins(tmp_path: Path, schem
     assert result.exit_code == 0, result.output
     assert "classified: 2" in result.stdout
     assert "classify errors: 0" in result.stdout
-    body = [row for row in _report(results) if row["status"] == "classified"]
+    body = [row for row in _report(results) if row["status"] == "captioned"]
     with psycopg.connect(schema_dsn) as conn:
         ledger = {
             h: rest
             for h, *rest in conn.execute(
                 "select source_hash, format, topic, branch, needs_review from files"
-                " where status = 'classified'"
+                " where status = 'captioned'"
             )
         }
         assert len(ledger) == len(body) == 2
@@ -584,7 +584,7 @@ def test_a_folder_that_cannot_be_built_exits_2_and_a_rerun_rebuilds_the_report(
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     again = _invoke(config, schema_dsn, "--csv")
     assert again.exit_code == 0, again.output
-    assert all(row["proposed_folder"] for row in _report(results) if row["status"] == "classified")
+    assert all(row["proposed_folder"] for row in _report(results) if row["status"] == "captioned")
 
 
 def test_classify_output_carries_no_planted_name_or_category(

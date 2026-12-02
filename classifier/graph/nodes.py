@@ -13,6 +13,7 @@ import httpx
 import psycopg
 
 from classifier.config import Config
+from classifier.graph.caption import caption
 from classifier.graph.classify import classify
 from classifier.graph.ingest import ingest
 from classifier.graph.sanitize import sanitize
@@ -55,6 +56,7 @@ REGISTRY: tuple[Node, ...] = (
     Node("ingest", _ingest),
     Node("sanitize", sanitize),
     Node("classify", classify),  # CLS-002.2
+    Node("caption", caption),  # CAP-001.2
 )
 
 
