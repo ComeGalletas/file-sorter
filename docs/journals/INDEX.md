@@ -107,9 +107,9 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | NAME-001 | The template engine: tokens, filters, built-ins, normalization, prefix, collisions | NAME, SAN | feature | done (PRs #267, #269) | m5 | #258, #259 | [naming_journal.md](naming_journal.md) | `office/nibble-4688`, `name-001.2-collisions` | 2026-11-15 |
 | NAME-002 | The name node; the dry run reaches `proposed` | NAME, PIPE, CLI | feature | proposed | m5 | #260 | [naming_journal.md](naming_journal.md) | — | 2026-11-15 |
 | DB-009 | Migration `0008`: `naming_templates`, `template_assignments` | DB, NAME | feature | done (PR #268) | m5 | #257 | [ledger_journal.md](ledger_journal.md) | `office/byte-a4d3` | 2026-11-15 |
-| CLI-010 | `classifier templates list\|add\|set-default\|assign\|preview` | CLI, NAME | feature | in progress | m5 | #261 | [naming_journal.md](naming_journal.md) | `cli-010.1-templates` | 2026-11-15 |
+| CLI-010 | `classifier templates list\|add\|set-default\|assign\|preview` | CLI, NAME | feature | done (PR #274) | m5 | #261 | [naming_journal.md](naming_journal.md) | `cli-010.1-templates` | 2026-11-15 |
 | API-002 | The proposed name in the dashboard, the review queue and the report | API, UI | feature | proposed | m5 | #262 | [api_journal.md](api_journal.md) | — | 2026-11-15 |
-| TST-016 | Gate 5: 500 synthetic names with seeded sensitive values | TST, NAME | feature | in progress | m5 | #263 | [test_infra_journal.md](test_infra_journal.md) | `office/widget-fba3` | 2026-11-15 |
+| TST-016 | Gate 5: 500 synthetic names with seeded sensitive values | TST, NAME | feature | in progress (TST-016.1.1, .1.2 in PR #272) | m5 | #263 | [test_infra_journal.md](test_infra_journal.md) | `office/widget-fba3` | 2026-11-15 |
 | DB-007 | Migration `0007`: the `runs` table and the run advisory lock | DB, PIPE, API | feature | done (PR #226) | m4 | #207 | [ledger_journal.md](ledger_journal.md) | — | 2026-11-10 |
 | PIPE-002 | `dry-run` records its run and holds the run lock | PIPE, DB | feature | done (PRs #231, #239) | m4 | #208, #232 | [pipeline_journal.md](pipeline_journal.md) | — | 2026-11-10 |
 | MOD-003 | The Ollama client reads `/api/ps` (loaded model, VRAM) | MOD, API | feature | done (PR #228) | m4 | #209 | [models_journal.md](models_journal.md) | — | 2026-11-10 |
