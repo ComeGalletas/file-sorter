@@ -39,6 +39,8 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - low temperature, `num_ctx` 4096, and classify's image settings.
 - **CAP-001.D3 — the caption prompt's version** (lead, confirmed by the human, 2026-11-15): stored inside `files.caption` (a `prompt_version` key). `files.prompt_version` keeps classify's version (CLS-004.7).
 - **CAP-001.D4 — the hint** (lead, confirmed by the human, 2026-11-15): the sanitized name only, as classify does.
+- **CAP-001.D5 — the visible-text check** (lead, 2026-11-15, confirmed by the human, 2026-12-02; on #254): measure and report, don't hard-assert. The prompt rule alone isn't enough, and CAP-001.2's sanitize-on-write is the net. The gpu test asserts structure on both branches. The result for the synthetic test picture, generated in code with two printed coined words (transcribed or not, per branch), goes in the Results and the PR body, and it never fails the tier.
+- **CAP-001.D6 — caption redactions in `sanitize_log`** (lead, 2026-12-02, confirmed by the human, 2026-12-02; on #255): R-SAN-6 says every redaction writes `sanitize_log`. CAP-001.2 adds **CAP-001.2.7**, a migration that widens the `sanitize_log_field` CHECK to also allow `caption:subject`, `caption:detail`, `caption:caption` and `caption:tag`. The node writes one row per redaction with the HMAC `before_hash`, never the raw value.
 
 ## CAP-001 — Plan
 
