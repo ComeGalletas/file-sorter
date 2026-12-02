@@ -57,5 +57,6 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 - [ ] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
 - [ ] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+  - [x] CAP-001.2.7 — Migration 0009 widens `sanitize_log_field` to the four `caption:*` fields (CAP-001.D6); downgrade refuses while a caption row exists · #255 · `tests/db/ledger/test_sanitize_log_caption_migration.py`
 
 ## CAP-001 — Results

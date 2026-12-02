@@ -130,7 +130,8 @@ class SanitizeLog(Base):
         CheckConstraint("rule_id ~ '^[a-z0-9][a-z0-9_-]{0,63}$'", name="sanitize_log_rule_id"),
         # DB-002.D1; the tag part mirrors SAN-001.1's TagName.
         CheckConstraint(
-            "field in ('filename', 'path_segment') "
+            "field in ('filename', 'path_segment', 'caption:subject', 'caption:detail', "
+            "'caption:caption', 'caption:tag') "
             "or field ~ '^exif:[A-Za-z][A-Za-z0-9_:-]{0,63}$'",
             name="sanitize_log_field",
         ),
