@@ -24,6 +24,7 @@ from PIL import Image
 from classifier.config import Config
 from classifier.graph.caption import (
     CAPTION_EMPTY,
+    UNKNOWN_BRANCH,
     VLM_UNANSWERED,
     CaptionResult,
     caption,
@@ -406,3 +407,31 @@ def test_the_node_needs_runs_transaction(
     db.autocommit = True
     with pytest.raises(ValueError, match="run's transaction"):
         caption(db, _ctx(folders, config, _fake(config)))
+
+
+@pytest.mark.parametrize("branch", [None, "", "Xandozbranch", "NSFW", " safe"])
+def test_a_row_whose_branch_is_not_safe_or_nsfw_errors_and_the_batch_goes_on(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+    branch: str | None,
+) -> None:  # CAP-002.1: never captioned with a guessed branch's prompt or model
+    odd = _add(db, folders[1], 17, red=OTHER_RED, branch=branch)
+    safe = _add(db, folders[1], 18, red=SAFE_RED, branch="safe")
+    adult = _add(db, folders[1], 19, red=ADULT_RED, branch="nsfw")
+    ollama = _fake(config)
+
+    with caplog.at_level(logging.DEBUG):
+        result = caption(db, _ctx(folders, config, ollama))
+
+    assert result.captioned == 2 and result.errored == 1
+    assert dict(result.by_reason) == {UNKNOWN_BRANCH: 1}
+    row = _row(db, odd)
+    assert (row["status"], row["error"], row["caption"]) == ("error", UNKNOWN_BRANCH, None)
+    assert _row(db, safe)["status"] == _row(db, adult)["status"] == "captioned"
+    assert OTHER_RED not in [_red_of(r) for r in ollama.caption_calls()]  # no call for it
+    assert len(ollama.caption_calls()) == 2
+    assert _hash(17)[:8] in caplog.text
+    shown = f"{row['error']} {caplog.text} {result!r}"
+    assert "Xandozbranch" not in shown and "NSFW" not in shown

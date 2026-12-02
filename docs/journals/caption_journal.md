@@ -113,6 +113,14 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-002 — Tasks
 
-- [ ] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+- [x] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
 
 ## CAP-002 — Results
+
+### CAP-002.1 — Pipeline (#280)
+
+- **Built:** `caption_unknown_branch` is a registered fixed reason (`UNKNOWN_BRANCH`). Any `classified` row whose branch is not `safe` or `nsfw` (null, empty or any other value) goes through `mark_error` before any model call, and the batch goes on. The branch is now read as `str | None`: `str(None)` had turned a null into the text `None`.
+- **Tests:** the regression test (5 cases: null, empty, an odd value, a wrong-case value and a padded `safe`) fails on the code before the fix: each row stayed `classified` and the node reported no error. With the fix `tests/db/graph/test_caption_node.py` 19 passed; the touched graph tests (162) pass; lint clean. The reason, `files.error`, the logs and the result carry no branch value (asserted with a planted odd value). No gpu tier, gate or Ollama.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. Gap: the full default tiers run only at pre-push (-1).
+- **Reviewer / Privacy auditor:** pending.
