@@ -128,6 +128,27 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 
 ## CLI-010 — Tasks
 
-- [ ] CLI-010.1 — `templates list|add|set-default|assign|preview` (`list` extends DESIGN §7) · #261 · Pipeline · acceptance: `tests/db/cli/test_templates_cli.py`
+- [x] CLI-010.1 — `templates list|add|set-default|assign|preview` (`list` extends DESIGN §7) · #261 · Pipeline · acceptance: `tests/db/cli/test_templates_cli.py`
+  - [x] CLI-010.1.1 — `list`, `add`, `set-default` and `assign` (with `--clear`), with fixed-text refusals and no driver message ever printed (#268's audit) · 65ae615
+  - [x] CLI-010.1.2 — `preview --sample N --seed S` on synthetic rows only (CLI-010.D1), through `render()` and `unique()` · 3aedd5b
 
 ## CLI-010 — Results
+
+### CLI-010.1 (#261, Pipeline)
+
+- **Tests** (at 3aedd5b, no gpu tier or gate involved):
+  - acceptance `tests/db/cli/test_templates_cli.py`: 51 passed (db tier), re-run on this branch;
+  - the pre-push default tiers (unit, db, integration): 3114 passed, 48 deselected;
+  - ruff check and format are clean.
+- **Behaviour:**
+  - `list`, `add`, `set-default`, `assign` and `preview` are in `classifier/cli/templates.py`;
+  - `assign --clear` deletes the category's row so it falls back to global (CLI-010.D2, provisional), and `list` prints user template text (CLI-010.D4, provisional);
+  - `preview --template` was left out (CLI-010.D3, provisional);
+  - `preview --sample N --seed S` renders N synthetic rows (1 to 100, seed 0 by default) through `render()` and `unique()`, and some rows are adult so `nsfw_` shows (CLI-010.D1).
+- **Privacy:**
+  - every `psycopg.Error` becomes fixed text, unchained, so Postgres's `Key (name)=(...)` DETAIL is never printed;
+  - the duplicate-add and the missing-category `assign` tests hold a planted coined value first, then assert it is absent from stdout, stderr, the exit message, `result.exception`, `__cause__`, `__context__` and `caplog`;
+  - `preview` reads only the template text from the database, and its rows are coinages.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. The gap: `preview` doesn't re-run the R-SAN-7 rules, because its inputs are coinages (identity step, by design). That check on real names belongs to the name node (NAME-002).
+- **Deferred:** nothing.
