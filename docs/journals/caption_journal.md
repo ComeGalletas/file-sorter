@@ -58,6 +58,21 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 ## CAP-001 — Tasks
 
 - [ ] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+  - [x] CAP-001.1.1 — `prompts/caption_safe_v1.md`, `prompts/caption_nsfw_v1.md` (generic; awaiting the human's approval of the texts) and their `prompts/local/*.example.md`; load tests · 8b2fa5d
+  - [x] CAP-001.1.2 — `run_vlm_call` and `usable_hint`: `_ask` and `_usable_hint` in `vlm_classify.py` under public names, no behaviour change · 47cba0c
+  - [x] CAP-001.1.3 — `classifier/models/vlm_caption.py` and its unit tests · ef31f83
+  - [x] CAP-001.1.4 — the `gpu` test (CAP-001.D5: the visible-text check is measured, never asserted), recordings and their replay · (this commit)
 - [ ] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
 
 ## CAP-001 — Results
+
+### CAP-001.1 — ML (#254)
+
+- **Tests:** acceptance file `tests/unit/models/test_vlm_caption.py` 51 passed (41 client tests, 10 recorded-scenario replays); `tests/devtools` green; ruff check and format clean. `gpu`: `tests/gpu/models/test_vlm_caption.py` 12 passed, run in the compose `test` profile with no other gpu run on the host. The final pre-push gates (head `5a9b1c0`) passed: default tiers 2963 passed, gpu tier 60 passed, acceptance file 51 passed.
+- **Recordings:** 10 under `tests/recordings/models/` (the classify scenario's 5 synthetic pictures, both branches, committed prompts: no local caption prompt exists yet). Every response read before committing: benign, structure-valid, coined strings only.
+- **CAP-001.D5, visible-text check (measured, never asserted):** the picture with two printed coined words was transcribed on both branches (safe: transcribed; nsfw: transcribed). The prompt rule alone is not enough, as the spike found; sanitize-on-write in CAP-001.2 is the net.
+- **Status:** DONE_WITH_CONCERNS. Concerns: the committed prompt wording still awaits the human's approval (hold on the PR), and the visible-text rule does not hold at the model level (D5).
+- **Self-rating:** 8/10, proud: yes. Gaps: the prompt text is unapproved (-1); the replay asserts structure only, so recorded answer quality rests on my read of the 10 responses (-1).
+- **Reviewer:** APPROVE, technically (full `reviewer`; static read), at `5a9b1c0`. Findings 1 to 3 (these journal lines) fixed in the follow-up commit.
+- **Privacy auditor:** PASS (all 10 recordings read: synthetic scenarios and coined hints only).
+- **Deferred:** the human's approval of the committed prompt wording (merge hold on #275).
