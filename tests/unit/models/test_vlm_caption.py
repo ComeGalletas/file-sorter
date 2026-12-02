@@ -7,16 +7,19 @@ images are generated in code, and every name or caption here is a synthetic coin
 import base64
 import io
 import json
+from collections.abc import Callable
 
 import httpx
 import pytest
 from PIL import Image
 
+from classifier.config import load_config
 from classifier.models import vlm_caption as caption_module
 from classifier.models.ollama import OllamaClient, OllamaUnavailable
 from classifier.models.prompts import Prompt, load_prompt
 from classifier.models.vlm_caption import UNANSWERED_REASON, CaptionAnswer, vlm_caption
 from classifier.models.vlm_classify import VlmUnanswered
+from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
 CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1")
 HOST = "http://ollama"
@@ -308,3 +311,22 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
     assert seen[0]["system"] == "Qorvex placeholder."
     assert seen[0]["prompt"] == "Caption this image."  # the user text stays the committed one
     assert answer.prompt_version == f"{name}+0123abcd"
+
+
+# --- the recorded scenario (CAP-001.1.4) ---------------------------------------------------
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_the_recorded_caption_scenario_replays(
+    label: str, branch: str, ollama_transport: Callable[[str], httpx.BaseTransport]
+) -> None:
+    # Recorded by tests/gpu/models/test_vlm_caption.py with the committed prompts. Replay is
+    # exact, so a changed prompt, hint or frame misses its recording and fails here.
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v1"
