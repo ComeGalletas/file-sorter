@@ -6,13 +6,17 @@ after and asserts nothing changed. A planted caption value and a planted source 
 first (they reach the ledger), then asserted absent from every log line and from the result.
 """
 
+import io
+import json
 import logging
 import os
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 import yaml
+from PIL import Image
 from psycopg.types.json import Jsonb
 
 from classifier.config import Config
@@ -24,6 +28,7 @@ from classifier.graph.name import (
     name,
 )
 from classifier.graph.nodes import NodeContext
+from classifier.graph.sanitize import ENTITY_UNAVAILABLE
 
 REPO = Path(__file__).resolve().parents[3]
 PATH_SECRET = "Qorvex-Zhyndel-pathsecret"  # planted in source_path
@@ -48,7 +53,7 @@ def rules_file(tmp_path: Path) -> Path:
     path.write_text(
         yaml.safe_dump(
             {
-                "exif": {"mode": "strip_all", "keep": []},
+                "exif": {"mode": "strip_all", "keep": ["Orientation", "DateTimeOriginal"]},
                 "rules": [
                     {
                         "id": "hushed",
@@ -383,3 +388,164 @@ def test_a_node_outside_a_transaction_is_refused(
     with psycopg.connect(migrated_db, autocommit=True) as conn:
         with pytest.raises(ValueError, match="run's transaction"):
             name(conn, _ctx(folders, config))
+
+
+# --- entity rules, R-SAN-7 (NAME-002.D9) ----------------------------------------------------
+
+ENTITY_RULE = {
+    "id": "test-entity",
+    "type": "entity",
+    "labels": ["PERSON"],
+    "replace": "[{label}]",
+}
+
+
+def _with_rules(config: Config, tmp_path: Path, *, entity: bool, keep: list[str]) -> Config:
+    path = tmp_path / "rules-other.yaml"
+    rules = [ENTITY_RULE] if entity else []
+    path.write_text(
+        yaml.safe_dump({"exif": {"mode": "strip_all", "keep": keep}, "rules": rules}),
+        encoding="utf-8",
+    )
+    sanitizer = config.sanitizer.model_copy(update=dict(rules_file=str(path)))
+    return config.model_copy(update=dict(sanitizer=sanitizer))
+
+
+class FakeEntityOllama:
+    """The text model's entity answers, scripted by the stem it is asked about. No live Ollama."""
+
+    def __init__(self, spans: dict[str, str] | None = None, fail: bool = False) -> None:
+        self.spans = spans or {}  # stem -> the span to call a PERSON
+        self.fail = fail
+        self.stems: list[str] = []
+
+    def transport(self) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if self.fail:
+                raise httpx.ConnectError(f"refused {CAPTION_SECRET}", request=request)
+            prompt = json.loads(request.content)["prompt"]
+            stem = prompt.split("<<<TEXT\n", 1)[1].split("\nTEXT>>>", 1)[0]
+            self.stems.append(stem)
+            found = [{"text": self.spans[stem], "label": "PERSON"}] if stem in self.spans else []
+            return httpx.Response(200, json={"response": json.dumps({"entities": found})})
+
+        return httpx.MockTransport(handler)
+
+
+@pytest.fixture(autouse=True)
+def ollama_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OLLAMA_HOST", "http://ollama:11434")
+
+
+def _entity_ctx(folders: tuple[Path, Path], config: Config, fake: FakeEntityOllama) -> NodeContext:
+    return NodeContext(folders[0], True, folders[1], config, ollama_transport=fake.transport())
+
+
+def test_the_render_runs_the_entity_rule_on_the_stem_only(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=["Orientation"])
+    h = _add(db, 30)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_001": "zhyndel"})
+    result = name(db, _entity_ctx(folders, config, fake))
+    assert result == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish_001.png"
+    # DOC-007.D1: the model got the normalized stem, never a path, a folder or an extension.
+    assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
+
+
+def test_the_entity_rule_also_runs_on_the_name_after_a_suffix(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # NAME-002.D4 + D9: the second row's "_002" stem is sent again and a span found there counts.
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    first, second = _add(db, 31), _add(db, 32)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_002": "beside"})
+    name(db, _entity_ctx(folders, config, fake))
+    assert _row(db, first)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
+    assert _row(db, second)["proposed_path"].endswith("/zhyndel_person_a_quarbish_002.png")
+    assert "zhyndel_beside_a_quarbish_002" in fake.stems
+
+
+def test_an_entity_outage_fails_the_row_with_no_fallback_name(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 33, caption=_caption(CAPTION_SECRET, "beside a quarbish"))
+    with caplog.at_level(logging.DEBUG):
+        result = name(db, _entity_ctx(folders, config, FakeEntityOllama(fail=True)))
+    assert result == NameResult(errored=1, by_reason={ENTITY_UNAVAILABLE: 1})
+    row = _row(db, h)
+    assert (row["status"], row["error"], row["proposed_path"]) == (
+        "error",
+        ENTITY_UNAVAILABLE,
+        None,
+    )
+    assert CAPTION_SECRET not in caplog.text and CAPTION_SECRET.lower() not in caplog.text
+
+
+# --- {date} from the working copy's kept DateTimeOriginal (NAME-002.D12) -------------------
+
+
+def _working_copy(results: Path, n: int, taken: str | None) -> None:
+    """A JPEG working copy; with `taken`, its EXIF DateTimeOriginal (what sanitize keeps)."""
+    exif = Image.Exif()
+    if taken is not None:
+        exif.get_ifd(0x8769)[0x9003] = taken
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (9, 9, 9)).save(buffer, "JPEG", exif=exif)
+    (results / ".work" / f"{_hash(n)}.jpg").write_bytes(buffer.getvalue())
+
+
+def _dated(db: psycopg.Connection) -> None:
+    db.execute(
+        "insert into template_assignments (scope, template_id) "
+        "select 'global', id from naming_templates where name = 'dated' "
+        "on conflict (scope) where scope = 'global' "
+        "do update set template_id = excluded.template_id"
+    )
+
+
+def test_date_is_the_kept_date_time_original_else_the_mtime(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _dated(db)
+    kept = _add(db, 40, ext="jpg")
+    bare = _add(db, 41, ext="jpg")
+    unreadable = _add(db, 42, ext="jpg")
+    _working_copy(folders[1], 40, "2031:05:06 07:08:09")
+    _working_copy(folders[1], 41, None)
+    _working_copy(folders[1], 42, "0000:00:00 00:00:00")  # unparsable
+    with caplog.at_level(logging.DEBUG):
+        name(db, _ctx(folders, config))
+    assert "2031_05_06" in _row(db, kept)["proposed_path"]
+    assert "2030_03_04" in _row(db, bare)["proposed_path"]  # the ingest mtime
+    assert "2030_03_04" in _row(db, unreadable)["proposed_path"]
+    assert "2031" not in caplog.text  # the value is never logged
+
+
+def test_the_date_is_ignored_when_exif_keep_does_not_allow_it(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    config = _with_rules(config, tmp_path, entity=False, keep=["Orientation"])
+    _dated(db)
+    h = _add(db, 43, ext="jpg")
+    _working_copy(folders[1], 43, "2031:05:06 07:08:09")
+    name(db, _ctx(folders, config))
+    assert "2030_03_04" in _row(db, h)["proposed_path"]
+
+
+def test_a_missing_working_copy_falls_back_to_the_mtime(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    _dated(db)
+    h = _add(db, 44, ext="jpg")  # no working copy on disk
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert "2030_03_04" in _row(db, h)["proposed_path"]

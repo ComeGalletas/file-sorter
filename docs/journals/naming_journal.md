@@ -113,6 +113,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
   - [x] NAME-002.1.3 — The dry-run CSV carries the proposed name
   - [ ] NAME-002.1.4 — Integration: a full dry run reaches `proposed`, nothing under `results_root` changes (needs the caption node, #255)
   - [ ] NAME-002.1.5 — Results
+  - [x] NAME-002.1.6 — The lead's answers on #260: entity rules in the render and the D4 re-sanitize, `ENTITY_UNAVAILABLE` on an outage (D9); `{date}` from the working copy's kept `DateTimeOriginal`, else the mtime (D12)
 
 ## NAME-002 — Results
 

@@ -12,8 +12,12 @@ rows hold in the ledger at `proposed` or `filed`, and those already on disk unde
 (M3 to M6) leaves `results_root` as it found it. It never commits; `run` commits once per node
 (PIPE-001.D3).
 
-The sanitize re-run applies the literal and regex rules. An `entity` rule needs a model call, so
-it is skipped here: the caption node already sanitized the text the name is built from (R-CAP).
+R-SAN-7 re-runs the rendered name through all the sanitize rules, `entity` rules included
+(NAME-002.D9): one detector is built per node run, through `entity_detector`, so the text model
+stays loaded across the batch. An entity outage fails the row with `ENTITY_UNAVAILABLE`; there is
+no literal-and-regex-only fallback. `{date}` is the sanitized working copy's kept
+`DateTimeOriginal` when `exif.keep` allows it, else the ingest mtime (NAME-002.D12, R-NAME-3);
+the original is never read and the value is never logged.
 
 Logs carry short hashes, counts, fixed reasons and a template's *name* only (DOC-007.D1). Errors
 are fixed text, raised outside the `except` block so `__cause__` and `__context__` stay None.
@@ -21,8 +25,9 @@ are fixed text, raised outside the `except` block so `__cause__` and `__context_
 
 import logging
 import os
+import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -32,14 +37,18 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 
 from classifier.config import Config
+from classifier.fileops.copy_move import working_copy_name
 from classifier.fileops.folders import FolderSyncError, topic_chain
 from classifier.fileops.layout import LayoutError, result_folder
 from classifier.graph.errors import mark_error, register_reasons
+from classifier.graph.sanitize import ENTITY_UNAVAILABLE, check_work_dir, entity_client
 from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
-from classifier.naming.resolve import TemplateTable, load_table, resolve
+from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
 from classifier.naming.templates import Tokens, normalize, render
-from classifier.sanitize.rules import FILENAME, Rules, load_rules, sanitize_text
+from classifier.sanitize.entity import EntityUnavailableError, entity_detector
+from classifier.sanitize.exif import MetadataStripError, is_allowed, read_tags
+from classifier.sanitize.rules import FILENAME, EntityFn, Rules, load_rules, sanitize_text
 
 if TYPE_CHECKING:
     from classifier.graph.nodes import NodeContext
@@ -56,6 +65,7 @@ register_reasons(
 )  # SAN-003.D2: mark_error stores only fixed reasons
 
 _CAPTIONED = ("captioned",)
+_DATETIME = re.compile(r"(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})")
 _STABLE_PASSES = 4  # NAME-002.D4: re-sanitize after a suffix until the name stops changing
 
 _ROWS = """
@@ -220,6 +230,29 @@ def _folder_of(row: _Row, rules: list[CategoryRule], config: Config) -> str | No
     return folder
 
 
+def _taken_at(work: Path, row: _Row, rules: Rules) -> datetime | None:
+    """The working copy's kept `DateTimeOriginal`, or None (NAME-002.D12, R-NAME-3).
+
+    Only the sanitized working copy is read, never the original, and only when `exif.keep`
+    allows the tag. A missing, unreadable or unparsable value gives None, so the caller falls
+    back to the ingest mtime. The value is never logged.
+    """
+    if not any(entry.rsplit(":", 1)[-1] == "DateTimeOriginal" for entry in rules.exif.keep):
+        return None
+    found: datetime | None = None
+    try:
+        path = work / working_copy_name(row.source_hash, row.ext.lstrip("."))
+        if path.is_file() and not path.is_symlink():
+            for tag in read_tags(path).entries:
+                match = _DATETIME.match(tag.value) if tag.name == "DateTimeOriginal" else None
+                if match is not None and is_allowed(tag, rules):
+                    found = datetime(*map(int, match.groups()))
+                    break
+    except (ValueError, OSError, MetadataStripError):  # a bad date, name or tool: no date
+        found = None
+    return found
+
+
 def _final_name(
     stem: str,
     ext: str,
@@ -227,12 +260,14 @@ def _final_name(
     *,
     has_seq: bool,
     max_len: int,
-    rules: Rules,
+    clean: Callable[[str], str],
 ) -> str | None:
     """A unique name whose stem the sanitize rules leave alone (NAME-002.D4), or None.
 
-    `unique()` may add a suffix after `render()` sanitized the stem, so the final stem is
-    sanitized again; a change is normalized and made unique once more, up to `_STABLE_PASSES`.
+    `render()` already sanitized `stem`, so a name `unique()` left as it was needs no second
+    pass. When `unique()` added a suffix, the final stem is sanitized again; a change is
+    normalized and made unique once more, up to `_STABLE_PASSES`. May raise
+    `EntityUnavailableError`.
     """
     final: str | None = None
     current = stem
@@ -242,21 +277,24 @@ def _final_name(
         except CollisionError:
             return None
         base = name[: len(name) - len(ext)] if ext else name
-        clean = normalize(sanitize_text(base, FILENAME, rules)[0])
-        if clean == base:
+        if name == stem + ext:
             final = name
             break
-        current = clean or base
+        cleaned = normalize(clean(base))
+        if cleaned == base:
+            final = name
+            break
+        current = cleaned or base
     return final
 
 
 def name(conn: psycopg.Connection, ctx: "NodeContext") -> NameResult:
     """Propose a name and path for every `captioned` row (R-NAME-1 to R-NAME-8, R-PIPE-2).
 
-    The template table, the category rules and the sanitize rules are loaded before any row
-    changes; a failure there raises and `run` rolls the node back. After that a row with a
-    problem goes to `error` with a fixed reason and the batch goes on. A re-run finds no
-    `captioned` row and touches nothing (P-4).
+    The template table, the category rules, the sanitize rules and the work folder are checked
+    before any row changes; a failure there raises and `run` rolls the node back. After that a
+    row with a problem goes to `error` with a fixed reason and the batch goes on. A re-run finds
+    no `captioned` row and touches nothing (P-4).
     """
     if conn.autocommit:
         raise ValueError("the name node needs run's transaction (PIPE-001.D3)")
@@ -283,8 +321,53 @@ def name(conn: psycopg.Connection, ctx: "NodeContext") -> NameResult:
     table = load_table(conn, config.naming)
     rules = _load_rules(conn)
     sanitize_rules = load_rules(config.sanitizer.rules_file)
+    work = check_work_dir(ctx.source_root, ctx.results_root)
     folders = _Folders(ctx.results_root, _ledger_names(conn))
-    return _batch(conn, rows, table, rules, sanitize_rules, folders, config)
+    client = entity_client(sanitize_rules, ctx.ollama_transport)  # None when no entity rule
+    try:
+        # One detector for the node run (NAME-002.D9), built through SAN-001.3's factory.
+        entity = None if client is None else entity_detector(config, client)
+        return _batch(conn, rows, table, rules, sanitize_rules, entity, work, folders, config)
+    finally:
+        if client is not None:
+            client.close()
+
+
+def _propose(
+    row: _Row,
+    caption: _Caption,
+    chosen: Resolved,
+    taken: set[str],
+    clean: Callable[[str], str],
+    taken_at: datetime | None,
+    config: Config,
+) -> str | None:
+    """The unique final name for one row, or None when it can't be made stable."""
+    tokens = Tokens(
+        short_hash=row.short_hash,
+        branch="nsfw" if row.branch == "nsfw" else "safe",
+        animated=row.animated,
+        subject=caption.subject,
+        detail=caption.detail,
+        caption=caption.caption,
+        tags=caption.tags,
+        format=row.format or "",
+        topic=row.topic,
+        original_sanitized=row.original or "",
+        ext=row.ext,
+        taken_at=taken_at,  # R-NAME-3: the kept DateTimeOriginal, else mtime
+        mtime=row.mtime,
+    )
+    stem = render(chosen.template, tokens, config=config.naming, sanitize=clean)
+    ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
+    return _final_name(
+        stem,
+        ext,
+        taken,
+        has_seq=chosen.template.has_seq,
+        max_len=config.naming.max_len,
+        clean=clean,
+    )
 
 
 def _batch(
@@ -293,11 +376,13 @@ def _batch(
     table: TemplateTable,
     rules: list[CategoryRule],
     sanitize_rules: Rules,
+    entity: EntityFn | None,
+    work: Path,
     folders: _Folders,
     config: Config,
 ) -> NameResult:
     def clean(text: str) -> str:
-        return sanitize_text(text, FILENAME, sanitize_rules)[0]
+        return sanitize_text(text, FILENAME, sanitize_rules, entity)[0]  # R-SAN-7: all rules
 
     proposed = adult = fell_back = 0
     reasons: Counter[str] = Counter()
@@ -323,30 +408,17 @@ def _batch(
         chosen = resolve(table, format=row.format, topic=row.topic, branch=row.branch)
         if chosen.fell_back:  # NAME-002.D7: the template's name, never its text
             log.warning("name: %s template %s does not parse", row.short_hash, chosen.bad_name)
-        tokens = Tokens(
-            short_hash=row.short_hash,
-            branch="nsfw" if row.branch == "nsfw" else "safe",
-            animated=row.animated,
-            subject=caption.subject,
-            detail=caption.detail,
-            caption=caption.caption,
-            tags=caption.tags,
-            format=row.format or "",
-            topic=row.topic,
-            original_sanitized=row.original or "",
-            ext=row.ext,
-            mtime=row.mtime,  # R-NAME-3: EXIF is stripped, so the ingest mtime is the date
-        )
-        stem = render(chosen.template, tokens, config=config.naming, sanitize=clean)
-        ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
-        final = _final_name(
-            stem,
-            ext,
-            taken,
-            has_seq=chosen.template.has_seq,
-            max_len=config.naming.max_len,
-            rules=sanitize_rules,
-        )
+        unavailable = False
+        final: str | None = None
+        try:
+            final = _propose(
+                row, caption, chosen, taken, clean, _taken_at(work, row, sanitize_rules), config
+            )
+        except EntityUnavailableError:  # fixed text; act on it outside the handler (D9)
+            unavailable = True
+        if unavailable:
+            fail(row, ENTITY_UNAVAILABLE)
+            continue
         if final is None:
             fail(row, NAME_UNSTABLE)
             continue
