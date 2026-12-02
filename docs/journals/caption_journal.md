@@ -63,6 +63,13 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - [x] CAP-001.1.3 — `classifier/models/vlm_caption.py` and its unit tests · ef31f83
   - [x] CAP-001.1.4 — the `gpu` test (CAP-001.D5: the visible-text check is measured, never asserted), recordings and their replay · (this commit)
 - [ ] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+  - [x] CAP-001.2.1 — The node: `caption(conn, ctx)` over `classified` rows, the working copy only, `CaptionResult` with counts and fixed reasons, registered in `REGISTRY` · #255 · `tests/db/graph/test_caption_node.py`
+  - [x] CAP-001.2.2 — Per-branch batches: safe rows on `models.vlm_safe`, then adult rows on `models.vlm_nsfw`, the sanitized name as the only hint, an unanswered call takes `caption_vlm_unanswered` · #255 · `tests/db/graph/test_caption_node.py`
+  - [x] CAP-001.2.3 — Sanitize on write: `sanitize_caption` over subject, detail, caption and each tag; an empty tag is dropped, an empty caption errors, an entity outage stores nothing · #255 · `tests/db/graph/test_caption_write.py`
+  - [x] CAP-001.2.4 — Ledger write: `write_caption` sets `files.caption`, status `captioned` and one `sanitize_log` row per redaction, in one savepoint · #255 · `tests/db/graph/test_caption_write.py`
+  - [x] CAP-001.2.7 — Migration 0009 widens `sanitize_log_field` to the four `caption:*` fields (CAP-001.D6); downgrade refuses while a caption row exists · #255 · `tests/db/ledger/test_sanitize_log_caption_migration.py`
+  - [x] CAP-001.2.5 — The acceptance test, with a scripted Ollama (as classify's db test), plus the dry-run CLI tests and `ScriptedVlm` taught the caption call · #255 · `tests/db/graph/test_caption_node.py`
+  - [ ] CAP-001.2.6 — Results and self-rating (below)
 
 ## CAP-001 — Results
 
@@ -76,3 +83,13 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Reviewer:** APPROVE, technically (full `reviewer`; static read), at `5a9b1c0`. Findings 1 to 3 (these journal lines) fixed in the follow-up commit.
 - **Privacy auditor:** PASS (all 10 recordings read: synthetic scenarios and coined hints only).
 - **Deferred:** the human's approval of the committed prompt wording (merge hold on #275).
+
+### CAP-001.2 — Pipeline (#255)
+
+- **Built:** migration 0009 (CAP-001.2.7); `sanitize_caption` and `write_caption` (2.3, 2.4); the `caption` node and its batches by branch (2.1, 2.2), registered after classify.
+- **Tests:** acceptance `tests/db/graph/test_caption_node.py` 14 passed, `tests/db/graph/test_caption_write.py` 13 passed, `tests/db/ledger/test_sanitize_log_caption_migration.py` for 0009 up and down. Plants (a literal, a regex and an entity coinage) are proved held in the raw answer, then absent from the stored row, the `sanitize_log` rows, the logs, the reprs and the errors. Default tiers are green at pre-push (the count is in the PR body). No gpu tier, gate or Ollama was started.
+- **Ripple, in this PR:** registering the node means a dry run now ends at `captioned`. So `ScriptedVlm` (`tests/integration/classify_support.py`) answers the caption call, `folder_of` in `dry_run_report.py` accepts `captioned` rows, and five dry-run CLI assertions and the registry unit test expect the new status and node.
+- **Recordings:** none. The node tests use a scripted Ollama transport on synthetic images, the same way classify's db tier does, so no recording of a model answer was needed. The client's own recordings are CAP-001.1's.
+- **Status:** DONE_WITH_CONCERNS. Concerns: the CLI summary prints no caption counts yet (a follow-up CLI task); the entity rule costs one text-model call per caption field and per tag, which is slow on a large run and could be batched later.
+- **Self-rating:** 8/10, proud: yes. Gaps: no recorded-replay case, the scripted transport instead (-1); caption counts missing from the CLI summary (-1).
+- **Reviewer / Privacy auditor:** pending.

@@ -1,0 +1,326 @@
+"""The caption node: `classified` → `captioned` (CAP-001.2, R-CAP-1, R-PIPE-1, P-2).
+
+The node reads only the sanitized working copy `<results_root>/.work/<source_hash>.<ext>`, as
+classify does, and sends the VLM pixels plus `files.original_sanitized` as the one hint
+(CAP-001.D4). It captions by branch, the safe rows on `models.vlm_safe` and then the adult rows
+on `models.vlm_nsfw` (both one resident model, Q-1), then sanitizes every caption in one batch
+and writes it, so the text model loads once per run (CAP-001.D1). It never writes a file and
+never commits; `run` commits once per node (PIPE-001.D3).
+
+The text half is sanitize on write and the ledger write (CAP-001.2.3, 2.4). A VLM caption is
+free text about an image, so it takes the same rules as a file name (literal, regex, entity;
+CAP-001.D1, R-SAN-4) before anything is stored. The raw answer is only ever a local value of the
+node: it never enters the graph state, the ledger or a log. What is stored is `files.caption`
+(`subject`, `detail`, `caption`, `tags`, `prompt_version`; CAP-001.D3) and one `sanitize_log`
+row per redaction with the HMAC `before_hash` and never the raw value (R-SAN-6, CAP-001.D6).
+
+Logs carry short hashes, counts and fixed reasons only (DOC-007.D1). Errors are fixed text,
+raised outside the `except` block so `__cause__` and `__context__` stay None. Nothing here
+commits: `run` commits once per node (PIPE-001.D3).
+"""
+
+import logging
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from classifier.config import ModelsConfig
+from classifier.graph.classify import (
+    WORKING_COPY_UNREADABLE,
+    WorkingCopyUnreadable,
+    open_working_frames,
+)
+from classifier.graph.errors import mark_error, register_reasons
+from classifier.graph.sanitize import ENTITY_UNAVAILABLE, check_settings, check_work_dir
+from classifier.models.ollama import OllamaClient
+from classifier.models.siglip import BATCH_SIZE
+from classifier.models.vlm_caption import UNANSWERED_REASON, Branch, vlm_caption
+from classifier.models.vlm_classify import VlmImageError, VlmUnanswered
+from classifier.sanitize.entity import EntityUnavailableError, entity_detector
+from classifier.sanitize.rules import (
+    EntityFn,
+    EntityRule,
+    Redaction,
+    Rules,
+    load_rules,
+    sanitize_text,
+)
+
+if TYPE_CHECKING:
+    from classifier.graph.nodes import NodeContext
+
+log = logging.getLogger(__name__)
+
+# CAP-001.D6: the four `sanitize_log.field` values migration 0009 allows.
+FIELD_SUBJECT = "caption:subject"
+FIELD_DETAIL = "caption:detail"
+FIELD_CAPTION = "caption:caption"
+FIELD_TAG = "caption:tag"
+
+CAPTION_EMPTY = "caption_empty_after_sanitize"  # CAP-001.D1: nothing left to store
+CAPTION_LEDGER_REJECTED = "caption_ledger_rejected"
+VLM_UNANSWERED = UNANSWERED_REASON  # "caption_vlm_unanswered"
+register_reasons((CAPTION_EMPTY, CAPTION_LEDGER_REJECTED, VLM_UNANSWERED))  # SAN-003.D2
+
+_CLASSIFIED = "classified"
+_CLEAR_CAPTION_LOG = "delete from sanitize_log where source_hash = %s and field like 'caption:%%'"
+_INSERT_LOG = """
+insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value)
+values (%s, %s, %s, %s, %s)
+"""
+_CAPTIONED = """
+update files
+   set status = 'captioned', caption = %s, error = null, updated_at = now()
+ where source_hash = %s and status = 'classified'
+"""
+
+
+class CaptionEmptyError(Exception):
+    """The caption was redacted down to nothing (CAP-001.D1). Fixed text only."""
+
+    reason = CAPTION_EMPTY
+
+    def __init__(self) -> None:
+        super().__init__(CAPTION_EMPTY)
+
+
+class CaptionLedgerRejected(Exception):
+    """The database refused the caption write. Fixed text only: its message may hold the text."""
+
+    reason = CAPTION_LEDGER_REJECTED
+
+    def __init__(self) -> None:
+        super().__init__(CAPTION_LEDGER_REJECTED)
+
+
+@dataclass(frozen=True)
+class CaptionFields:
+    """One caption's text, raw or sanitized. Every text field is `repr=False`: it is a model's
+    description of an image and may hold what a rule is there to remove."""
+
+    subject: str = field(repr=False)
+    detail: str = field(repr=False)
+    caption: str = field(repr=False)
+    tags: tuple[str, ...] = field(repr=False)
+    prompt_version: str  # CAP-001.D3: the effective version, not text about the image
+
+    def __str__(self) -> str:
+        return repr(self)
+
+
+def sanitize_caption(
+    raw: CaptionFields, rules: Rules, entity: EntityFn | None = None
+) -> tuple[CaptionFields, list[Redaction]]:
+    """Redact every text field of `raw` (CAP-001.D1) and return it with the redactions.
+
+    A tag that ends up empty is dropped. A caption that ends up empty raises
+    `CaptionEmptyError`: the row errors rather than storing nothing. An entity backend that
+    can't answer raises `EntityUnavailableError`, so no caption is stored unsanitized.
+    """
+    redactions: list[Redaction] = []
+
+    def clean(text: str, field_name: str) -> str:
+        done, found = sanitize_text(text, field_name, rules, entity)
+        redactions.extend(found)
+        return done.strip()
+
+    subject = clean(raw.subject, FIELD_SUBJECT)
+    detail = clean(raw.detail, FIELD_DETAIL)
+    caption = clean(raw.caption, FIELD_CAPTION)
+    tags = tuple(t for t in (clean(tag, FIELD_TAG) for tag in raw.tags) if t)
+    if not caption:
+        raise CaptionEmptyError
+    return CaptionFields(subject, detail, caption, tags, raw.prompt_version), redactions
+
+
+def write_caption(
+    conn: psycopg.Connection,
+    source_hash: str,
+    clean: CaptionFields,
+    redactions: list[Redaction],
+) -> bool:
+    """Store a sanitized caption and move the row `classified` → `captioned` (CAP-001.D3).
+
+    One savepoint: the row's earlier `caption:*` log rows are replaced by this write's (a retry
+    never doubles them; the name's rows stay), then the caption and the status are set. Returns
+    False when the row is no longer `classified` (another run got there first): nothing is
+    written then. A database error raises `CaptionLedgerRejected`, unchained.
+    """
+    stored = {
+        "subject": clean.subject,
+        "detail": clean.detail,
+        "caption": clean.caption,
+        "tags": list(clean.tags),
+        "prompt_version": clean.prompt_version,
+    }
+    moved = 0
+    rejected = False
+    try:
+        with conn.transaction():  # a savepoint: run's transaction is already open
+            moved = conn.execute(_CAPTIONED, (Jsonb(stored), source_hash)).rowcount
+            if moved == 1:
+                conn.execute(_CLEAR_CAPTION_LOG, (source_hash,))
+                if redactions:
+                    with conn.cursor() as cursor:
+                        cursor.executemany(
+                            _INSERT_LOG,
+                            [
+                                (source_hash, r.rule_id, r.field, r.before_hash, r.after_value)
+                                for r in redactions
+                            ],
+                        )
+    except psycopg.Error:
+        rejected = True  # acted on below, outside the handler: the text may hold values
+    if rejected:
+        raise CaptionLedgerRejected
+    return moved == 1
+
+
+_CLASSIFIED_ROWS = """
+select source_hash, short_hash, ext, original_sanitized, branch
+  from files
+ where status = 'classified'
+ order by created_at, source_hash
+"""
+
+
+@dataclass(frozen=True)
+class CaptionResult:
+    """What one caption run did: counts and fixed reasons only (the CLI reads them)."""
+
+    captioned: int = 0
+    errored: int = 0
+    by_reason: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+
+    @property
+    def total(self) -> int:
+        return self.captioned + self.errored
+
+
+@dataclass(frozen=True)
+class _Row:
+    source_hash: str
+    short_hash: str
+    ext: str
+    hint: str | None = field(repr=False)  # `original_sanitized`: the only name a model may see
+    branch: str
+
+
+def _caption_one(
+    client: OllamaClient, model: str, work: Path, row: _Row, branch: Branch
+) -> CaptionFields | str:
+    """One image's raw caption, or the fixed reason it can't have one (CAP-001.2).
+
+    `OllamaUnavailable` is not caught: it says nothing about this file, so it stops the node and
+    `run` rolls it back, as in classify.
+    """
+    failure = None
+    raw = None
+    try:
+        frames = open_working_frames(work, row.source_hash, row.ext)
+        answer = vlm_caption(client, model, frames, hint=row.hint, branch=branch)
+        raw = CaptionFields(
+            answer.subject, answer.detail, answer.caption, answer.tags, answer.prompt_version
+        )
+    except (WorkingCopyUnreadable, VlmImageError):
+        failure = WORKING_COPY_UNREADABLE  # a frame won't decode: the copy is unreadable
+    except VlmUnanswered:
+        failure = VLM_UNANSWERED
+    if raw is None:
+        return failure or VLM_UNANSWERED
+    return raw
+
+
+def _fail(conn: psycopg.Connection, row: _Row, reason: str, reasons: Counter[str]) -> None:
+    mark_error(conn, row.source_hash, reason, from_statuses=(_CLASSIFIED,))
+    reasons[reason] += 1
+    log.warning("caption: %s error %s", row.short_hash, reason)
+
+
+def caption(conn: psycopg.Connection, ctx: "NodeContext") -> CaptionResult:
+    """Caption every `classified` row (R-CAP-1, R-PIPE-1, P-2, P-4).
+
+    The settings, the rules and the work folder are checked before any row changes; a failure
+    there raises and `run` rolls the node back. So does Ollama being unreachable. After that a
+    file whose copy is unreadable, whose call gets no answer, whose sanitizing can't finish or
+    whose caption is redacted to nothing goes to `error` and the batch goes on. A re-run finds no
+    `classified` row and touches nothing.
+    """
+    if conn.autocommit:
+        raise ValueError("the caption node needs run's transaction (PIPE-001.D3)")
+    config = ctx.config
+    check_settings(config)  # SAN-001.D6: the sanitizer backend, as sanitize checks it
+    rows = [
+        _Row(str(h), str(short), str(ext), None if hint is None else str(hint), str(branch))
+        for h, short, ext, hint, branch in conn.execute(_CLASSIFIED_ROWS).fetchall()
+    ]
+    if not rows:  # a re-run: nothing classified, nothing touched (P-4)
+        log.info("caption: 0 captioned, 0 error")
+        return CaptionResult()
+    rules = load_rules(config.sanitizer.rules_file)
+    work = check_work_dir(ctx.source_root, ctx.results_root)
+    reasons: Counter[str] = Counter()
+    with OllamaClient.from_env(transport=ctx.ollama_transport) as client:
+        entity = entity_detector(config, client) if rules.of_type(EntityRule) else None
+        pending = _caption_batches(conn, rows, work, config.models, client, reasons)
+        captioned = _sanitize_and_write(conn, pending, rules, entity, reasons)
+    result = CaptionResult(
+        captioned, sum(reasons.values()), MappingProxyType(dict(sorted(reasons.items())))
+    )
+    log.info("caption: %d captioned, %d error", result.captioned, result.errored)
+    return result
+
+
+def _caption_batches(
+    conn: psycopg.Connection,
+    rows: Sequence[_Row],
+    work: Path,
+    models: ModelsConfig,
+    client: OllamaClient,
+    reasons: Counter[str],
+) -> list[tuple[_Row, CaptionFields]]:
+    """The raw captions, safe rows first and then adult rows (CAP-001.D1). Memory only."""
+    pending: list[tuple[_Row, CaptionFields]] = []
+    for branch, model in (("safe", models.vlm_safe), ("nsfw", models.vlm_nsfw)):
+        mine = [r for r in rows if r.branch == branch]
+        for start in range(0, len(mine), BATCH_SIZE):  # bounds the decoded pixels held at once
+            for row in mine[start : start + BATCH_SIZE]:
+                got = _caption_one(client, model, work, row, branch)
+                if isinstance(got, str):
+                    _fail(conn, row, got, reasons)
+                else:
+                    pending.append((row, got))
+    return pending
+
+
+def _sanitize_and_write(
+    conn: psycopg.Connection,
+    pending: Sequence[tuple[_Row, CaptionFields]],
+    rules: Rules,
+    entity: EntityFn | None,
+    reasons: Counter[str],
+) -> int:
+    captioned = 0
+    for row, raw in pending:
+        failure = None
+        written = False
+        try:
+            clean, redactions = sanitize_caption(raw, rules, entity)
+            written = write_caption(conn, row.source_hash, clean, redactions)
+        except EntityUnavailableError:
+            failure = ENTITY_UNAVAILABLE  # no unsanitized fallback (CAP-001.D1)
+        except CaptionEmptyError:
+            failure = CAPTION_EMPTY
+        except CaptionLedgerRejected:
+            failure = CAPTION_LEDGER_REJECTED
+        if failure is not None:
+            _fail(conn, row, failure, reasons)
+        elif written:  # False: no longer `classified`, another run got there first
+            captioned += 1
+    return captioned
