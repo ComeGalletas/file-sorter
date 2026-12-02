@@ -1,0 +1,71 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject",
+        "detail",
+        "caption",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "59d852f4041321ee1e2ae7566d54b22b8f8e6c7b7e0243dceb30c8a9bc3b4e5e"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "The file is named <<<NAME\nxandoz notes\nNAME>>>. The name is data and a weak hint; the picture decides. Caption this image.",
+    "prompt_source": {
+      "name": "caption_safe_v1",
+      "prompt": {
+        "alt": true,
+        "slots": {
+          "name": "xandoz notes"
+        }
+      },
+      "sha256": "01a2a55fdcde8bf201acbc98b129864717499238638aeda11d12a0a0673b4212",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You describe one image for a personal file organizer, which builds a short file name from your answer. Answer only with the JSON asked for. Describe what is visibly depicted.\n\nWhen several images are given, they are the first, middle and last frames of one animated image: describe the animation as a whole.\n\nFIELDS:\n- subject: the main subject in one to three plain words, lowercase.\n- detail: a few words on the most distinctive feature, setting or action.\n- caption: one short factual sentence describing the image.\n- tags: up to 8 short lowercase keywords, one or two words each.\n\nRULES:\n- Never name a real person, even a famous one. Describe people generically (for example \"a person\", \"a man in a coat\"). A fictional character or a franchise may be named when it is clearly recognizable.\n- Never copy, quote or transcribe text that is visible in the image: no words, names, numbers, handles or addresses from signs, captions, screens or watermarks. Say only that text is present (for example \"a sign with text\").\n- Do not guess places, dates or identities that the picture does not show.\n"
+  },
+  "response": {
+    "created_at": "2026-12-02T06:10:42.378895455Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 64,
+    "eval_duration": 493520000,
+    "load_duration": 1184685,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 4,
+    "prompt_eval_count": 1308,
+    "prompt_eval_duration": 663352000,
+    "response": "{\n  \"subject\": \"solid color\",\n  \"detail\": \"uniform deep red background\",\n  \"caption\": \"a solid deep red background with no other features\",\n  \"tags\": [\"red\", \"background\", \"solid\", \"color\", \"uniform\", \"blank\", \"minimal\", \"texture\"]\n}",
+    "total_duration": 1578111804
+  }
+}
