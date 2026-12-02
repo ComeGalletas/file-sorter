@@ -93,3 +93,26 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Status:** DONE_WITH_CONCERNS. Concerns: the CLI summary prints no caption counts yet (a follow-up CLI task); the entity rule costs one text-model call per caption field and per tag, which is slow on a large run and could be batched later.
 - **Self-rating:** 8/10, proud: yes. Gaps: no recorded-replay case, the scripted transport instead (-1); caption counts missing from the CLI summary (-1).
 - **Reviewer / Privacy auditor:** pending.
+
+---
+
+## CAP-002 — Requirement (lead, from PR #279's review, 2026-12-02)
+
+- **Objective:** a `classified` row whose `files.branch` is neither `safe` nor `nsfw` (or is null) must not sit at `classified` forever. The caption node sends it to `error` with a fixed reason.
+- **Details:** `_caption_batches` captions only the two known branches, and `files.branch` has no CHECK, so any other value is silently skipped today (PR #279, review finding 1).
+- **Constraint:** fixed-text reason only; no row data in the reason or the logs (`short_hash` only); never caption with a guessed branch.
+- **Implements:** R-CAP-1, R-PIPE-1.
+
+## CAP-002 — Confirmed reading
+
+- **CAP-002.D1 — no schema change** (lead, 2026-12-02): the fix lives in the node. A CHECK on `files.branch` would be a separate DB task.
+
+## CAP-002 — Plan
+
+- **Pipeline (CAP-002.1):** in the caption node, rows with an unknown or null branch go through `mark_error` with a new registered reason (e.g. `caption_unknown_branch`), and the rest of the batch goes on. A regression test in the acceptance file fails on the code before the fix.
+
+## CAP-002 — Tasks
+
+- [ ] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+
+## CAP-002 — Results
