@@ -216,3 +216,26 @@ def test_an_unknown_format_or_removed_topic_gets_an_empty_proposed_folder() -> N
     assert folder_of(_classified(format="Removedfmt", topic=None)) == ""
     assert folder_of(_classified(format="Zhyndelfmt", topic="Removedtopic")) == ""
     assert folder_of(_classified(status="queued")) == ""
+
+
+def test_a_proposed_row_carries_its_name_and_folder() -> None:
+    """NAME-002.1.3: `proposed_output` is the name node's path; the folder is its parent."""
+    config = Config.model_validate(yaml.safe_load(REAL_CONFIG.read_text(encoding="utf-8")))
+    folder_of = folder_resolver(_CategoriesConn(), config)  # type: ignore[arg-type]
+    proposed = _classified(status="proposed", proposed_path="Qorvex/Zhyndel/thexil_001.png")
+    assert folder_of(proposed) == "Qorvex/Zhyndel"
+    # Taken from the stored path, so a category removed since doesn't blank it.
+    gone = _classified(status="proposed", format="Removedfmt", proposed_path="A/B/x_001.png")
+    assert folder_of(gone) == "A/B"
+    # A proposed row with no path (not written by the name node) falls back to nothing.
+    assert folder_of(_classified(status="proposed", format=None)) == ""
+
+
+def test_the_csv_writes_proposed_output_only_when_there_is_one(tmp_path: Path) -> None:
+    rows = [
+        _classified(status="proposed", proposed_path="Qorvex/Zhyndel/thexil_001.png"),
+        _classified(),
+    ]
+    written = _read(write_csv(str(tmp_path), STAMP, rows, lambda row: "F"))
+    assert [r["proposed_output"] for r in written] == ["Qorvex/Zhyndel/thexil_001.png", ""]
+    assert "proposed_path" not in repr(rows[0]) and "thexil" not in repr(rows[0])
