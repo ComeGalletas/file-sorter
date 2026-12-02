@@ -39,7 +39,7 @@ COLUMNS = (
 # `starts_with`, not LIKE: a root containing `%` or `_` must match literally.
 _UNDER_ROOT = """
 select source_hash, short_hash, source_path, original_sanitized, status, error,
-       format, topic, branch, needs_review, review_reason, animated
+       format, topic, branch, needs_review, review_reason, animated, proposed_path
   from files
  where starts_with(source_path, %(prefix)s)
  order by source_path, source_hash
@@ -77,6 +77,8 @@ class LedgerRow:
     needs_review: bool | None = None
     review_reason: str | None = None  # a fixed code (`unsorted`)
     animated: bool | None = None
+    # NAME-002.1.3: relative to results_root, written by the name node; hidden like the names.
+    proposed_path: str | None = field(default=None, repr=False)
 
 
 FolderOf = Callable[[LedgerRow], str]
@@ -109,8 +111,9 @@ _RULES = "select id, axis, name, folder, min_score, branch, parent_id from categ
 def folder_resolver(conn: psycopg.Connection, config: Config) -> FolderOf:
     """`row -> proposed folder` from FOP-002.1's `result_folder` (CLI-005.D1); never stored.
 
-    Empty for a row not `classified` yet (`captioned` rows keep their classify columns, CAP-001.2),
-    or whose category was removed since (DB-003.D1).
+    For a `proposed` row it is the folder of its `proposed_path`. Empty for a row not `classified`,
+    `captioned` or `proposed` yet (`captioned` rows keep their classify columns, CAP-001.2), or
+    whose category was removed since (DB-003.D1).
     Any other problem raises `ReportFolderError`, a fixed text, unchained.
     """
     rules = [
@@ -130,6 +133,8 @@ def folder_resolver(conn: psycopg.Connection, config: Config) -> FolderOf:
     by_name = {r.name: r for r in topics.values()}
 
     def folder_of(row: LedgerRow) -> str:
+        if row.status == "proposed" and row.proposed_path:  # NAME-002.1.3: the name node's folder
+            return PurePosixPath(row.proposed_path).parent.as_posix()
         if row.status not in ("classified", "captioned") or row.format is None:
             return ""
         fmt = formats.get(row.format)
@@ -169,7 +174,10 @@ def write_csv(
     rows: Sequence[LedgerRow],
     folder_of: FolderOf | None = None,
 ) -> Path:
-    """Write the report and return its path; `proposed_output` stays empty (PIPE-001.D1).
+    """Write the report and return its path.
+
+    `proposed_output` is the row's `proposed_path` once the name node proposed one (NAME-002.1.3),
+    and empty before that (PIPE-001.D1).
 
     `proposed_folder` comes from `folder_of`, computed for every row before anything is
     written, and the whole file is encoded in memory before it is created (CLI-005.1.4). So a
@@ -199,7 +207,7 @@ def write_csv(
                     row.sanitized_name or "",
                     row.status,
                     row.reason or "",
-                    "",
+                    row.proposed_path or "",
                     row.format or "",
                     row.topic or "",
                     row.branch or "",

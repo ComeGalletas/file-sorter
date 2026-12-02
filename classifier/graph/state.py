@@ -6,6 +6,7 @@ from typing import TypedDict
 
 from classifier.graph.classify import ClassifyResult
 from classifier.graph.ingest import IngestResult
+from classifier.graph.name import NameResult
 from classifier.graph.sanitize import SanitizeResult
 
 
@@ -48,4 +49,12 @@ class RunResult:
         found = self.counts["classify"]
         if not isinstance(found, ClassifyResult):
             raise TypeError(f"counts['classify'] is {type(found).__name__}, not a ClassifyResult")
+        return found
+
+    @property
+    def name(self) -> NameResult:
+        """The name node's counts (CLI-005 and gate 5 read these)."""
+        found = self.counts["name"]
+        if not isinstance(found, NameResult):
+            raise TypeError(f"counts['name'] is {type(found).__name__}, not a NameResult")
         return found

@@ -118,8 +118,40 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 ## NAME-002 — Tasks
 
 - [ ] NAME-002.1 — The name node, the template resolution, `proposed`, and the dry-run CSV's proposed name · #260 · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
+  - [x] NAME-002.1.1 — Template resolution: topic, format, global, `naming.default_template`; the adult override; a broken stored template falls back to the default (D3, D7)
+  - [x] NAME-002.1.2 — The `name` node: tokens, render, unique, re-sanitize, `proposed_path`, status `proposed`
+  - [x] NAME-002.1.3 — The dry-run CSV carries the proposed name
+  - [x] NAME-002.1.4 — Integration: a full dry run reaches `proposed`, nothing under `results_root` changes; the four CSV tests that pinned `captioned` now pin `proposed`
+  - [x] NAME-002.1.5 — Results
+  - [x] NAME-002.1.6 — The lead's answers on #260: entity rules in the render and the D4 re-sanitize, `ENTITY_UNAVAILABLE` on an outage (D9); `{date}` from the working copy's kept `DateTimeOriginal`, else the mtime (D12)
 
 ## NAME-002 — Results
+
+### NAME-002.1 (#260, Pipeline)
+
+- **Tests:**
+  - `tests/db/graph/test_name_node.py` (the acceptance test): 27 passed (db);
+  - `tests/unit/naming/test_resolve.py`: 12 passed (unit);
+  - `tests/integration/test_dry_run_cli.py`: 27 passed (integration), one new test for the full dry run;
+  - default tiers (`unit`, `db`, `integration`): 3312 passed, 60 deselected, on the branch after `origin/main` was merged. One earlier full run showed 9 failures in `tests/db/graph/test_run_record.py`, `test_classify_node.py` and an eval collection test. All pass alone and in the next full run, and I could not reproduce them. I treat them as an unexplained one-off and name it as a concern below;
+  - ruff check and format are clean. No `gpu` tier or gate was run: `models/` and `prompts/` are untouched.
+- **Behaviour:**
+  - the node takes `captioned` rows (D1) and writes `status = proposed`, `template` (the template's name, D11) and `proposed_path` relative to `results_root` (D2);
+  - template precedence follows D3, a broken stored template falls back to the default (D7), and a row without a usable caption goes to `error` with `name_caption_missing` (D6);
+  - every sanitize rule runs in the render and the re-sanitize after a suffix, with one entity detector per node run (D9); an outage gives `ENTITY_UNAVAILABLE`;
+  - names already taken come from the run, the ledger (`proposed` and `filed` rows, D10) and the target folder on disk, which is only listed, never written;
+  - `{date}` is the working copy's kept `DateTimeOriginal` when `exif.keep` allows it, else the ingest mtime (D12).
+- **Caption contract:** `_caption()` was checked against the shape `write_caption` stores (`subject`, `detail`, `caption`, `tags`, `prompt_version`); the node reads the first four.
+- **Dry-run CSV:** `proposed_output` carries `proposed_path`, and `proposed_folder` is its parent for `proposed` rows. Four CLI tests that pinned `captioned` now pin `proposed`; the bad-layout test changed meaning: the name node errors each row with `name_folder_failed`, and a re-run after fixing the layout proposes them.
+- **Privacy:** logs carry short hashes, counts and fixed reasons only; the planted-secret tests hold the plant first and then check it is absent from logs, errors and the CSV's other columns; errors are fixed text, unchained.
+- **Reviewer and Privacy auditor verdicts:** pending, at the PR.
+- **Deferred:**
+  - the console report of a dry run prints no name-node counts (`proposed`, `adult`, `fell back`); the CLI pins its lines for gate 3, so adding them is a CLI task for the lead to allocate;
+  - the entity text is not sent again when `unique()` leaves the stem unchanged, because `render()` just sanitized that exact text.
+- **Status:** DONE_WITH_CONCERNS.
+  - Concern 1 (low): the unexplained one-off failure in the first full run above. Follow-up: if it shows again, open an issue with the failing test names (QA owns the shared db setup).
+  - Concern 2 (low): the console report has no name counts (see Deferred).
+- **Self-rating:** 8/10, proud: yes. Gaps: the one-off full-run failure is not explained (−1), and the console report does not show the name counts (−1). The acceptance test and the cited R-IDs (R-NAME-1, 4, 5, 6, 8, R-SAN-7, R-PIPE-2) are covered.
 
 ---
 
