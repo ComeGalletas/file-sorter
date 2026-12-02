@@ -15,6 +15,7 @@ import psycopg
 from classifier.config import Config
 from classifier.graph.classify import classify
 from classifier.graph.ingest import ingest
+from classifier.graph.name import name
 from classifier.graph.sanitize import sanitize
 from classifier.models.vision import VisionBackend
 
@@ -55,6 +56,7 @@ REGISTRY: tuple[Node, ...] = (
     Node("ingest", _ingest),
     Node("sanitize", sanitize),
     Node("classify", classify),  # CLS-002.2
+    Node("name", name),  # NAME-002.1
 )
 
 
