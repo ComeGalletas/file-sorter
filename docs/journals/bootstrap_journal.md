@@ -1052,3 +1052,24 @@ and then (PR #43 review round 2):
 
 - **Status:** written; it waits for the lead's review. **For the lead:** add the RUN-022 index row and set Next free to RUN-023 in your next docs PR (only the lead edits the index).
 - **Privacy:** process text only.
+
+---
+
+## RUN-023 — Requirement (human, 2026-12-02; human-side)
+
+- **Objective:** Every AI agent except the lead works on its own branch, in its own worktree, with its own database or environment. In the human's words: "Every AI agent besides the lead should work on a specific branch/worktree and database or environment."
+- **Why:** test runs in the main checkout share one `db-test` and collide on its run lock. On 2026-12-02, the human's session pushed two PRs from the main checkout, and one of the lead's pushes was blocked by the run lock while they overlapped. Worker desks already comply (RUN-002.D2); the gaps were the human's session, which CLAUDE.md let work "from any branch or worktree", and a sub-agent that runs tests from the lead.
+
+## RUN-023 — Confirmed reading
+
+- **RUN-023.D1:** **Only the lead works in the main checkout.** Worker desks, Claude in the human's session and any sub-agent that runs tests each work on their own branch, in their own linked worktree, so the Makefile gives each its own compose project and test database (RUN-002.D2). Written into CLAUDE.md's item 5 and its Process section. (human, 2026-12-02)
+- **RUN-023.D2:** **A sub-agent that runs tests never tests in the main checkout.** Started from the lead, it runs with `isolation: "worktree"` and runs `make init` there first. Inside a worker's worktree, it uses that desk's project while the desk doesn't test. Written into CLAUDE.md and the `test-runner` brief. No hook or Makefile change: the per-worktree project already exists. (human, 2026-12-02)
+
+## RUN-023 — Tasks
+
+- [x] RUN-023.1 — CLAUDE.md and `.claude/agents/test-runner.md` · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the rule text itself is checked by the lead's review)
+
+## RUN-023 — Results
+
+- **Status:** written; it waits for the lead's review. **For the lead:** add the RUN-023 index row and set Next free to RUN-024 in your next docs PR.
+- **Privacy:** process text only.
