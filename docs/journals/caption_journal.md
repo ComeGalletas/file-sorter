@@ -69,7 +69,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - [x] CAP-001.2.4 — Ledger write: `write_caption` sets `files.caption`, status `captioned` and one `sanitize_log` row per redaction, in one savepoint · #255 · `tests/db/graph/test_caption_write.py`
   - [x] CAP-001.2.7 — Migration 0009 widens `sanitize_log_field` to the four `caption:*` fields (CAP-001.D6); downgrade refuses while a caption row exists · #255 · `tests/db/ledger/test_sanitize_log_caption_migration.py`
   - [x] CAP-001.2.5 — The acceptance test, with a scripted Ollama (as classify's db test), plus the dry-run CLI tests and `ScriptedVlm` taught the caption call · #255 · `tests/db/graph/test_caption_node.py`
-  - [ ] CAP-001.2.6 — Results and self-rating (below)
+  - [x] CAP-001.2.6 — Results and self-rating (below)
 
 ## CAP-001 — Results
 
@@ -92,7 +92,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Recordings:** none. The node tests use a scripted Ollama transport on synthetic images, the same way classify's db tier does, so no recording of a model answer was needed. The client's own recordings are CAP-001.1's.
 - **Status:** DONE_WITH_CONCERNS. Concerns: the CLI summary prints no caption counts yet (a follow-up CLI task); the entity rule costs one text-model call per caption field and per tag, which is slow on a large run and could be batched later.
 - **Self-rating:** 8/10, proud: yes. Gaps: no recorded-replay case, the scripted transport instead (-1); caption counts missing from the CLI summary (-1).
-- **Reviewer / Privacy auditor:** pending.
+- **Reviewer / Privacy auditor:** Reviewer APPROVE (full `reviewer`, large, static read); Privacy auditor PASS. Reviewed at `7c55b05`. Findings: (1) the unknown-branch bug, fixed in CAP-002.1 (#280); (2) the disclosed gaps above (no recorded-replay case, no caption counts in the CLI summary, one text-model call per field and tag).
 
 ---
 
@@ -113,9 +113,17 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-002 — Tasks
 
-- [ ] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+- [x] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
 
 ## CAP-002 — Results
+
+### CAP-002.1 — Pipeline (#280)
+
+- **Built:** `caption_unknown_branch` is a registered fixed reason (`UNKNOWN_BRANCH`). Any `classified` row whose branch is not `safe` or `nsfw` (null, empty or any other value) goes through `mark_error` before any model call, and the batch goes on. The branch is now read as `str | None`: `str(None)` had turned a null into the text `None`.
+- **Tests:** the regression test (5 cases: null, empty, an odd value, a wrong-case value and a padded `safe`) fails on the code before the fix: each row stayed `classified` and the node reported no error. With the fix `tests/db/graph/test_caption_node.py` 19 passed; the touched graph tests (162) pass; lint clean. The reason, `files.error`, the logs and the result carry no branch value (asserted with a planted odd value). No gpu tier, gate or Ollama.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. Gap: the full default tiers run only at pre-push (-1).
+- **Reviewer / Privacy auditor:** pending.
 
 ---
 

@@ -66,9 +66,13 @@ FIELD_TAG = "caption:tag"
 CAPTION_EMPTY = "caption_empty_after_sanitize"  # CAP-001.D1: nothing left to store
 CAPTION_LEDGER_REJECTED = "caption_ledger_rejected"
 VLM_UNANSWERED = UNANSWERED_REASON  # "caption_vlm_unanswered"
-register_reasons((CAPTION_EMPTY, CAPTION_LEDGER_REJECTED, VLM_UNANSWERED))  # SAN-003.D2
+UNKNOWN_BRANCH = "caption_unknown_branch"  # CAP-002.1: `files.branch` is not safe or nsfw
+register_reasons(
+    (CAPTION_EMPTY, CAPTION_LEDGER_REJECTED, VLM_UNANSWERED, UNKNOWN_BRANCH)
+)  # SAN-003.D2
 
 _CLASSIFIED = "classified"
+BRANCHES = ("safe", "nsfw")  # the two values `files.branch` is meant to hold
 _CLEAR_CAPTION_LOG = "delete from sanitize_log where source_hash = %s and field like 'caption:%%'"
 _INSERT_LOG = """
 insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value)
@@ -209,7 +213,7 @@ class _Row:
     short_hash: str
     ext: str
     hint: str | None = field(repr=False)  # `original_sanitized`: the only name a model may see
-    branch: str
+    branch: str | None = field(repr=False)  # as stored: null or odd values are CAP-002.1's
 
 
 def _caption_one(
@@ -249,7 +253,8 @@ def caption(conn: psycopg.Connection, ctx: "NodeContext") -> CaptionResult:
     The settings, the rules and the work folder are checked before any row changes; a failure
     there raises and `run` rolls the node back. So does Ollama being unreachable. After that a
     file whose copy is unreadable, whose call gets no answer, whose sanitizing can't finish or
-    whose caption is redacted to nothing goes to `error` and the batch goes on. A re-run finds no
+    whose caption is redacted to nothing, or whose branch is neither safe nor nsfw (CAP-002.1),
+    goes to `error` and the batch goes on. A re-run finds no
     `classified` row and touches nothing.
     """
     if conn.autocommit:
@@ -257,7 +262,13 @@ def caption(conn: psycopg.Connection, ctx: "NodeContext") -> CaptionResult:
     config = ctx.config
     check_settings(config)  # SAN-001.D6: the sanitizer backend, as sanitize checks it
     rows = [
-        _Row(str(h), str(short), str(ext), None if hint is None else str(hint), str(branch))
+        _Row(
+            str(h),
+            str(short),
+            str(ext),
+            None if hint is None else str(hint),
+            None if branch is None else str(branch),  # str(None) would read as a branch name
+        )
         for h, short, ext, hint, branch in conn.execute(_CLASSIFIED_ROWS).fetchall()
     ]
     if not rows:  # a re-run: nothing classified, nothing touched (P-4)
@@ -287,6 +298,9 @@ def _caption_batches(
 ) -> list[tuple[_Row, CaptionFields]]:
     """The raw captions, safe rows first and then adult rows (CAP-001.D1). Memory only."""
     pending: list[tuple[_Row, CaptionFields]] = []
+    for row in rows:
+        if row.branch not in BRANCHES:  # CAP-002.1: never a guessed branch's prompt or model
+            _fail(conn, row, UNKNOWN_BRANCH, reasons)
     for branch, model in (("safe", models.vlm_safe), ("nsfw", models.vlm_nsfw)):
         mine = [r for r in rows if r.branch == branch]
         for start in range(0, len(mine), BATCH_SIZE):  # bounds the decoded pixels held at once
