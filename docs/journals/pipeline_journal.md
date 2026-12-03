@@ -296,3 +296,23 @@ references or host paths here. Use hashes.
     The first test fails on the code before this change.
   - `make test`: 2655 passed, 48 deselected; `make lint`: clean.
 - **Status:** DONE. **Self-rating (small):** 9/10, yes.
+
+---
+
+## PIPE-003 — Requirement (lead, from PR #290's testing, 2026-12-03)
+
+- **Objective:** a node that fails a row with a reason borrowed from another node must not fail the run record. Every registered reason, for every node that can report it, flattens to a `runs.counts` field.
+- **Details:** `run_record.flatten` drops only the reporting node's own prefix (PIPE-002.D4), and fields are at most 32 characters (`RUN_COUNT_FIELD`). The caption node reports `classify_working_copy_unreadable` (40 characters as `errored_classify_working_copy_unreadable`) and `sanitize_entity_unavailable` (35); the name node reports `sanitize_entity_unavailable` (35). Each raises `CountsShapeError`, so the run ends `failed`/`internal`.
+- **Constraint:** fixed text only; `files.error` values already in the ledger and the `runs.counts` shape (DB-007.D3) stay readable; no skip or retry to green.
+- **Implements:** R-API-6, R-PIPE-2.
+
+## PIPE-003 — Confirmed reading
+
+- **PIPE-003.D1 — the desk proposes the fix** (lead, 2026-12-03): either `flatten` strips any registered node's prefix, or caption and name get node-specific reasons. The plan on #291 says which, and why.
+- PIPE-002.1's unit test covers only sanitize and classify reasons, which is why the caption and name cases slipped through. The new test covers every node in `REGISTRY`.
+
+## PIPE-003 — Tasks
+
+- [ ] PIPE-003.1 — Count reasons a node borrows from another node in the run record · #291 · Pipeline · acceptance: `tests/unit/graph/test_run_record.py`
+
+## PIPE-003 — Results
