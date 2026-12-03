@@ -910,6 +910,22 @@ references or host paths here. Use hashes.
 
 ## TST-017 — Tasks
 
-- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/devtools/test_run_lock_isolation.py`
+- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/db/test_run_lock_isolation.py` (moved from `tests/devtools/`: that directory is the `unit` tier, and the tier audit refuses a database in it)
+  - [x] TST-017.1.1 — `private_database()` in `tests/db/db_support.py`; `migrated_schema`, `migrated_db` and the runs-migration lock tests build their schema inside it · 0c0f4c4
+  - [x] TST-017.1.2 — the acceptance test, and Results · this commit
 
 ## TST-017 — Results
+
+### TST-017.1 (QA, #283)
+
+- **Cause:** the run lock is an advisory lock, and Postgres scopes those to the database, not the schema. The fixtures isolated by schema, so two pytest runs on one `db-test` shared one lock.
+- **Fix (TST-017.D2):** `private_database()` (`tests/db/db_support.py`) creates `fs_<uuid>` and drops it with `force` on exit. `migrated_schema`, `migrated_db` and the lock tests in `test_runs_migration.py` build their schema inside one. Signatures and the DSN's schema layout are unchanged, so the gate scripts and other callers need no edit. `classifier/db/`, the Makefile and the hooks are untouched.
+- **Acceptance path moved (TST-017.D3):** `tests/db/test_run_lock_isolation.py`, not `tests/devtools/`. `devtools/` is the `unit` tier and the tier audit refuses a database there; mapping it to `db` would reclassify the audit's own tests.
+- **Acceptance test:** 4 tests, tier `db`, no skip. With the old fixtures put back, the two that run against a lock held on the shared database fail (`RunLockedError`; one database for two fixtures); with the fix all pass.
+- **Tests:** `make test` 3316 passed (3312 before, plus 4 new). `make lint` clean. No gpu, gate or Ollama run.
+- **Timing:** `make test` 303.3 s before, 310.8 s after (+2.5%, one `create database` per module and session).
+- **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs).
+- **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
+- **Self-rating:** 9/10, proud: yes. The gap is that the other `db`-tier modules that make their own schema on the shared database (`tests/db/ledger/test_*_migration.py`, the CLI tests) still share it; none of them takes the run lock or calls `run(...)`, so they cannot collide on it.
+- **Reviewer / Privacy auditor:** pending.
+

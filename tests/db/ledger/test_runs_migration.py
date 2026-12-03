@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from classifier.db.models import RUN_ERRORS, RUN_KINDS, RUN_NODES, RUN_STATES, Run
 from classifier.db.runlock import RUN_LOCK_KEY, release_run_lock, try_run_lock
 from classifier.db.url import to_sqlalchemy_url
-from tests.db.db_support import require_db_dsn
+from tests.db.db_support import private_database, require_db_dsn
 
 INI = Path(__file__).resolve().parents[3] / "classifier" / "db" / "alembic.ini"
 RUN_COLUMNS = {
@@ -52,10 +52,28 @@ START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 END = START + timedelta(minutes=1)
 
 
+@pytest.fixture(autouse=True)
+def _private_dsn() -> Iterator[None]:
+    """TST-017.1: the lock tests below hold the run lock, so each test gets its own database."""
+    with private_database(require_db_dsn()) as dsn:
+        _PRIVATE.append(dsn)
+        try:
+            yield
+        finally:
+            _PRIVATE.pop()
+
+
+_PRIVATE: list[str] = []
+
+
+def _dsn() -> str:
+    return _PRIVATE[-1]
+
+
 @pytest.fixture
 def schema() -> Iterator[str]:
     name = f"mig_{uuid.uuid4().hex[:12]}"
-    with psycopg.connect(require_db_dsn(), autocommit=True) as conn:
+    with psycopg.connect(_dsn(), autocommit=True) as conn:
         conn.execute(f'create schema "{name}"')
         try:
             yield name
@@ -64,7 +82,7 @@ def schema() -> Iterator[str]:
 
 
 def _url(schema: str) -> str:
-    url = make_url(to_sqlalchemy_url(require_db_dsn())).update_query_dict(
+    url = make_url(to_sqlalchemy_url(_dsn())).update_query_dict(
         {"options": f"-c search_path={schema},public"}
     )
     return url.render_as_string(hide_password=False)
@@ -79,7 +97,7 @@ def alembic_cfg(schema: str) -> Config:
 
 
 def _connect(schema: str) -> psycopg.Connection:
-    c = psycopg.connect(require_db_dsn(), autocommit=True)
+    c = psycopg.connect(_dsn(), autocommit=True)
     c.execute(f'set search_path to "{schema}", public')
     return c
 

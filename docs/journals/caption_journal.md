@@ -123,7 +123,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Tests:** the regression test (5 cases: null, empty, an odd value, a wrong-case value and a padded `safe`) fails on the code before the fix: each row stayed `classified` and the node reported no error. With the fix `tests/db/graph/test_caption_node.py` 19 passed; the touched graph tests (162) pass; lint clean. The reason, `files.error`, the logs and the result carry no branch value (asserted with a planted odd value). No gpu tier, gate or Ollama.
 - **Status:** DONE.
 - **Self-rating:** 9/10, proud: yes. Gap: the full default tiers run only at pre-push (-1).
-- **Reviewer / Privacy auditor:** pending.
+- **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `a020e35`; re-review of the merge with `main` and the docstring fix, APPROVE / PASS at `fc6a684` (lead, on PR #287). Merged.
 
 ---
 
@@ -155,4 +155,4 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Gate 3:** `scripts/gate_3.py` reads the node result objects from its own node list and does not parse the console text (no console label appears in `scripts/`); it was not run.
 - **Found, not fixed here:** a caption error whose reason is `classify_working_copy_unreadable` (the caption node reuses classify's reason) makes the run record fail with `CountsShapeError`, because `errored_classify_working_copy_unreadable` is over the 32-character count-field limit. A caption-specific reason would fit. Reported to the lead for its own ID.
 - **Status:** DONE_WITH_CONCERNS (the concern above). **Self-rating:** 8/10, proud: yes. Gaps: the working-copy-unreadable caption path stays broken until its own task (-1); the plant check covers caption and subject, not tags (-1).
-- **Reviewer / Privacy auditor:** pending.
+- **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `92f21ea` (lead, on PR #290). Merged. The concern is filed as PIPE-003 (#291), which also covers `sanitize_entity_unavailable` in the caption and name nodes.
