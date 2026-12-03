@@ -583,3 +583,29 @@ One paragraph in `CLAUDE.md`, human-side; no code.
 - **Self-rating:** 9/10, yes; one paragraph, checked against `main` (`14e9cd2`) and `docs/plans/m5.md`.
 - **Triage:** small. Rule text only.
 - **Privacy:** generic wording only.
+
+---
+
+## DOC-023 — Requirement (human, 2026-12-03)
+
+**Objective:** Record the human's NAME-003 decision in DESIGN.md: a collision suffix the name node generates is re-checked by the deterministic rules only (#295, option a).
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row is the lead's (RUN-002.D13).
+
+## DOC-023 — Confirmed reading
+
+- **DOC-023.D1:** **R-SAN-7 and R-NAME-5 gain one exception (NAME-003.D3, the human's option a).** After the name node appends a collision suffix it generated itself (R-NAME-6), the final name is re-checked with the `literal` and `regex` rules only, not the `entity` model. Every character that comes from the file, a caption or a tag still goes through every rule, the entity model included, when the name is rendered, so nothing derived from the file is checked less. Why: the live entity model turns a numeric suffix after label words into one more label, so from the fifth row of a same-name group a full re-check never settles and the row ends `name_unstable` (diagnosed on #295 with made-up strings only). No other rule, criterion or threshold changes. (human, 2026-12-03: "go with (a) for NAME-003")
+- **DOC-023.D2:** the human's SAN-005 decision (#296, option i: raise `num_predict` in the entity prompt, the value measured by the ML desk) needs no DESIGN.md change. It's recorded on #296 for the lead. (human, 2026-12-03: "(i) for SAN-005")
+
+## DOC-023 — Plan
+
+Two sentences in DESIGN.md, human-side; no code. NAME-003.1 builds the change once this merges.
+
+## DOC-023 — Tasks
+
+- [x] DOC-023.1 — DESIGN.md R-SAN-7 and R-NAME-5 · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-023 — Results
+
+- **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-023 row and set Next free to DOC-024 in your next docs PR, and record NAME-003.D3 as the human's choice (a) on the NAME-003 journal block.
+- **Privacy:** generic wording only; no names, captions or counts from the human's images.
