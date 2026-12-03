@@ -215,9 +215,11 @@ def _value(
     pick: random.Random,
     rng: random.Random,
     n: int,
+    subject: bool = False,
 ) -> tuple[str, tuple[str, ...]]:
     """One seed value (and, for a person, its name words). Only `pick` depends on the pool
-    size, so the pool never shifts any other draw (TST-005.D4)."""
+    size, so the pool never shifts any other draw (TST-005.D4). A `subject` plant keeps to the
+    forms the caption client accepts: its subject is one to three words (R-CAP-1)."""
     if kind == LITERAL:
         value = literals[pick.randrange(len(literals))]  # with replacement (TST-005.D4)
         return _recase(_respell(value, rng.choice(SEPARATORS)), rng.choice(CASES)), ()
@@ -228,8 +230,10 @@ def _value(
     if label == "phone":
         cc = rng.choice(("1", "33", "44", "49", "57"))
         d3, e3, d4 = _digits(rng, 3), _digits(rng, 3), _digits(rng, 4)
-        return (f"+{cc} {d3} {e3} {d4}", f"({d3}) {e3}-{d4}", f"{d3}.{e3}.{d4}",
-                f"+{cc}-{d3}-{e3}-{d4}")[n % 4], ()  # fmt: skip
+        forms = (f"+{cc} {d3} {e3} {d4}", f"({d3}) {e3}-{d4}", f"{d3}.{e3}.{d4}",
+                 f"+{cc}-{d3}-{e3}-{d4}")  # fmt: skip
+        forms = forms[1:] if subject else forms  # the first form is four words
+        return forms[n % len(forms)], ()
     if label == "PERSON":
         first, last = rng.choice(names.first), rng.choice(names.last)
         words = tuple(w for w in (first, last) if sum(c.isalpha() for c in w) >= WORD_MIN)
@@ -295,10 +299,11 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
         in_path = Seed(kind, label, "path", value, words)
         # The caption plant uses the kind table shifted by 3, so a row's two plants differ.
         kind, label = KINDS[(index + 3) % len(KINDS)]
-        value, words = _value(
-            kind, label, literals, names, pick["caption"], value_rng["caption"], index
-        )
         place = TEMPLATE_FIELD.get(template) or CAPTION_FIELDS[where.randrange(4)]
+        value, words = _value(
+            kind, label, literals, names, pick["caption"], value_rng["caption"], index,
+            subject=place == "subject",
+        )  # fmt: skip
         in_caption = Seed(kind, label, place, value, words)
         rows.append(
             Row(
@@ -541,20 +546,268 @@ def measure_real_names(path: Path, rules: Any, entity: Any, naming: Any) -> str:
     return f"{REAL_HEAD}: {'FAIL' if survived else 'ok'}"
 
 
-# --- The run (inside the `test` container) ----------------------------------------------
+# --- The runner (TST-016.1.3): the real caption and name nodes on a throwaway schema -----
+# Every row gets a small synthetic working copy whose colour codes its index. The caption
+# node asks the VLM about it; the replay transport reads the colour back and answers with the
+# row's synthetic caption, built in memory (never under tests/recordings/, never in the repo).
+# The entity rule goes to the real Ollama at `make gate-5`, or to a test's fake transport.
+
+FORMAT_NAME = "gate-format"
+FORMAT_FOLDER = "Gate-format"
+TOPIC_PREFIX = "gate-topic-"
+MTIME = "2030-03-04 05:06:07+00"
+IMAGE_SIDE = 64
+EXTENSIONS = {".png": "PNG", ".jpg": "JPEG"}
+_GRID = 25  # colour steps on the red axis; green carries index // 25 (500 rows: 20 steps)
+_STEP = 10
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def code_of(index: int) -> tuple[int, int, int]:
+    """The solid colour that stands for row `index` (it survives the JPEG the node sends)."""
+    return (index % _GRID) * _STEP + 5, (index // _GRID) * _STEP + 5, 128
+
+
+def index_of(red: int, green: int) -> int:
+    """The row a decoded colour stands for: the nearest code."""
+    return round((green - 5) / _STEP) * _GRID + round((red - 5) / _STEP)
+
+
+def topic_of(template: str) -> str:
+    return f"{TOPIC_PREFIX}{template}"
+
+
+def ext_of(row: Row) -> str:
+    return PurePosixPath(row.path).suffix.lower()
+
+
+def write_working_copy(work: Path, row: Row) -> None:
+    """The row's synthetic working copy `<.work>/<source_hash>.<ext>`: a solid colour, no
+    metadata, and a file name that holds nothing of the row's path."""
+    from PIL import Image
+
+    image = Image.new("RGB", (IMAGE_SIDE, IMAGE_SIDE), code_of(row.index))
+    image.save(work / f"{row.source_hash}{ext_of(row)}", EXTENSIONS[ext_of(row)])
+
+
+def replay_transport(rows: Sequence[Row], text_model: str, entity: Any = None) -> Any:
+    """An httpx transport for the nodes' Ollama client. A call on `text_model` is the entity
+    rule: it goes to `entity` (a transport; None means the live service, through OLLAMA_HOST).
+    Any other call is a caption: the first image's colour picks the row, and the answer is
+    that row's synthetic caption."""
+    import base64
+    import io
+    import json
+
+    import httpx
+    from PIL import Image
+
+    by_index = {row.index: row for row in rows}
+    live = entity if entity is not None else httpx.HTTPTransport()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["model"] == text_model:
+            return live.handle_request(request)
+        first = Image.open(io.BytesIO(base64.b64decode(body["images"][0]))).convert("RGB")
+        red, green, _ = first.getpixel((0, 0))
+        row = by_index.get(index_of(red, green))
+        if row is None:
+            return httpx.Response(500)
+        c = row.caption
+        answer = dict(subject=c.subject, detail=c.detail, caption=c.caption, tags=list(c.tags))
+        return httpx.Response(200, json=dict(response=json.dumps(answer)))
+
+    return httpx.MockTransport(handle)
+
+
+def seed_ledger(conn: Any, rows: Sequence[Row], rules: Any, entity: Any) -> None:
+    """One format, one topic per template, each topic pinned to its template through
+    `template_assignments`, and every row at `classified` (its `original_sanitized` from
+    `sanitize_name` on the seeded path, as the sanitize node stores it)."""
+    from classifier.sanitize.rules import sanitize_name
+
+    conn.execute("delete from categories")  # the migration's seed, and its assignments
+    conn.execute(
+        "insert into categories (axis, name, folder) values ('format', %s, %s)",
+        (FORMAT_NAME, FORMAT_FOLDER),
+    )
+    for k, template in enumerate(TEMPLATE_NAMES):
+        conn.execute(
+            "insert into categories (axis, name, folder) values ('topic', %s, %s)",
+            (topic_of(template), f"Topic-{k}"),
+        )
+        text = GATE_TEMPLATES.get(template) or BUILTINS[template]
+        if (
+            template in GATE_TEMPLATES
+            or not conn.execute(
+                "select 1 from naming_templates where name = %s", (template,)
+            ).fetchone()
+        ):
+            conn.execute(
+                "insert into naming_templates (name, template, builtin) values (%s, %s, %s)",
+                (template, text, template not in GATE_TEMPLATES),
+            )
+        conn.execute(
+            "insert into template_assignments (scope, category_id, template_id) "
+            "select 'category', c.id, t.id from categories c, naming_templates t "
+            "where c.axis = 'topic' and c.name = %s and t.name = %s",
+            (topic_of(template), template),
+        )
+    for row in rows:
+        original = sanitize_name(row.path, rules, entity).stem
+        conn.execute(
+            "insert into files (source_hash, short_hash, source_path, source_mtime, ext, status,"
+            " original_sanitized, branch, format, topic, animated)"
+            " values (%s, %s, %s, %s, %s, 'classified', %s, %s, %s, %s, false)",
+            (
+                row.source_hash,
+                row.short_hash,
+                f"/source/{row.path}",
+                MTIME,
+                ext_of(row).lstrip("."),
+                original,
+                row.branch,
+                FORMAT_NAME,
+                topic_of(row.template),
+            ),
+        )
+
+
+def run_nodes(
+    dsn: str, config: Any, rows: Sequence[Row], rules: Any, entity: Any, transport: Any
+) -> list[str]:
+    """Seed the ledger, run the real caption node and then the real name node, and return
+    the proposed file names (a row that didn't reach `proposed` adds none)."""
+    import psycopg
+
+    from classifier.graph.caption import caption
+    from classifier.graph.name import name
+    from classifier.graph.nodes import NodeContext
+
+    source, results = Path(config.paths.source_root), Path(config.paths.results_root)
+    work = results / ".work"
+    work.mkdir(parents=True)
+    for row in rows:
+        write_working_copy(work, row)
+    ctx = NodeContext(source, True, results, config, ollama_transport=transport)
+    with psycopg.connect(dsn) as conn:
+        seed_ledger(conn, rows, rules, entity)
+        caption(conn, ctx)
+        name(conn, ctx)
+        proposed = dict(
+            conn.execute(
+                "select source_hash, proposed_path from files where status = 'proposed'"
+            ).fetchall()
+        )
+        conn.rollback()  # the schema is dropped anyway: nothing here is kept
+    return [PurePosixPath(proposed[r.source_hash]).name for r in rows if r.source_hash in proposed]
+
+
+def measure_synthetic(
+    dsn: str,
+    rules_path: Path,
+    rules: Any,
+    names: Any,
+    entity: Any,
+    entity_transport: Any,
+    detail: bool,
+) -> tuple[tuple[bool, str], list[str]]:
+    """The synthetic section: the judged line, plus the box-only `--detail` lines."""
+    import os
+    import tempfile
+
+    from tests.integration.schema_support import migrated_schema
+
+    rows = draw_rows(literal_values(rules.rules), names)
+    check_held(rows)
+    tokens = replacement_tokens(rules.rules)
+    with tempfile.TemporaryDirectory() as scratch:
+        base = Path(scratch)
+        (base / "source").mkdir()
+        (base / "results").mkdir()
+        with migrated_schema(dsn) as schema:
+            config = _gate_2.load_config(base / "source", str(base / "results"), schema, rules_path)
+            transport = replay_transport(rows, config.models.text_llm, entity_transport)
+            made = run_nodes(schema, config, rows, rules, entity, transport)
+    seeds = [seed for row in rows for seed in row.seeds]
+    found = residues(seeds, made, tokens)
+    lines = detail_lines(rows, found, os.environ["SANITIZE_LOG_KEY"].encode()) if detail else []
+    return judge_names(len(made), found), lines
+
+
+def entity_for(config: Any, entity_transport: Any) -> Any:
+    """The entity callable as ingest builds it: live Ollama, or a test's transport."""
+    from classifier.models.ollama import OllamaClient
+    from classifier.sanitize.entity import entity_detector
+
+    if entity_transport is None:
+        return _gate_2.real_entity(config)
+    return entity_detector(config, OllamaClient.from_env(transport=entity_transport))
+
+
+def measure(
+    dsn: str,
+    detail: bool = False,
+    rules_path: Path | None = None,
+    entity_data: Path = ENTITY_DATA,
+    names_path: Path = NAMES_LOCAL,
+    entity_transport: Any = None,
+) -> tuple[Verdict, list[str]]:
+    import tempfile
+
+    from classifier.sanitize.rules import EntityRule
+
+    names = _gate_2.load_entity_names(entity_data)
+    with tempfile.TemporaryDirectory() as scratch:
+        config = _gate_2.load_config(Path(scratch) / "s", str(Path(scratch) / "r"), dsn)
+    if rules_path is None:
+        rules_path = Path(config.sanitizer.rules_file)
+        rules_path = rules_path if rules_path.is_absolute() else REPO / rules_path
+    rules = _gate_2.load_local_rules(rules_path)
+    entity = entity_for(config, entity_transport)
+    if rules.of_type(EntityRule):
+        _gate_2.probe_entity(entity)
+    synthetic, lines = measure_synthetic(
+        dsn, rules_path, rules, names, entity, entity_transport, detail
+    )
+    real = measure_real_names(names_path, rules, entity, config.naming)
+    return verdict(synthetic, real), lines
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    rules_path: Path | None = None,
+    entity_data: Path = ENTITY_DATA,
+    names_path: Path = NAMES_LOCAL,
+    entity_transport: Any = None,
+) -> int:
+    """`rules_path`, `entity_data`, `names_path` and `entity_transport` are test seams;
+    `make gate-5` passes none."""
+    import os
+
     args = list(sys.argv[1:] if argv is None else argv)
     if any(arg not in ("--detail",) for arg in args):
         print("gate 5 FAIL: usage: gate_5.py [--detail]", file=sys.stderr)
         return 1
-    # TST-016.1.3 adds the runner: the caption node (#255) and the name node (#260).
-    print(
-        "gate 5 FAIL: the runner is not implemented yet (TST-016.1.3, after #255 and #260)",
-        file=sys.stderr,
-    )
-    return 1
+    try:
+        dsn = os.environ.get("DB_DSN")
+        if not dsn:
+            raise GateSetupError(
+                "DB_DSN is not set: gate 5 needs the throwaway Postgres of the `test` compose "
+                "profile. Run it with `make gate-5`."
+            )
+        result, lines = measure(
+            dsn, "--detail" in args, rules_path, entity_data, names_path, entity_transport
+        )
+    except (GateSetupError, GateRunError) as exc:  # fixed text by construction
+        print(f"gate 5 FAIL: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # the type only: a message can carry a value, a path or the DSN
+        print(f"gate 5 FAIL: run errored ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    print("\n".join([*result.lines[:-1], *lines, result.lines[-1]]))
+    return 0 if result.passed else 1
 
 
 if __name__ == "__main__":
