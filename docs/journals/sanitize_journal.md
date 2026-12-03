@@ -443,3 +443,22 @@ Decisions:
 - `tests/unit/models/test_text_llm.py` expects `num_ctx` in the request options.
 - **Tests:** `make test` 2169 passed (unit, db, integration); `make lint` clean; `pytest -m gpu tests/gpu/models/test_entity_detection.py` 22 passed on the current `models.text_llm`.
 - **Finding for the human (diagnostic on #131, 2026-10-18):** on `qwen3-vl:8b-instruct` the same gpu test file passes 20 of 22 with the current wrap, and two cases fail in every wrap variant tried (the empty think block, no think block, and Ollama's own template). One case is a label mismatch (covered, so redacted); the other is an injection shape that returns no entity and differs by variant. Gate 2 passed on the current wrap (SAN-004.1.1). No wrap change helps; a fix would be a wording task.
+
+---
+
+## SAN-005 — Requirement (lead, from the pre-G1 `make gate-5` run, 2026-12-03)
+
+- **Objective:** the entity check answers through a long run, so rows don't fail with `sanitize_entity_unavailable` when the text model is merely slow or reloading.
+- **Details:** in the lead's one pre-G1 gate-5 run (synthetic draw only, reported on #263), a few rows failed with `sanitize_entity_unavailable`, one in the caption node and a few in the name node. They fail closed, as designed, but a whole-folder run would lose rows the same way.
+- **Constraint:** no unsanitized fallback (R-SAN-3, CAP-001.D1); never change a model tag (Q-1, H9) or a gate criterion; a live-model diagnosis is a gpu run on the lead's go, synthetic strings only.
+- **Implements:** R-SAN-3, R-SAN-7, R-MOD-1.
+
+## SAN-005 — Confirmed reading
+
+- **SAN-005.D1 — diagnose first** (lead, 2026-12-03). One lead to check: `models.text_llm` is `qwen3-vl:8b` (H9, SAN-004.2 dropped) while both caption VLMs are `qwen3-vl:8b-instruct`, so the caption node alternates two models in one batch, and a reload can outlast the client's timeout. Not verified.
+
+## SAN-005 — Tasks
+
+- [ ] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: the desk names it in its plan (a db or unit test with a scripted transport that reproduces the cause), and the lead records it here and on #296
+
+## SAN-005 — Results

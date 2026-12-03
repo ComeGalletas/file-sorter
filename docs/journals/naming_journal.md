@@ -197,3 +197,22 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 - **Status:** DONE.
 - **Self-rating:** 9/10, proud: yes. The gap: `preview` doesn't re-run the R-SAN-7 rules, because its inputs are coinages (identity step, by design). That check on real names belongs to the name node (NAME-002).
 - **Deferred:** nothing.
+
+---
+
+## NAME-003 — Requirement (lead, from the pre-G1 `make gate-5` run, 2026-12-03)
+
+- **Objective:** a sanitized name that `unique()` suffixes must settle under the live entity rule, so every captioned row can reach `proposed`.
+- **Details:** in the lead's one pre-G1 gate-5 run (synthetic draw only, reported on #263), many synthetic rows ended in `error` with `name_unstable`: `_final_name`'s re-sanitize loop (NAME-002.D4, `_STABLE_PASSES` = 4) never settled on the live entity model. The db tests' fake entity transport never changes a name twice, so they couldn't show it. The cause is not verified.
+- **Constraint:** R-SAN-7 holds (the final name passes the rules); no rule is weakened, `_STABLE_PASSES` isn't raised to hide it, and no gate criterion or threshold changes. A live-model diagnosis is a gpu run on the lead's go, synthetic strings only.
+- **Implements:** R-NAME-4, R-SAN-7; DESIGN §11 gate 5.
+
+## NAME-003 — Confirmed reading
+
+- **NAME-003.D1 — diagnose first** (lead, 2026-12-03): the desk states the cause in its plan before the fix. Candidates: the entity rule redacting the `seq` suffix or another numeric part, so each pass changes the name; the live model not being deterministic across passes; the second pass re-checking text the first pass already accepted. A fix that needs a decision (e.g. exempting the `seq` suffix from the entity rule) is asked on #295.
+
+## NAME-003 — Tasks
+
+- [ ] NAME-003.1 — Make a suffixed name settle under the live entity rule · #295 · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
+
+## NAME-003 — Results
