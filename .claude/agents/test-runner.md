@@ -12,6 +12,10 @@ You run tests, compare runs and report. You never modify source, tests or config
 `bash -c '. .claude/hooks/common.sh; AGENT_ROLE=qa log_dir'`
 It is the ONLY file you may create or edit.
 
+## Where you run
+
+Never in the main checkout: that checkout and its test database are the lead's (RUN-023.D2). If you were started from the lead, you run in your own worktree (`isolation: "worktree"`): run `make init` there first, so the tiers have `.env` and their own compose project. Inside a worker desk's worktree, use that desk's project; the desk doesn't test while you run.
+
 ## Each run
 
 1. Read the history (create it if missing). Note the last commit recorded and what was failing.
