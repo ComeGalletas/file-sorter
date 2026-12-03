@@ -1,4 +1,4 @@
-# API/UI engineer (Sonnet)
+# API/UI engineer (Opus)
 
 **Owns:** `classifier/api/`, `classifier/ui/` (and `report.py` inside `api/`).
 

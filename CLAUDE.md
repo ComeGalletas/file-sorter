@@ -260,11 +260,11 @@ Edit only the folders your role owns. Need a change elsewhere? Open an issue for
 | Role | Model | Owns |
 | --- | --- | --- |
 | Lead | Opus | `docs/` (plans, journals, index); no code. Plans, opens issues, assigns, approves plans, merges, writes reports |
-| Pipeline engineer | Sonnet | `classifier/{graph,naming,fileops,db,cli,sanitize}/`, `classifier/config.py` (DOC-004.D2) |
-| ML engineer | Sonnet | `classifier/models/`, `prompts/`, `eval/` |
-| Data/RAG engineer | Sonnet | `classifier/rag/`, `references*` migrations |
-| API/UI engineer | Sonnet | `classifier/api/`, `classifier/ui/` |
-| QA engineer | Sonnet | the shared test infrastructure (`tests/conftest.py`, `tests/devtools/`, the recording format and replay fixture in `tests/recordings/`), `fixtures/` (except `fixtures/images/`), `scripts/gate_*.py`, and its own tasks' tests |
+| Pipeline engineer | Opus | `classifier/{graph,naming,fileops,db,cli,sanitize}/`, `classifier/config.py` (DOC-004.D2) |
+| ML engineer | Opus | `classifier/models/`, `prompts/`, `eval/` |
+| Data/RAG engineer | Opus | `classifier/rag/`, `references*` migrations |
+| API/UI engineer | Opus | `classifier/api/`, `classifier/ui/` |
+| QA engineer | Opus | the shared test infrastructure (`tests/conftest.py`, `tests/devtools/`, the recording format and replay fixture in `tests/recordings/`), `fixtures/` (except `fixtures/images/`), `scripts/gate_*.py`, and its own tasks' tests |
 | Reviewer | Sonnet subagent, read-only | — (full review; reproductions only to confirm a suspected blocker) |
 | Reviewer, quick | Haiku subagent, read-only | — (small, docs-only PRs, picked by `scripts/review_route.sh`) |
 | Privacy auditor | Haiku subagent, read-only | — |

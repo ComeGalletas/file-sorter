@@ -1073,3 +1073,24 @@ and then (PR #43 review round 2):
 
 - **Status:** written; it waits for the lead's review. **For the lead:** add the RUN-023 index row and set Next free to RUN-024 in your next docs PR.
 - **Privacy:** process text only.
+
+---
+
+## RUN-024 — Requirement (human, 2026-12-03; human-side)
+
+- **Objective:** Every worker desk runs on Opus, as the lead does. In the human's words: "switch all models back to opus 5.5 when possible".
+- **Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row is the lead's (RUN-002.D13).
+
+## RUN-024 — Confirmed reading
+
+- **RUN-024.D1:** **Worker desks run on Opus** (Opus 5.5 at the time of writing). CLAUDE.md's role table and the five worker role briefs say Opus instead of Sonnet. The lead hires with `office-workers hire --model opus`. A desk already running on Sonnet keeps its model until its current task reaches a safe point, then goes home with `--cleanup keep` and an Opus desk takes the next task, so no work is lost. Nobody types `/model` into a desk: it also rewrites the PC-wide default model. (human, 2026-12-03)
+- **RUN-024.D2:** the subagents' models (`reviewer`, `reviewer-quick`, `privacy-auditor`, `test-runner`) are unchanged by this entry. They are set in `.claude/agents/` and change only by the human's separate decision.
+
+## RUN-024 — Tasks
+
+- [x] RUN-024.1 — CLAUDE.md's role table and the worker role briefs · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the text itself is checked by the lead's review)
+
+## RUN-024 — Results
+
+- **Status:** written; it waits for the lead's review. **For the lead:** add the RUN-024 row and set Next free to RUN-025 in your next docs PR.
+- **Privacy:** process text only.
