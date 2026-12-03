@@ -42,6 +42,8 @@ FILE_ROW_FIELDS = (
     "error",
     "updated_at",
     "blurred",  # API-001.3: the 16th field, from is_adult (API-001.D8)
+    "proposed_name",  # API-002.1: the last part of `proposed_path`
+    "proposed_folder",  # API-002.1: the rest, relative to `results_root`
 )
 
 # The only ledger columns the API ever reads for a row.
@@ -60,6 +62,7 @@ _ROW_COLUMNS = (
     File.review_reason,
     File.error,
     File.updated_at,
+    File.proposed_path,  # API-002.1: split in `file_row`; never returned as it is stored
 )
 
 
@@ -84,6 +87,9 @@ class FileRow(_View):
     error: str | None  # a fixed error code
     updated_at: datetime
     blurred: bool  # is_adult(branch); the UI blurs it by default (m4 answer 3, API-001.D8)
+    # API-002.1: null until the name node proposed one (API-002.D1: never a caption)
+    proposed_name: str | None = Field(repr=False)
+    proposed_folder: str | None = Field(repr=False)  # relative to results_root
 
 
 class FilePage(_View):
@@ -165,9 +171,26 @@ def _sanitized_name(stem: str | None, ext: str) -> str | None:
     return f"{stem}.{ext}" if ext else stem
 
 
+def split_proposed(path: str | None) -> tuple[str | None, str | None]:
+    """API-002.1: `proposed_path` as (name, folder), both relative to `results_root`.
+
+    A value that isn't a clean relative path (absolute, a drive, a backslash, an empty or
+    `.`/`..` part, a control character) gives (None, None), so a host path can never reach a
+    view through these fields (ING-001.D2). A bare name has a null folder.
+    """
+    if not path or path.startswith("/") or "\\" in path or ":" in path:
+        return None, None
+    parts = path.split("/")
+    if any(p in ("", ".", "..") or any(ord(c) < 32 or ord(c) == 127 for c in p) for p in parts):
+        return None, None
+    folder = "/".join(parts[:-1])
+    return parts[-1], folder or None
+
+
 def file_row(m: Mapping[str, Any]) -> FileRow:
     """A row from one result mapping of `_ROW_COLUMNS`."""
     status = m["status"]
+    proposed_name, proposed_folder = split_proposed(m["proposed_path"])
     return FileRow(
         source_hash=m["source_hash"],
         short_hash=m["short_hash"],
@@ -185,6 +208,8 @@ def file_row(m: Mapping[str, Any]) -> FileRow:
         review_reason=m["review_reason"],
         error=m["error"],
         updated_at=m["updated_at"],
+        proposed_name=proposed_name,
+        proposed_folder=proposed_folder,
     )
 
 

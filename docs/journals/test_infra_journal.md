@@ -867,6 +867,8 @@ references or host paths here. Use hashes.
     - [x] TST-016.1.3.2 (434ef85) — the runner: `measure()` over a fresh migrated schema, synthetic working copies, one synthetic topic category per template, the replayed caption transport, the real caption and name nodes
     - [x] TST-016.1.3.3 (ce06e2d) — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
     - [x] TST-016.1.3.4 — the Results entry
+    - [x] TST-016.1.3.5 (b8070f8) — #289 review finding 1: the replay routes on the presence of `images`, not on the model name
+    - [x] TST-016.1.3.6 (cff81ac) — #289 review finding 2: the transport records the answered row indices, and the runner fails unless all 500 were served exactly once
 
 ## TST-016 — Results
 
@@ -885,5 +887,29 @@ references or host paths here. Use hashes.
 - **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
 - **Found while building:** the draw planted four-word phone numbers in `subject`, and the caption client accepts one to three words (R-CAP-1), so 9 of 500 rows went unanswered and the run failed with "did not make 500 names". The draw now uses the one- and two-word phone forms for a subject plant. No other draw moved.
 - **Review findings from #272:** 1 and 2 fixed in .1.3.1. Finding 3 (a very short local `literal` can false-FAIL through the separator-tolerant matcher) is still open for the real run at G1. Real-name rendering already matches the name node's re-run (`sanitize_text` with `FILENAME`, all rules, the same entity callable).
+- **#289 review (lead):** finding 1 fixed in .1.3.5 (route on `images`); finding 2 fixed in .1.3.6 (`check_served`: all 500 captions served exactly once, else a fixed-text run error; unit 52 and db 7 passed). Finding 3 (compare the planted-value test against the real `sanitize.yaml` by hash) is left out: optional, and the real file is the lead's at G1.
 - **Status:** DONE_WITH_CONCERNS. Concern: the real run is unmeasured (low, needs the lead's go for the GPU; follow-up is the lead's `make gate-5` at G1).
 - **Self-rating:** 8/10, proud: yes. Gaps: (1) no real run yet, so the live entity path and the real `sanitize.yaml` are untested; (2) the replay is keyed on a colour code of the row index, not on a hash (a hash can't survive the JPEG the node sends); (3) the db tests take about 2.5 minutes, because each full run seeds 500 rows.
+
+---
+
+## TST-017 — Requirement (human, 2026-12-02)
+
+- **Objective:** overlapping test runs in one compose project must not fail each other through the shared run lock.
+- **Details:** the run lock (DB-007.D1) is a session-level advisory lock on one fixed key, so it is database-wide. Two `pytest` processes in one project share `db-test`, so a test that calls `run(...)` can get `RunLockedError` from the other run. Seen in the main checkout on 2026-12-02: a lead pre-push overlapped another session's run, and `main` was in fact green. Desk worktrees each have their own project (RUN-002.D2), so the exposure is any two runs in one checkout.
+- **Constraint:** never skip or retry to green; changes outside QA's paths go through their owners or the human. The rule side (which agents may run tests in the main checkout) is the human's: per the human's request of 2026-12-02, every agent except the lead works on its own branch, worktree and test database (RUN-023.D1, human-side PR #286).
+- **Implements:** CLAUDE.md §3, RUN-002.D2.
+
+## TST-017 — Confirmed reading
+
+- **TST-017.D1 — the approach is the QA desk's proposal** (lead, 2026-12-02): the plan names it before any code (per-session lock key or database in the shared fixtures, per-invocation project for main-checkout runs, or a fail-fast guard), with the lead's approval on #283.
+
+## TST-017 — Plan
+
+- **QA (TST-017.1):** a regression test that shows the collision on today's code, then the fix.
+
+## TST-017 — Tasks
+
+- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/devtools/test_run_lock_isolation.py`
+
+## TST-017 — Results
