@@ -18,7 +18,7 @@ from alembic import command
 from alembic.config import Config
 
 # importlib mode puts no test dir on sys.path; `tests` imports as a namespace package.
-from tests.db.db_support import require_db_dsn
+from tests.db.db_support import private_database, require_db_dsn
 
 INI = Path(__file__).resolve().parents[2] / "classifier" / "db" / "alembic.ini"
 
@@ -38,21 +38,18 @@ def migrated_db(db_dsn: str) -> Iterator[str]:
     session's `files` table or enum, whatever order the tests run in.
     """
     schema = f"session_{uuid.uuid4().hex[:12]}"
-    with psycopg.connect(db_dsn, autocommit=True) as admin:
-        # Created in public first, so the migration's `if not exists` is a no-op.
-        admin.execute("create extension if not exists vector schema public")
-        admin.execute(f'create schema "{schema}"')
-        try:
-            options = quote(f"-c search_path={schema},public", safe="")
-            sep = "&" if "?" in db_dsn else "?"
-            dsn = f"{db_dsn}{sep}options={options}"
-            # env.py takes the DSN through load_config, where `DB_DSN` wins (CFG-001.D2).
-            with pytest.MonkeyPatch.context() as patch:
-                patch.setenv("DB_DSN", dsn)
-                command.upgrade(Config(str(INI)), "head")
-            yield dsn
-        finally:
-            admin.execute(f'drop schema "{schema}" cascade')
+    # TST-017.1: a private database, so this session's run lock is its own.
+    with private_database(db_dsn) as private:
+        with psycopg.connect(private, autocommit=True) as admin:
+            admin.execute(f'create schema "{schema}"')
+        options = quote(f"-c search_path={schema},public", safe="")
+        sep = "&" if "?" in private else "?"
+        dsn = f"{private}{sep}options={options}"
+        # env.py takes the DSN through load_config, where `DB_DSN` wins (CFG-001.D2).
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("DB_DSN", dsn)
+            command.upgrade(Config(str(INI)), "head")
+        yield dsn
 
 
 @pytest.fixture
