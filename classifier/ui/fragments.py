@@ -13,7 +13,18 @@ from classifier.api.report import branch_label, grid_section, status_section
 from classifier.api.views import PER_PAGE, FileRow, StatusView
 from classifier.ui.html import esc
 
-LATEST_HEADERS = ("", "hash", "sanitized name", "status", "branch", "format", "topic", "updated")
+LATEST_HEADERS = (
+    "",
+    "hash",
+    "sanitized name",
+    "status",
+    "branch",
+    "format",
+    "topic",
+    "proposed name",  # API-002.1: read-only, escaped; never a caption (API-002.D1)
+    "proposed folder",
+    "updated",
+)
 ERROR_HEADERS = ("hash", "status", "error", "updated")
 REVIEW_HEADERS = (
     "",
@@ -21,6 +32,8 @@ REVIEW_HEADERS = (
     "sanitized name",
     "format",
     "topic",
+    "proposed name",  # API-002.1
+    "proposed folder",
     "NSFW level",
     "traces",
     "cross-check disagrees",
@@ -78,6 +91,8 @@ def latest(rows: Sequence[FileRow]) -> str:
             branch_label(r.branch),
             r.format,
             r.topic,
+            r.proposed_name,
+            r.proposed_folder,
             r.updated_at.isoformat(),
         )
         out.append(f'<tr data-hash="{esc(r.short_hash)}"><td>{thumb(r)}</td>{_tds(values)}</tr>\n')
@@ -104,6 +119,8 @@ def review(rows: Sequence[FileRow], page: int) -> str:
             r.sanitized_name,
             r.format,
             r.topic,
+            r.proposed_name,
+            r.proposed_folder,
             r.nsfw_level,
             r.nsfw_traces,
             r.cross_check_disagrees,
