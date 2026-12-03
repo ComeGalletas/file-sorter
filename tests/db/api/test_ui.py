@@ -209,11 +209,12 @@ def test_review_queue_membership(client, seed, tag) -> None:
     body = _get(client, "/ui/review?page=1").text
     row = _row(body, flagged)
     assert f'data-source-hash="{flagged}"' in row
-    # The full cell run, position by position: hash, name, format, topic, NSFW level,
-    # traces, the cross-check flag, the review reason.
+    # The full cell run, position by position: hash, name, format, topic, the proposed name
+    # and folder (API-002.1; dashes before `proposed`), NSFW level, traces, the cross-check
+    # flag, the review reason.
     cells = (
         f"<td>{flagged[:8]}</td><td>qorvex-flagged.png</td><td>Zhyndelform</td><td>{tag}</td>"
-        "<td>suggestive</td><td>no</td><td>yes</td><td>nsfw_disagreement</td></tr>"
+        "<td>—</td><td>—</td><td>suggestive</td><td>no</td><td>yes</td><td>nsfw_disagreement</td></tr>"
     )
     assert row.endswith(cells)
     _row(body, unsorted)
@@ -235,7 +236,7 @@ def test_review_queue_pages_newest_first(client, seed, tag) -> None:
     assert served == hashes[:PER_PAGE]
     # API-001.D14: the last row loads page 2, through a same-origin path and a link only.
     more = re.findall(r'<tr class="more" data-more="([^"]*)">(.*?)</tr>', page1)
-    assert more == [("/ui/review?page=2", '<td colspan="9"><a href="#">more</a></td>')]
+    assert more == [("/ui/review?page=2", '<td colspan="11"><a href="#">more</a></td>')]
     assert page1.endswith("</tr>\n") and page1.count('class="more"') == 1
     for marker in WRITE_MARKERS:
         assert marker not in page1.lower(), marker  # the more row is no form or button

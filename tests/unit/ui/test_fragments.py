@@ -45,6 +45,8 @@ def _row(n: int = 0, **kw: object) -> FileRow:
     }
     base.update(kw)
     base["blurred"] = is_adult(base["branch"])  # type: ignore[arg-type]
+    base.setdefault("proposed_name", None)
+    base.setdefault("proposed_folder", None)
     return FileRow(**base)  # type: ignore[arg-type]
 
 
@@ -149,3 +151,21 @@ def test_page_bound_matches_the_api() -> None:
 def test_csp_forbids_inline_script_and_other_origins() -> None:
     assert "script-src 'self'" in routes.CSP and "unsafe-inline" not in routes.CSP.split(";")[1]
     assert "default-src 'none'" in routes.CSP and "form-action 'none'" in routes.CSP
+
+
+def test_proposed_name_and_folder_are_shown_escaped_in_latest_and_review() -> None:
+    """API-002.1.2: both columns, escaped; a row with no proposal shows the dash."""
+    r = _row(
+        7,
+        proposed_name='"><script>x</script>.png',
+        proposed_folder="Zhyndel/<b>Qorvex</b>",
+    )
+    bare = _row(8)
+    assert fragments.LATEST_HEADERS.count("proposed name") == 1
+    assert fragments.REVIEW_HEADERS.count("proposed folder") == 1
+    for out in (fragments.latest([r, bare]), fragments.review([r, bare], 1)):
+        lowered = out.lower()
+        assert "&lt;script&gt;x&lt;/script&gt;.png" in out
+        assert "Zhyndel/&lt;b&gt;Qorvex&lt;/b&gt;" in out
+        assert "<script" not in lowered and "<b>" not in lowered
+        assert "<td>—</td><td>—</td>" in out  # the row with no proposal

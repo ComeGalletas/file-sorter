@@ -16,6 +16,7 @@ from classifier.api.views import (
     file_row,
     is_adult,
     loaded_models_view,
+    split_proposed,
 )
 from classifier.config import NsfwLevel
 from classifier.db.models import FileStatus
@@ -42,6 +43,7 @@ def _mapping(**over: object) -> dict[str, object]:
         "review_reason": "nsfw_disagreement",
         "error": None,
         "updated_at": NOW,
+        "proposed_path": None,
     }
     m.update(over)
     return m
@@ -49,7 +51,7 @@ def _mapping(**over: object) -> dict[str, object]:
 
 def test_file_row_fields_are_exactly_the_contract() -> None:
     assert tuple(FileRow.model_fields) == FILE_ROW_FIELDS
-    assert len(FILE_ROW_FIELDS) == 16
+    assert len(FILE_ROW_FIELDS) == 18
     for banned in ("source_path", "duplicate_paths", "original_sanitized", "caption"):
         assert banned not in FileRow.model_fields
 
@@ -77,6 +79,8 @@ def test_reprs_hide_names() -> None:
     row = file_row(_mapping())
     cell = GridCell(topic=SECRET, format=SECRET, branch="safe", adult=False, count=1)
     filters = FileFilters(topic=SECRET, format=SECRET)
+    row = file_row(_mapping(proposed_path=f"{SECRET}-dir/{SECRET}-name.png"))
+    assert SECRET in (row.proposed_name or "") and SECRET in (row.proposed_folder or "")
     assert SECRET in (row.sanitized_name or "") and SECRET in (row.topic or "")
     assert cell.topic == SECRET and filters.format == SECRET
     for view in (row, cell, filters):
@@ -133,3 +137,34 @@ def test_loaded_models_view() -> None:
     assert loaded_models_view(_Probe([])) == []
     [model] = loaded_models_view(_Probe([_Model("qorvex-vlm:1b", 2048)]))  # type: ignore[misc]
     assert (model.name, model.size_vram) == ("qorvex-vlm:1b", 2048)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (None, (None, None)),
+        ("", (None, None)),
+        ("Unsorted/qorvex.png", ("qorvex.png", "Unsorted")),
+        ("qorvex.png", ("qorvex.png", None)),
+        ("Adult/Zhyndel/Anime/nsfw_qorvex.png", ("nsfw_qorvex.png", "Adult/Zhyndel/Anime")),
+        ("/results/a/b.png", (None, None)),
+        ("C:/x/b.png", (None, None)),
+        ("a\\b.png", (None, None)),
+        ("../a/b.png", (None, None)),
+        ("a/../b.png", (None, None)),
+        ("a//b.png", (None, None)),
+        ("a/b/", (None, None)),
+        ("a/b\x00.png", (None, None)),
+        ("a/b\n.png", (None, None)),
+    ],
+)
+def test_split_proposed(path: str | None, expected: tuple[str | None, str | None]) -> None:
+    """API-002.1.1: name and folder, or nothing for anything that isn't a clean relative path."""
+    assert split_proposed(path) == expected
+
+
+def test_file_row_proposed_fields_from_proposed_path() -> None:
+    row = file_row(_mapping(proposed_path="Unsorted/qorvex.png"))
+    assert (row.proposed_name, row.proposed_folder) == ("qorvex.png", "Unsorted")
+    row = file_row(_mapping())
+    assert (row.proposed_name, row.proposed_folder) == (None, None)
