@@ -144,6 +144,15 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CLI-011 — Tasks
 
-- [ ] CLI-011.1 — Print caption and name counts in the dry-run summary · #284 · Pipeline · acceptance: `tests/integration/test_dry_run_cli.py`
+- [x] CLI-011.1 — Print caption and name counts in the dry-run summary · #284 · Pipeline · acceptance: `tests/integration/test_dry_run_cli.py`
 
 ## CLI-011 — Results
+
+### CLI-011.1 — Pipeline (#284)
+
+- **Built:** `RunResult.caption` (an accessor like the others) and, after the classify lines, `captioned`, `caption errors`, `caption error, <reason>`, `proposed`, `name errors` and `name error, <reason>` in the dry-run summary, from the node results (CLI-011.D1). The docstring contract lists them. The earlier lines and their order are unchanged (the pinned-lines test only gains four lines before `report:`).
+- **Tests:** `tests/integration/test_dry_run_cli.py` gains two tests: the new lines in order with one caption error and one name error (fixed reasons), and a planted caption and subject (proved held in the ledger first) absent from stdout and stderr. The pinned console test is extended. Acceptance file and `tests/unit/graph` 96 passed; lint clean. No gpu tier, gate or Ollama.
+- **Gate 3:** `scripts/gate_3.py` reads the node result objects from its own node list and does not parse the console text (no console label appears in `scripts/`); it was not run.
+- **Found, not fixed here:** a caption error whose reason is `classify_working_copy_unreadable` (the caption node reuses classify's reason) makes the run record fail with `CountsShapeError`, because `errored_classify_working_copy_unreadable` is over the 32-character count-field limit. A caption-specific reason would fit. Reported to the lead for its own ID.
+- **Status:** DONE_WITH_CONCERNS (the concern above). **Self-rating:** 8/10, proud: yes. Gaps: the working-copy-unreadable caption path stays broken until its own task (-1); the plant check covers caption and subject, not tags (-1).
+- **Reviewer / Privacy auditor:** pending.

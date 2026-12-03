@@ -4,12 +4,16 @@ Synthetic images only, generated under `tmp_path`. The command runs `run`, which
 the module has its own migrated schema (`schema_dsn`, tests/integration/conftest.py).
 """
 
+import base64
 import csv
+import io
+import json
 import re
 from collections.abc import Callable, Sequence
 from hashlib import sha256
 from pathlib import Path
 
+import httpx
 import numpy as np
 import psycopg
 import pytest
@@ -425,6 +429,10 @@ PINNED_NONE_WIN = [  # the console contract gate 3 may parse; see classifier/cli
     "no topic: 2",
     "adult: 1",
     "classify errors: 0",
+    "captioned: 2",  # CLI-011.1: after the classify lines, so the lines above don't move
+    "caption errors: 0",
+    "proposed: 2",
+    "name errors: 0",
     r"report: dry-run-\d{8}T\d{6}Z\.csv \(3 rows\)",
 ]
 
@@ -548,6 +556,79 @@ def test_a_working_copy_that_cannot_be_read_is_one_fixed_reason_line(
     bad = next(row for row in _report(results) if row["source_hash"] == target)
     assert bad["status"] == "error"
     assert bad["proposed_folder"] == ""
+
+
+# --- CLI-011.1: the caption and name counts ----------------------------------------------------
+
+CAPTION_PLANT = "Qvarnoz-caption-plant"
+SUBJECT_PLANT = "Zhelmuth-subject-plant"
+
+
+def _script_caption(vlm: ScriptedVlm, monkeypatch: pytest.MonkeyPatch, *, bad_red: bool) -> None:
+    """Replace the caption answer: planted strings, and a non-answer for the red picture."""
+    real = vlm._handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if "subject" not in body["format"]["properties"]:
+            return real(request)
+        vlm.requests += 1
+        if bad_red:
+            image = Image.open(io.BytesIO(base64.b64decode(body["images"][0]))).convert("RGB")
+            if image.getpixel((0, 0))[0] > 128:
+                return httpx.Response(200, json={"response": "garbage"})
+        answer = {
+            "subject": SUBJECT_PLANT,
+            "detail": "a flat colour field",
+            "caption": f"{CAPTION_PLANT} on a flat colour field.",
+            "tags": ["flat"],
+        }
+        return httpx.Response(200, json={"response": json.dumps(answer)})
+
+    monkeypatch.setattr(vlm, "_handle", handle)
+
+
+def test_caption_and_name_lines_follow_the_classify_lines_with_a_caption_and_a_name_error(
+    tmp_path: Path, schema_dsn: str, vlm: ScriptedVlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One caption error (the red picture gets no answer) and one name error (bad layout)."""
+    _script_caption(vlm, monkeypatch, bad_red=True)
+    _, _, config = _setup(tmp_path)
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    data["folders"]["layout"] = "{format}/{topic}"  # unsupported (FOP-002.D1): names fail
+    config.write_text(yaml.safe_dump(data), encoding="utf-8")
+    result = _invoke(config, schema_dsn)
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    start = lines.index("classify errors: 0")  # the classify lines come first, unchanged
+    assert lines[start + 1 :] == [
+        "captioned: 1",
+        "caption errors: 1",
+        "caption error, caption_vlm_unanswered: 1",
+        "proposed: 0",
+        "name errors: 1",
+        "name error, name_folder_failed: 1",
+    ]
+    assert result.stderr == ""
+    assert CAPTION_PLANT not in result.output and SUBJECT_PLANT not in result.output
+
+
+def test_caption_and_name_output_carries_no_planted_caption_text(
+    tmp_path: Path, schema_dsn: str, vlm: ScriptedVlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _script_caption(vlm, monkeypatch, bad_red=False)
+    _, _, config = _setup(tmp_path)
+    result = _invoke(config, schema_dsn, "--csv")
+    assert result.exit_code == 0, result.output
+    assert "captioned: 2" in result.stdout
+    assert "proposed: 2" in result.stdout
+    with psycopg.connect(schema_dsn) as conn:  # the plants were held: they are in the ledger
+        sql = "select caption from files where caption is not null"
+        stored = [json.dumps(c) for (c,) in conn.execute(sql)]
+    assert stored and all(CAPTION_PLANT in s and SUBJECT_PLANT in s for s in stored)
+    for plant in (CAPTION_PLANT, SUBJECT_PLANT):
+        assert plant not in result.stdout
+        assert plant not in result.stderr
 
 
 def test_a_classify_pre_flight_failure_exits_2_after_sanitize_committed(
