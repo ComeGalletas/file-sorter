@@ -137,3 +137,18 @@ def test_no_script_img_or_url() -> None:
     for bad in ("<script", "<img", "<link", "src=", "href="):
         assert bad not in lowered
     assert "http:" not in lowered and "https:" not in lowered and "//" not in lowered
+
+
+def test_report_shows_the_proposed_name_and_folder_escaped() -> None:
+    """API-002.1.3: both columns in the files table, escaped; a row with none shows the dash."""
+    planted = _row(proposed_name='"><script>x</script>.png', proposed_folder="Zhyndel/<b>Q</b>")
+    html = render_report(_status(), [planted, _row(source_hash="cd" * 32, short_hash="cdcdcdcd")])
+    assert "<th>proposed name</th><th>proposed folder</th>" in html
+    # Proved served first: the planted row is rendered, the values escaped.
+    assert f'data-hash="{HASH[:8]}"' in html
+    assert "&quot;&gt;&lt;script&gt;x&lt;/script&gt;.png" in html
+    assert "Zhyndel/&lt;b&gt;Q&lt;/b&gt;" in html
+    lowered = html.lower()
+    assert "<script" not in lowered and "<b>" not in lowered
+    bare = html[html.index('data-hash="cdcdcdcd"') :]
+    assert f"<td>{DASH}</td><td>{DASH}</td>" in bare

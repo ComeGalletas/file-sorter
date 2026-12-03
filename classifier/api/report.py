@@ -50,6 +50,8 @@ _ROW_HEADERS = (
     "branch",
     "format",
     "topic",
+    "proposed name",  # API-002.1: read-only, escaped; never a caption (API-002.D1)
+    "proposed folder",
     "NSFW level",
     "traces",
     "cross-check disagrees",
@@ -167,6 +169,8 @@ def _file_row(r: FileRow) -> str:
         branch_label(r.branch),
         r.format,
         r.topic,
+        r.proposed_name,
+        r.proposed_folder,
         r.nsfw_level,
         r.nsfw_traces,
         r.cross_check_disagrees,
