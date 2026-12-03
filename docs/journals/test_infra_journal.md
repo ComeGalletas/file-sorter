@@ -873,3 +873,26 @@ references or host paths here. Use hashes.
 - **Found while building:** a regex match taken on the whole raw name runs into the extension, so its probe could never match a rendering. Probes are now taken on the name with its image extension split off, as `sanitize_name` does, and a per-kind test pins it.
 - **Status:** DONE for .1.1 and .1.2. `main()` fails with fixed text until .1.3 wires the runner.
 - **Self-rating:** 8/10, proud: yes. Gaps: (1) the synthetic section is measured in unit tests only through a stand-in for the caption and name nodes, and the real nodes come in .1.3; (2) the matcher allows a separator to vanish, so a very short local `literal` value can false-FAIL a run (it fails safe, and `--detail` shows which seed); (3) the real-name rendering's R-SAN-7 re-run uses literal, regex and entity, and .1.3 aligns it with the callable NAME-002.1's node actually injects.
+
+---
+
+## TST-017 — Requirement (human, 2026-12-02)
+
+- **Objective:** overlapping test runs in one compose project must not fail each other through the shared run lock.
+- **Details:** the run lock (DB-007.D1) is a session-level advisory lock on one fixed key, so it is database-wide. Two `pytest` processes in one project share `db-test`, so a test that calls `run(...)` can get `RunLockedError` from the other run. Seen in the main checkout on 2026-12-02: a lead pre-push overlapped another session's run, and `main` was in fact green. Desk worktrees each have their own project (RUN-002.D2), so the exposure is any two runs in one checkout.
+- **Constraint:** never skip or retry to green; changes outside QA's paths go through their owners or the human. The rule side (which agents may run tests in the main checkout) is the human's: per the human's request of 2026-12-02, every agent except the lead works on its own branch, worktree and test database (RUN-023.D1, human-side PR #286).
+- **Implements:** CLAUDE.md §3, RUN-002.D2.
+
+## TST-017 — Confirmed reading
+
+- **TST-017.D1 — the approach is the QA desk's proposal** (lead, 2026-12-02): the plan names it before any code (per-session lock key or database in the shared fixtures, per-invocation project for main-checkout runs, or a fail-fast guard), with the lead's approval on #283.
+
+## TST-017 — Plan
+
+- **QA (TST-017.1):** a regression test that shows the collision on today's code, then the fix.
+
+## TST-017 — Tasks
+
+- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/devtools/test_run_lock_isolation.py`
+
+## TST-017 — Results

@@ -116,3 +116,26 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - [ ] CAP-002.1 — Fail a classified row whose branch the caption node doesn't know · #280 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
 
 ## CAP-002 — Results
+
+---
+
+## CLI-011 — Requirement (human, 2026-12-02)
+
+- **Objective:** the `classifier dry-run` console summary reports the caption and name stages: `captioned`, `caption errors`, `proposed`, `name errors`, and their fixed reasons.
+- **Details:** raised as a concern on #279. The CLI-005.1 contract stops at classify, so a dry run that reaches `proposed` says nothing about those two stages.
+- **Constraint:** counts and fixed reason codes only, never a caption, name, path or template. The new lines go after the classify lines, so gate 3's parsing (CLI-005.1) is unchanged.
+- **Implements:** DESIGN §7, R-PIPE-1.
+
+## CLI-011 — Confirmed reading
+
+- **CLI-011.D1 — the counts come from the node results** (lead, 2026-12-02): `CaptionResult` and the name node's result, not a fresh ledger query.
+
+## CLI-011 — Plan
+
+- **Pipeline (CLI-011.1):** the new summary lines and the updated docstring contract, with integration tests.
+
+## CLI-011 — Tasks
+
+- [ ] CLI-011.1 — Print caption and name counts in the dry-run summary · #284 · Pipeline · acceptance: `tests/integration/test_dry_run_cli.py`
+
+## CLI-011 — Results
