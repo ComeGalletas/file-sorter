@@ -237,3 +237,22 @@ def test_an_unavailable_entity_rule_fails_with_fixed_text(
     assert code == 1
     assert captured.err.startswith("gate 5 FAIL: the entity rule can't reach Ollama")
     assert captured.out == ""
+
+
+def test_a_wrong_colour_mapping_fails_the_run_instead_of_passing_vacuously(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every image read as row 0: each caption is the same one, and every row's seeds would be
+    missing from the names. The served-once check must stop the run before it is judged."""
+    monkeypatch.setattr(gate_5, "index_of", lambda red, green: 0)
+    assert run(rules_path, entity_data, names_file) == 1
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "gate 5 FAIL: the caption replay did not serve every row's caption exactly once: "
+        "the gate is broken\n"
+    )
+    assert captured.out == ""

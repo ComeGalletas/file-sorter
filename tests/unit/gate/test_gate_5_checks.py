@@ -685,3 +685,26 @@ def test_no_committed_replay_data_holds_a_value_from_a_local_rules_file(
         for path in folder.rglob("*"):
             if path.is_file() and path.suffix in {".py", ".json", ".yaml", ".yml", ".md", ".txt"}:
                 assert needle not in path.read_text(encoding="utf-8", errors="ignore").lower()
+
+
+def test_the_replay_records_each_row_it_answers() -> None:
+    import httpx
+
+    served: list[int] = []
+    transport = gate_5.replay_transport(draw(), served=served)
+    with httpx.Client(transport=transport, base_url="http://ollama") as client:
+        for index in (7, 3, 7):
+            client.post("/api/generate", json=_image_body(index, "vlm-model"))
+        client.post("/api/generate", json=_image_body(900, "vlm-model"))  # no row: not served
+    assert served == [7, 3, 7]
+
+
+def test_check_served_wants_every_row_exactly_once() -> None:
+    rows = draw()
+    every = [row.index for row in rows]
+    gate_5.check_served(rows, list(reversed(every)))  # order does not matter
+    for bad in (every[:-1], [*every, 0], [0] * len(every)):
+        with pytest.raises(gate_5.GateRunError) as caught:
+            gate_5.check_served(rows, bad)
+        assert "exactly once" in str(caught.value)
+        assert caught.value.__cause__ is None and caught.value.__context__ is None

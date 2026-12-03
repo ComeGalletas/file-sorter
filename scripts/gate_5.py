@@ -589,12 +589,15 @@ def write_working_copy(work: Path, row: Row) -> None:
     image.save(work / f"{row.source_hash}{ext_of(row)}", EXTENSIONS[ext_of(row)])
 
 
-def replay_transport(rows: Sequence[Row], entity: Any = None) -> Any:
+def replay_transport(
+    rows: Sequence[Row], entity: Any = None, served: list[int] | None = None
+) -> Any:
     """An httpx transport for the nodes' Ollama client. A call with no `images` is the entity
     rule: it goes to `entity` (a transport; None means the live service, through OLLAMA_HOST).
     A call with `images` is a caption: the first image's colour picks the row, and the answer
     is that row's synthetic caption. The route never depends on a model tag, so a caption
-    can't reach live Ollama whatever `models.*` holds."""
+    can't reach live Ollama whatever `models.*` holds. Each row index answered is appended to
+    `served`, so the run can prove every row got its own caption (check_served)."""
     import base64
     import io
     import json
@@ -614,11 +617,22 @@ def replay_transport(rows: Sequence[Row], entity: Any = None) -> Any:
         row = by_index.get(index_of(red, green))
         if row is None:
             return httpx.Response(500)
+        if served is not None:
+            served.append(row.index)
         c = row.caption
         answer = dict(subject=c.subject, detail=c.detail, caption=c.caption, tags=list(c.tags))
         return httpx.Response(200, json=dict(response=json.dumps(answer)))
 
     return httpx.MockTransport(handle)
+
+
+def check_served(rows: Sequence[Row], served: Sequence[int]) -> None:
+    """Every row's caption was served exactly once. A wrong colour mapping would otherwise
+    answer rows with each other's captions and could still pass vacuously."""
+    if sorted(served) != sorted(row.index for row in rows):
+        raise GateRunError(
+            "the caption replay did not serve every row's caption exactly once: the gate is broken"
+        )
 
 
 def seed_ledger(conn: Any, rows: Sequence[Row], rules: Any, entity: Any) -> None:
@@ -728,8 +742,10 @@ def measure_synthetic(
         (base / "results").mkdir()
         with migrated_schema(dsn) as schema:
             config = _gate_2.load_config(base / "source", str(base / "results"), schema, rules_path)
-            transport = replay_transport(rows, entity_transport)
+            served: list[int] = []
+            transport = replay_transport(rows, entity_transport, served)
             made = run_nodes(schema, config, rows, rules, entity, transport)
+    check_served(rows, served)
     seeds = [seed for row in rows for seed in row.seeds]
     found = residues(seeds, made, tokens)
     lines = detail_lines(rows, found, os.environ["SANITIZE_LOG_KEY"].encode()) if detail else []
