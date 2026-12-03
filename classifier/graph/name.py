@@ -41,7 +41,7 @@ from classifier.fileops.copy_move import working_copy_name
 from classifier.fileops.folders import FolderSyncError, topic_chain
 from classifier.fileops.layout import LayoutError, result_folder
 from classifier.graph.errors import mark_error, register_reasons
-from classifier.graph.sanitize import ENTITY_UNAVAILABLE, check_work_dir, entity_client
+from classifier.graph.sanitize import check_work_dir, entity_client
 from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
 from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
@@ -408,16 +408,16 @@ def _batch(
         chosen = resolve(table, format=row.format, topic=row.topic, branch=row.branch)
         if chosen.fell_back:  # NAME-002.D7: the template's name, never its text
             log.warning("name: %s template %s does not parse", row.short_hash, chosen.bad_name)
-        unavailable = False
+        unavailable: str | None = None
         final: str | None = None
         try:
             final = _propose(
                 row, caption, chosen, taken, clean, _taken_at(work, row, sanitize_rules), config
             )
-        except EntityUnavailableError:  # fixed text; act on it outside the handler (D9)
-            unavailable = True
-        if unavailable:
-            fail(row, ENTITY_UNAVAILABLE)
+        except EntityUnavailableError as error:  # fixed reason; act on it outside the handler (D9)
+            unavailable = error.reason  # SAN-005.D2: unavailable, or cut off
+        if unavailable is not None:
+            fail(row, unavailable)
             continue
         if final is None:
             fail(row, NAME_UNSTABLE)

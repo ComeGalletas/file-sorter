@@ -12,11 +12,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from classifier.config import Config
-from classifier.models.ollama import OllamaClient
+from classifier.models.ollama import OllamaClient, OllamaError
 from classifier.models.text_llm import Entity, detect_entities
 from classifier.sanitize.rules import SanitizeConfigError
 
 ENTITY_REASON = "sanitize_entity_unavailable"  # SAN-001.D2
+CUT_OFF_REASON = "sanitize_entity_cut_off"  # SAN-005.D2: the answer hit the token limit
+# The client's fixed text for that one failure (`OllamaClient.generate_json`, MOD-001.D5). It is
+# matched, never kept: a test pins it against the real client so a rewording can't go unseen.
+CUT_OFF_MARKER = "cut off at the token limit"
 
 Detect = Callable[..., object]
 
@@ -30,7 +34,17 @@ class EntityUnavailableError(Exception):
     reason = ENTITY_REASON
 
     def __init__(self) -> None:
-        super().__init__(f"entity detection failed: {ENTITY_REASON}")
+        super().__init__(f"entity detection failed: {self.reason}")
+
+
+class EntityCutOffError(EntityUnavailableError):
+    """The model's answer was cut off at the token limit (SAN-005.D2). Still fails closed.
+
+    A subclass, so every handler of `EntityUnavailableError` keeps working; the reason is the
+    only difference. Fixed text: never the text, a span or the client's message.
+    """
+
+    reason = CUT_OFF_REASON
 
 
 def check_backend(config: Config) -> None:
@@ -58,12 +72,17 @@ class EntityDetector:
         # KeyboardInterrupt escape. The typed error is raised after the block, so neither
         # __cause__ nor __context__ carries the original, whose message may quote the text.
         failed = False
+        cut_off = False
         pairs = None
         try:
             found = self.detect(text, wanted, client=self.client, model=self.model)
             pairs = _pairs(found)
-        except Exception:
+        except Exception as error:
             failed = True
+            # SAN-005.D2: the one cause with its own reason; the message is read, not kept.
+            cut_off = isinstance(error, OllamaError) and CUT_OFF_MARKER in str(error)
+        if cut_off:
+            raise EntityCutOffError()
         if failed or pairs is None:
             raise EntityUnavailableError()
         # Defence in depth (MOD-001.D2 filters too): only asked labels, only spans in the text.

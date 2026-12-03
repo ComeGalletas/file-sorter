@@ -488,6 +488,30 @@ def test_an_entity_outage_fails_the_row_with_no_fallback_name(
     assert CAPTION_SECRET not in caplog.text and CAPTION_SECRET.lower() not in caplog.text
 
 
+def test_a_cut_off_entity_answer_fails_the_row_with_its_own_reason(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # SAN-005.D2: the reason says the answer was cut off; there is still no fallback name.
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 34)
+
+    def cut_off(request: httpx.Request) -> httpx.Response:
+        body = {"response": '{"entities": []}', "done_reason": "length"}
+        return httpx.Response(200, json=body)
+
+    ctx = NodeContext(
+        folders[0], True, folders[1], config, ollama_transport=httpx.MockTransport(cut_off)
+    )
+    result = name(db, ctx)
+    assert result == NameResult(errored=1, by_reason={"sanitize_entity_cut_off": 1})
+    row = _row(db, h)
+    assert (row["status"], row["error"], row["proposed_path"]) == (
+        "error",
+        "sanitize_entity_cut_off",
+        None,
+    )
+
+
 # --- {date} from the working copy's kept DateTimeOriginal (NAME-002.D12) -------------------
 
 

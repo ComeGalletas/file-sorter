@@ -18,7 +18,10 @@ from classifier.config import Config
 from classifier.models.ollama import OllamaClient, OllamaError
 from classifier.models.text_llm import Entity
 from classifier.sanitize.entity import (
+    CUT_OFF_MARKER,
+    CUT_OFF_REASON,
     ENTITY_REASON,
+    EntityCutOffError,
     EntityDetector,
     EntityUnavailableError,
     check_backend,
@@ -251,9 +254,6 @@ def _raise(exc: Exception) -> Callable[[httpx.Request], httpx.Response]:
         lambda request: httpx.Response(200, json={"response": SECRET}),
         lambda request: httpx.Response(200, json={"response": "{}"}),
         lambda request: httpx.Response(200, json={"response": json.dumps({"entities": [SECRET]})}),
-        lambda request: httpx.Response(
-            200, json={"response": '{"entities": []}', "done_reason": "length"}
-        ),
     ],
     ids=[
         "connect",
@@ -263,7 +263,6 @@ def _raise(exc: Exception) -> Callable[[httpx.Request], httpx.Response]:
         "answer-not-json",
         "no-list",
         "bad-item",
-        "cut-off",
     ],
 )
 def test_the_real_detector_fails_closed(handler) -> None:
@@ -295,3 +294,71 @@ def test_the_two_fail_closed_reasons_are_distinct() -> None:
         "sanitize_entity_unavailable",
         "sanitize_metadata_residual",
     }
+
+
+# --- SAN-005.D2: a cut-off answer has its own fixed reason --------------------------------
+
+
+def cut_off(request: httpx.Request) -> httpx.Response:
+    body = {"response": '{"entities": []}', "done_reason": "length"}
+    return httpx.Response(200, json=body)
+
+
+def test_a_cut_off_answer_raises_its_own_unchained_reason() -> None:
+    adapter = EntityDetector(client=client(cut_off), model="tag:1b")
+    with pytest.raises(EntityCutOffError) as info:
+        adapter(TEXT, ["PERSON"])
+    error = info.value
+    assert isinstance(error, EntityUnavailableError)  # every handler of the base still works
+    assert error.reason == CUT_OFF_REASON == "sanitize_entity_cut_off"
+    assert str(error) == "entity detection failed: sanitize_entity_cut_off"
+    assert error.__cause__ is None and error.__context__ is None
+    shown = "".join(traceback.format_exception(error)) + repr(error)
+    for word in SECRET.split():
+        assert word not in shown
+    assert "prompt" not in shown and "tag:1b" not in shown  # the client's message is not kept
+
+
+def test_the_marker_is_the_clients_own_text_for_a_cut_off_answer() -> None:
+    # Pins the match against the real client: a rewording there must fail here, not go unseen.
+    with pytest.raises(OllamaError, match=CUT_OFF_MARKER):
+        client(cut_off).generate_json("tag:1b", "p", {"type": "object"}, {}, "5m")
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        OllamaError("Ollama timed out (model 'tag:1b', prompt 0a1b2c3d): ReadTimeout"),
+        OllamaError("cannot reach Ollama (model 'tag:1b', prompt 0a1b2c3d): ConnectError"),
+        OllamaError("Ollama's answer is not valid JSON (model 'tag:1b', prompt 0a1b2c3d)"),
+        ValueError(f"{CUT_OFF_MARKER}: not an Ollama error"),  # the text alone is not enough
+    ],
+)
+def test_every_other_failure_keeps_the_unavailable_reason(raised: Exception) -> None:
+    with pytest.raises(EntityUnavailableError) as info:
+        detector(Fake(raises=raised))(TEXT, ["PERSON"])
+    assert type(info.value) is EntityUnavailableError
+    assert_clean(info.value)
+
+
+def test_the_cut_off_reason_is_registered_and_fits_runs_counts_for_each_node() -> None:
+    import re
+
+    from classifier.db.models import RUN_COUNT_FIELD
+    from classifier.graph import errors as graph_errors
+    from classifier.graph import nodes  # noqa: F401  (importing registers every node's reasons)
+    from classifier.graph.caption import CaptionResult
+    from classifier.graph.name import NameResult
+    from classifier.graph.run_record import flatten
+    from classifier.graph.sanitize import ENTITY_CUT_OFF, SanitizeResult
+
+    assert ENTITY_CUT_OFF == CUT_OFF_REASON in graph_errors._REASONS
+    for node, kind in (
+        ("sanitize", SanitizeResult),
+        ("caption", CaptionResult),
+        ("name", NameResult),
+    ):
+        result = kind(errored=1, by_reason={CUT_OFF_REASON: 1})
+        keys = flatten(node, result)
+        assert keys["errored_entity_cut_off"] == 1, node
+        assert all(re.fullmatch(RUN_COUNT_FIELD, key) for key in keys), node
