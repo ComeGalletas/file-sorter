@@ -117,7 +117,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 
 ## NAME-002 — Tasks
 
-- [ ] NAME-002.1 — The name node, the template resolution, `proposed`, and the dry-run CSV's proposed name · #260 · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
+- [x] NAME-002.1 — The name node, the template resolution, `proposed`, and the dry-run CSV's proposed name · #260 · PR #281, 457327b · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
   - [x] NAME-002.1.1 — Template resolution: topic, format, global, `naming.default_template`; the adult override; a broken stored template falls back to the default (D3, D7)
   - [x] NAME-002.1.2 — The `name` node: tokens, render, unique, re-sanitize, `proposed_path`, status `proposed`
   - [x] NAME-002.1.3 — The dry-run CSV carries the proposed name

@@ -880,7 +880,7 @@ references or host paths here. Use hashes.
 
 - **Objective:** overlapping test runs in one compose project must not fail each other through the shared run lock.
 - **Details:** the run lock (DB-007.D1) is a session-level advisory lock on one fixed key, so it is database-wide. Two `pytest` processes in one project share `db-test`, so a test that calls `run(...)` can get `RunLockedError` from the other run. Seen in the main checkout on 2026-12-02: a lead pre-push overlapped another session's run, and `main` was in fact green. Desk worktrees each have their own project (RUN-002.D2), so the exposure is any two runs in one checkout.
-- **Constraint:** never skip or retry to green; changes outside QA's paths go through their owners or the human. The rule side (which agents may run tests in the main checkout) is the human's: "Every AI agent besides the lead should work on a specific branch/worktree and database or environment" (the human, 2026-12-02).
+- **Constraint:** never skip or retry to green; changes outside QA's paths go through their owners or the human. The rule side (which agents may run tests in the main checkout) is the human's: per the human's request of 2026-12-02, every agent except the lead works on its own branch, worktree and test database (RUN-023.D1, human-side PR #286).
 - **Implements:** CLAUDE.md §3, RUN-002.D2.
 
 ## TST-017 — Confirmed reading
