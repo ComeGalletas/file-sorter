@@ -221,7 +221,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 
 ### NAME-003.1 — Pipeline (#295)
 
-- **Status:** the fix is built under option (a) (DOC-023, PR #301) and the reproduction is green. The final status and self-rating are added before the PR opens.
+- **Status:** **DONE_WITH_CONCERNS.** The fix is built under option (a) (DOC-023, PR #301) and the reproduction is green. **Self-rating: 8/10, proud: yes.** Gaps: the fix is checked against a scripted model, not the live one (-1; no gpu run was approved for it); the suffix is no longer entity-checked, which is the spec's choice, so a model-flagged value that only appears through the suffix form (none seen) would pass (-1). Concern (low): a long caption still sends the entity model a long text at render time, which is SAN-005 (#296), not this task. Reviewer and Privacy auditor verdicts: the lead's, on the PR.
 - **Diagnosis (NAME-003.D1), two live runs in the `test` profile, made-up strings only, the committed example rules, the real entity detector, Ollama stopped after each, nothing committed from them:**
   - The model is deterministic (the same input three times gave the same output) and idempotent on its own placeholders (a redacted name stays itself). So a non-deterministic model and a re-redacted placeholder are both ruled out.
   - On ordinary words the model leaves a generated suffix alone, so the first hypothesis (the suffix is redacted and stripped back to a taken stem) is refuted for that case.
