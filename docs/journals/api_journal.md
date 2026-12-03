@@ -285,7 +285,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - [x] API-002.1.1 — `FileRow` gains `proposed_name` and `proposed_folder`, split from `proposed_path`; unclean values give null (branch `api-002.1-proposed-name`)
   - [x] API-002.1.2 — The latest rows and the review queue show them
   - [x] API-002.1.3 — The report shows them
-  - [ ] API-002.1.4 — The acceptance test `tests/db/api/test_proposed_name.py` and the db-tier pins
+  - [x] API-002.1.4 — The acceptance test `tests/db/api/test_proposed_name.py` and the db-tier pins
   - [ ] API-002.1.5 — Results
 
 ## API-002 — Results
