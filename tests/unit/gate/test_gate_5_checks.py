@@ -510,7 +510,9 @@ def test_a_file_problem_fails_the_section_with_fixed_text(
     elif setup == "directory":
         path.mkdir()
     elif setup == "symlink":
-        path.symlink_to(names_file(tmp_path / "..", ["IMG_0001.jpg"]))
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        path.symlink_to(names_file(target, ["IMG_0001.jpg"]))
     with pytest.raises(gate_5.RealNamesError) as caught:
         gate_5.read_names_local(path)
     assert str(caught.value) == reason
@@ -565,7 +567,144 @@ def test_main_refuses_unknown_arguments(capsys: pytest.CaptureFixture[str]) -> N
     assert capsys.readouterr().err == "gate 5 FAIL: usage: gate_5.py [--detail]\n"
 
 
-def test_main_fails_until_the_runner_lands(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_without_a_database_fails_with_fixed_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("DB_DSN", raising=False)
     assert gate_5.main([]) == 1
     err = capsys.readouterr().err
-    assert err.startswith("gate 5 FAIL: ") and "TST-016.1.3" in err
+    assert err.startswith("gate 5 FAIL: DB_DSN is not set") and "make gate-5" in err
+
+
+# --- the runner's pieces (TST-016.1.3) ---------------------------------------------------
+
+
+def test_every_row_has_its_own_colour_code_and_reads_back() -> None:
+    codes = {gate_5.code_of(i) for i in range(gate_5.TOTAL_NAMES)}
+    assert len(codes) == gate_5.TOTAL_NAMES
+    for i in range(gate_5.TOTAL_NAMES):
+        red, green, _ = gate_5.code_of(i)
+        assert gate_5.index_of(red, green) == i
+        # JPEG may move a solid colour by a few steps: the nearest code still wins.
+        assert gate_5.index_of(red + 3, green - 3) == i
+
+
+def _image_body(index: int, model: str) -> dict:
+    import base64
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), gate_5.code_of(index)).save(buffer, "JPEG", quality=85)
+    return {"model": model, "images": [base64.b64encode(buffer.getvalue()).decode()]}
+
+
+def test_the_replay_answers_each_image_with_its_own_rows_caption() -> None:
+    import httpx
+
+    rows = draw()
+    transport = gate_5.replay_transport(rows)
+    with httpx.Client(transport=transport, base_url="http://ollama") as client:
+        for index in (0, 1, 24, 25, 499):
+            body = _image_body(index, "vlm-model")
+            answer = client.post("/api/generate", json=body).json()["response"]
+            import json
+
+            said = json.loads(answer)
+            caption = rows[index].caption
+            assert said["subject"] == caption.subject
+            assert said["caption"] == caption.caption
+            assert tuple(said["tags"]) == caption.tags
+
+
+def test_the_replay_routes_on_images_not_on_the_model_tag() -> None:
+    import httpx
+
+    seen: list[str] = []
+
+    def entity(request: httpx.Request) -> httpx.Response:
+        seen.append("entity")
+        return httpx.Response(200, json={"response": "{}"})
+
+    transport = gate_5.replay_transport(draw(), httpx.MockTransport(entity))
+    with httpx.Client(transport=transport, base_url="http://ollama") as client:
+        client.post("/api/generate", json={"model": "text-model", "prompt": "x"})
+        client.post("/api/generate", json=_image_body(3, "vlm-model"))
+        # The same tag on a caption call: it still has images, so it is still a replay.
+        same = client.post("/api/generate", json=_image_body(3, "text-model"))
+        assert "response" in same.json()
+    assert seen == ["entity"]
+
+
+def test_the_replay_refuses_an_image_that_is_no_rows_code() -> None:
+    import httpx
+
+    transport = gate_5.replay_transport(draw())
+    with httpx.Client(transport=transport, base_url="http://ollama") as client:
+        assert client.post("/api/generate", json=_image_body(900, "vlm")).status_code == 500
+
+
+def test_the_working_copy_names_hold_nothing_of_the_path(tmp_path: Path) -> None:
+    rows = draw()
+    for row in rows[:12]:
+        gate_5.write_working_copy(tmp_path, row)
+    names = " ".join(p.name for p in tmp_path.iterdir())
+    assert SECRET.lower() not in names.lower()
+    assert all(
+        p.name.startswith(row.source_hash)
+        for p, row in zip(
+            sorted(tmp_path.iterdir()), sorted(rows[:12], key=lambda r: r.source_hash), strict=True
+        )
+    )
+
+
+def test_no_committed_replay_data_holds_a_value_from_a_local_rules_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lead's privacy point on the draw: the seeded captions are built in memory from the
+    local `literal` values, and nothing under tests/recordings/ or scripts/ may hold one."""
+    planted = f"Vrethkol{uuid.uuid4().hex[:8]} Plonkarn"
+    rules_file = tmp_path / "sanitize.yaml"
+    rules_file.write_text(
+        "exif:\n  mode: strip_all\nrules:\n"
+        f"  - id: mine\n    type: literal\n    values: ['{planted}']\n    replace: '[PERSON]'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(LOG_KEY_ENV, KEY_HEX)
+    values = gate_5.literal_values(load_rules(rules_file).rules)
+    assert values == [planted]
+    rows = draw(values)
+    assert any(
+        planted.lower().split()[0] in row.caption.caption.lower()
+        or any(s.value == planted for s in row.seeds)
+        for row in rows
+    )  # held in memory
+    needle = planted.split()[0].lower()
+    for folder in (REPO / "tests" / "recordings", REPO / "scripts", REPO / "eval" / "data"):
+        for path in folder.rglob("*"):
+            if path.is_file() and path.suffix in {".py", ".json", ".yaml", ".yml", ".md", ".txt"}:
+                assert needle not in path.read_text(encoding="utf-8", errors="ignore").lower()
+
+
+def test_the_replay_records_each_row_it_answers() -> None:
+    import httpx
+
+    served: list[int] = []
+    transport = gate_5.replay_transport(draw(), served=served)
+    with httpx.Client(transport=transport, base_url="http://ollama") as client:
+        for index in (7, 3, 7):
+            client.post("/api/generate", json=_image_body(index, "vlm-model"))
+        client.post("/api/generate", json=_image_body(900, "vlm-model"))  # no row: not served
+    assert served == [7, 3, 7]
+
+
+def test_check_served_wants_every_row_exactly_once() -> None:
+    rows = draw()
+    every = [row.index for row in rows]
+    gate_5.check_served(rows, list(reversed(every)))  # order does not matter
+    for bad in (every[:-1], [*every, 0], [0] * len(every)):
+        with pytest.raises(gate_5.GateRunError) as caught:
+            gate_5.check_served(rows, bad)
+        assert "exactly once" in str(caught.value)
+        assert caught.value.__cause__ is None and caught.value.__context__ is None
