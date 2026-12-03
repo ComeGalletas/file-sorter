@@ -281,11 +281,29 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## API-002 — Tasks
 
-- [ ] API-002.1 — The proposed name and folder in `FileRow`, the latest rows, the review queue and the report · #262 · API/UI · acceptance: `tests/db/api/test_proposed_name.py`
+- [x] API-002.1 — The proposed name and folder in `FileRow`, the latest rows, the review queue and the report · #262 · API/UI · acceptance: `tests/db/api/test_proposed_name.py`
   - [x] API-002.1.1 — `FileRow` gains `proposed_name` and `proposed_folder`, split from `proposed_path`; unclean values give null (branch `api-002.1-proposed-name`)
   - [x] API-002.1.2 — The latest rows and the review queue show them
   - [x] API-002.1.3 — The report shows them
   - [x] API-002.1.4 — The acceptance test `tests/db/api/test_proposed_name.py` and the db-tier pins
-  - [ ] API-002.1.5 — Results
+  - [x] API-002.1.5 — Results
 
 ## API-002 — Results
+
+### API-002.1 — Results (API/UI desk, PR to follow, #262)
+
+- **Built:**
+  - `FileRow` is 18 fields: `proposed_name` and `proposed_folder`, `repr=False`, split from `files.proposed_path` by `split_proposed` (API-002.1.1);
+  - the latest rows and the review queue gain two columns (.2), and the report's files table gains the same two (.3);
+  - a stored value that isn't a clean relative path (absolute, drive, backslash, empty or dot parts, control characters) gives null for both, so a host path can't reach a view through these fields;
+  - no caption (API-002.D1), no write verb, and `source_path` and `duplicate_paths` stay unloaded.
+- **Tests:**
+  - acceptance `tests/db/api/test_proposed_name.py`: 10 passed (the commit message for .4 says 11; 10 is right);
+  - `tests/unit/api` and `tests/unit/ui`: the split (14 cases), the repr plant and the two renderers;
+  - moved pins in my own API tests: `FILE_ROW_FIELDS` is 18, and the review queue's `colspan` is 11 with two dash cells;
+  - `tests/db/gate` runner tests pass unchanged, so `scripts/gate_4.py` and QA's files are untouched;
+  - default tiers (unit + db + integration): 3339 passed, 60 deselected; ruff check and format clean.
+- **Not run:** the `gpu` tier, the gates and Ollama, as the lead ordered. No `eval/` run: no model, prompt or threshold changed.
+- **Decision applied (lead, provisional, 2026-12-03, on #262):** adult rows show `proposed_path` as stored, the thumbnail stays blurred, and "adult" is decided only through `is_adult`.
+- **Status:** DONE. **Self-rating:** 9/10, proud: yes. Gap: a row whose stored path is unclean shows dashes, with no sign that a path was refused; the name node writes only clean paths (NAME-002.D2), so this is defensive only.
+- **Reviewer / Privacy auditor:** pending.
