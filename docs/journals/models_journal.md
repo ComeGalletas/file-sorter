@@ -284,3 +284,18 @@ references, host paths or the human's sanitize.yaml values here. Use hashes.
 - The Makefile's `OLLAMA_MODELS` comment still says the adult VLM waits for Q-1. It's RUN's file; the lead routes it.
 - Tests: `tests/unit/config` 118 passed (the acceptance file); `make test` 3052 passed, 48 deselected; `make lint` clean. No gpu or eval tier: nothing under `classifier/models/` or `prompts/` changed, and nothing reads `vlm_nsfw` until CAP-001.2.
 - Completion: DONE. Self-rating: 9/10, proud: yes. The gap: the pin against the Makefile parses one line by its `OLLAMA_MODELS :=` shape, so a reshaped Makefile fails the test loudly, rather than being followed.
+
+---
+
+## MOD-005 — Requirement (lead, from PR #298's review, 2026-12-03)
+
+- **Objective:** a cut-off Ollama answer raises a typed error, so callers catch it by type instead of matching message text.
+- **Details:** `classifier/models/ollama.py` raises a plain `OllamaError` with a fixed message for `done_reason: length`. SAN-005.1 (PR #298) recognises it by that text to give the fixed reason `sanitize_entity_cut_off`. A rewording would quietly downgrade the reason (it still fails closed, and a pinning test catches it).
+- **Constraint:** the same fixed message; still an `OllamaError`; no prompt, model tag or `num_predict` change.
+- **Implements:** MOD-001.D5, SAN-005.D2.
+
+## MOD-005 — Tasks
+
+- [ ] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama.py`
+
+## MOD-005 — Results

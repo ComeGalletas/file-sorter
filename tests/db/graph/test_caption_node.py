@@ -31,7 +31,7 @@ from classifier.graph.caption import (
 )
 from classifier.graph.classify import WORKING_COPY_UNREADABLE
 from classifier.graph.nodes import PIPELINE_ORDER, REGISTRY, NodeContext
-from classifier.graph.sanitize import ENTITY_UNAVAILABLE
+from classifier.graph.sanitize import ENTITY_CUT_OFF, ENTITY_UNAVAILABLE
 from classifier.models.ollama import OllamaUnavailable
 from classifier.models.vlm_caption import load_caption_prompt
 
@@ -68,10 +68,12 @@ class FakeOllama:
         text_model: str,
         scripts: dict[int, Script] | None = None,
         entity_down: bool = False,
+        entity_cut_off: bool = False,
     ) -> None:
         self.text_model = text_model
         self.scripts = scripts or {}
         self.entity_down = entity_down
+        self.entity_cut_off = entity_cut_off
         self.requests: list[dict] = []
         self.answers: list[str] = []  # the raw answers given: proves a plant was really held
 
@@ -105,6 +107,9 @@ class FakeOllama:
     def _entities(self, body: dict) -> httpx.Response:
         if self.entity_down:
             return httpx.Response(500)
+        if self.entity_cut_off:  # SAN-005.D2: the answer hit the token limit
+            body = {"response": '{"entities": []}', "done_reason": "length"}
+            return httpx.Response(200, json=body)
         held = ENTITY_PLANT in body["prompt"]
         found = [{"text": ENTITY_PLANT, "label": "PERSON"}] if held else []
         return httpx.Response(200, json={"response": json.dumps({"entities": found})})
@@ -353,6 +358,20 @@ def test_an_entity_outage_fails_the_row_and_stores_no_caption(
     assert result.captioned == 0 and dict(result.by_reason) == {ENTITY_UNAVAILABLE: 1}
     row = _row(db, h)
     assert (row["status"], row["error"], row["caption"]) == ("error", ENTITY_UNAVAILABLE, None)
+
+
+def test_a_cut_off_entity_answer_fails_the_row_with_its_own_reason(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:  # SAN-005.D2: still no unsanitized fallback, but the cause is readable
+    h = _add(db, folders[1], 11)
+    ollama = _fake(config)
+    ollama.entity_cut_off = True
+
+    result = caption(db, _ctx(folders, config, ollama))
+
+    assert result.captioned == 0 and dict(result.by_reason) == {ENTITY_CUT_OFF: 1}
+    row = _row(db, h)
+    assert (row["status"], row["error"], row["caption"]) == ("error", ENTITY_CUT_OFF, None)
 
 
 def test_a_caption_redacted_to_nothing_errors_the_row(

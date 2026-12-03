@@ -37,7 +37,7 @@ from classifier.graph.classify import (
     open_working_frames,
 )
 from classifier.graph.errors import mark_error, register_reasons
-from classifier.graph.sanitize import ENTITY_UNAVAILABLE, check_settings, check_work_dir
+from classifier.graph.sanitize import check_settings, check_work_dir
 from classifier.models.ollama import OllamaClient
 from classifier.models.siglip import BATCH_SIZE
 from classifier.models.vlm_caption import UNANSWERED_REASON, Branch, vlm_caption
@@ -327,8 +327,8 @@ def _sanitize_and_write(
         try:
             clean, redactions = sanitize_caption(raw, rules, entity)
             written = write_caption(conn, row.source_hash, clean, redactions)
-        except EntityUnavailableError:
-            failure = ENTITY_UNAVAILABLE  # no unsanitized fallback (CAP-001.D1)
+        except EntityUnavailableError as error:
+            failure = error.reason  # fixed text; no unsanitized fallback (CAP-001.D1, SAN-005.D2)
         except CaptionEmptyError:
             failure = CAPTION_EMPTY
         except CaptionLedgerRejected:

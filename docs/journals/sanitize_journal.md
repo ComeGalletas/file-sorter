@@ -455,10 +455,24 @@ Decisions:
 
 ## SAN-005 — Confirmed reading
 
-- **SAN-005.D1 — diagnose first** (lead, 2026-12-03). One lead to check: `models.text_llm` is `qwen3-vl:8b` (H9, SAN-004.2 dropped) while both caption VLMs are `qwen3-vl:8b-instruct`, so the caption node alternates two models in one batch, and a reload can outlast the client's timeout. Not verified.
+- **SAN-005.D1 — diagnose first** (lead, 2026-12-03). One lead to check: `models.text_llm` is `qwen3-vl:8b` (H9, SAN-004.2 dropped) while both caption VLMs are `qwen3-vl:8b-instruct`, so the caption node alternates two models in one batch, and a reload can outlast the client's timeout. Not verified. **Refuted by the live check on #296** (a swap costs about 5 s against a 300 s timeout).
+- **SAN-005.D2 — a distinct fixed reason for a cut-off answer** (lead, 2026-12-03, provisional, for the human; on #296): the live check on made-up strings found the cause. The entity answer is cut off at the prompt's `num_predict` on long label-only texts, and a cut-off is an error by design (MOD-001.D5). So a cut-off fails with `sanitize_entity_cut_off`, and every other failure keeps `sanitize_entity_unavailable`. Built in PR #298.
+- **SAN-005.D3 — recovering from a cut-off: held for the human** (lead, 2026-12-03). The options: raise `num_predict` in `prompts/sanitize_entity_v1.md` (hand-tuned, ML's, unmeasured); on a cut-off only, re-ask on two halves of the text with an overlap and union the spans (the check is never skipped; the risk is an entity longer than the overlap straddling the split); or neither, so long texts keep failing closed. #296 stays open for this.
 
 ## SAN-005 — Tasks
 
-- [ ] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: the desk names it in its plan (a db or unit test with a scripted transport that reproduces the cause), and the lead records it here and on #296
+- [ ] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` (recorded by the lead on #296, 2026-12-03) · part 1, the cut-off reason (SAN-005.D2), in PR #298; part 2 waits for SAN-005.D3
 
 ## SAN-005 — Results
+
+### SAN-005.1 — Pipeline (#296)
+
+- **Diagnosis (SAN-005.D1), one live run in the `test` profile, made-up strings only, `detect_entities` called directly, nothing committed from it, Ollama stopped after:**
+  - The swap the lead suspected is not the cause: the first call to the instruct tag took 7.5 s and the first entity call after it, on the text tag, 5.0 s, against the client's 300 s timeout. No timeout and no transport error occurred in 150 calls.
+  - The cause is an answer cut off at the token limit (`num_predict: 512`, `prompts/sanitize_entity_v1.md`): 4 of 10 label-only names of roughly 45 to 60 words were cut off; plain words, coined words with a number tail and label-only names of 5 to 12 words all answered. `render()` sanitizes the whole normalized text before cutting the stem to `naming.max_len`, so a long caption can send the model a long text.
+  - The cut-off is a cap in the prompt, which is ML's and hand-tuned: not changed here.
+- **Built (part 1, SAN-005.D2):** `EntityCutOffError`, a subclass of `EntityUnavailableError`, with the fixed reason `sanitize_entity_cut_off`, raised by the detector only for the client's cut-off message (read, never kept or chained). The sanitize node maps it first, the caption and name nodes store the error's own reason, and the reason is registered. As `errored_entity_cut_off` (22 characters) it fits the run record (PIPE-003). Every other failure keeps `sanitize_entity_unavailable`. No unsanitized fallback.
+- **Tests:** `tests/unit/sanitize/test_entity.py` (acceptance): the cut-off raises the new unchained reason with no text or client message in the traceback; the match text is pinned against the real client; four other failures, including the marker text on a non-Ollama error, keep the old reason; the reason is registered and fits `runs.counts` for the sanitize, caption and name nodes. A caption and a name db test show `files.error` and the result's reason. Run with `tests/db/graph` and `tests/unit/graph`: 405 passed; lint clean. On the code before the change the new tests fail at import (the new names don't exist), and the old cut-off case in this file asserted the plain reason. No gpu tier, gate or Ollama ran in the tests.
+- **Not done (held for the human, SAN-005.D3):** part 2 (recover from a cut-off by asking about overlapping halves, with a straddling-entity risk and an overlap value) and the other option, raising `num_predict` in the prompt (ML's). Until one of them lands, a row whose text is long enough still fails closed, now with a readable reason.
+- **Status:** DONE_WITH_CONCERNS (the rows still fail until part 2 or `num_predict`). **Self-rating:** 7/10, proud: yes for what it is. Gaps: the cut-off still loses the row (-2); the cause match is the client's message text, pinned by a test, not a typed error, because the client is ML's (-1).
+- **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `79459b8` (lead, on PR #298). Merged as part 1; #296 stays open (SAN-005.D3). Follow-up for ML: a typed cut-off error, MOD-005 (#299).
