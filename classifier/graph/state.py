@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TypedDict
 
+from classifier.graph.caption import CaptionResult
 from classifier.graph.classify import ClassifyResult
 from classifier.graph.ingest import IngestResult
 from classifier.graph.name import NameResult
@@ -49,6 +50,14 @@ class RunResult:
         found = self.counts["classify"]
         if not isinstance(found, ClassifyResult):
             raise TypeError(f"counts['classify'] is {type(found).__name__}, not a ClassifyResult")
+        return found
+
+    @property
+    def caption(self) -> CaptionResult:
+        """The caption node's counts (CLI-011 reads these)."""
+        found = self.counts["caption"]
+        if not isinstance(found, CaptionResult):
+            raise TypeError(f"counts['caption'] is {type(found).__name__}, not a CaptionResult")
         return found
 
     @property

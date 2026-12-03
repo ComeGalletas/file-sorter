@@ -2,8 +2,10 @@
 
 `classifier dry-run` console contract (CLI-005.1; gate 3 may parse it). Counts and fixed
 reason codes only: never a path, a name, a category, a score. Lines, in this order, each
-`label: integer` unless noted; the `ledger skipped`, `sanitize error` and `classify error`
-lines repeat once per fixed reason, sorted, and are absent when there is none:
+`label: integer` unless noted; the `ledger skipped`, `sanitize error`, `classify error`,
+`caption error` and `name error` lines repeat once per fixed reason, sorted, and are absent when
+there is none (CLI-011.1: the caption and name lines come after the classify lines, so the
+earlier lines and their order are unchanged):
 
     run <8 hex> (dry run)
     new / skipped-known / skipped-unreadable / duplicates / total      (ingest)
@@ -12,9 +14,14 @@ lines repeat once per fixed reason, sorted, and are absent when there is none:
     sanitize error, <reason>: N
     classified / unsorted / no topic / adult / classify errors          (classify)
     classify error, <reason>: N
+    captioned / caption errors                                        (caption)
+    caption error, <reason>: N
+    proposed / name errors                                            (name)
+    name error, <reason>: N
     report: <file name> (<rows> rows)                                 (only with --csv)
 
-`unsorted`, `no topic` and `adult` are subsets of `classified`. Errors go to stderr as
+`unsorted`, `no topic` and `adult` are subsets of `classified`. `proposed` counts every row that
+reached `proposed`. Errors go to stderr as
 `error: <fixed text>` with exit 2 (config, pre-flight, folders) or 1 (database).
 """
 
@@ -143,6 +150,16 @@ def dry_run(
     typer.echo(f"classify errors: {classified.errored}")
     for reason, count in sorted(classified.by_reason.items()):
         typer.echo(f"classify error, {reason}: {count}")
+    captioned = result.caption  # CLI-011.D1: the node results, counts and fixed reasons only
+    typer.echo(f"captioned: {captioned.captioned}")
+    typer.echo(f"caption errors: {captioned.errored}")
+    for reason, count in sorted(captioned.by_reason.items()):
+        typer.echo(f"caption error, {reason}: {count}")
+    named = result.name
+    typer.echo(f"proposed: {named.proposed}")
+    typer.echo(f"name errors: {named.errored}")
+    for reason, count in sorted(named.by_reason.items()):
+        typer.echo(f"name error, {reason}: {count}")
     if csv:
         try:
             target = dry_run_report.write_csv(config.paths.results_root, started, rows, folder_of)
