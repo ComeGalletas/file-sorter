@@ -31,7 +31,12 @@ from classifier.fileops.copy_move import WorkingCopy, make_working_copy, working
 from classifier.fileops.thumbs import make_thumbnail
 from classifier.graph.errors import mark_error, register_reasons
 from classifier.models.ollama import OllamaClient
-from classifier.sanitize.entity import EntityUnavailableError, check_backend, entity_detector
+from classifier.sanitize.entity import (
+    EntityCutOffError,
+    EntityUnavailableError,
+    check_backend,
+    entity_detector,
+)
 from classifier.sanitize.exif import (
     MetadataStripError,
     MetadataUnavailableError,
@@ -57,6 +62,7 @@ THUMBS_DIR = "thumbs"  # ING-002.D1: .work/thumbs/<source_hash>.webp
 
 # SAN-001.D17: the fixed reasons a file's `files.error` can hold after this node.
 ENTITY_UNAVAILABLE = EntityUnavailableError.reason  # D2: "sanitize_entity_unavailable"
+ENTITY_CUT_OFF = EntityCutOffError.reason  # SAN-005.D2: "sanitize_entity_cut_off"
 METADATA_RESIDUAL = MetadataStripError.reason  # D2: "sanitize_metadata_residual"
 METADATA_UNAVAILABLE = MetadataUnavailableError.reason  # SAN-003.D1
 NAME_FAILED = "sanitize_name_failed"
@@ -66,6 +72,7 @@ THUMBNAIL_FAILED = "sanitize_thumbnail_failed"
 LEDGER_REJECTED = "sanitize_ledger_rejected"
 REASONS = (
     ENTITY_UNAVAILABLE,
+    ENTITY_CUT_OFF,
     METADATA_RESIDUAL,
     METADATA_UNAVAILABLE,
     NAME_FAILED,
@@ -273,7 +280,8 @@ def _sanitize_one(
     name = _attempt(
         NAME_FAILED,
         lambda: sanitize_name(path, rules, entity),
-        {EntityUnavailableError: ENTITY_UNAVAILABLE},
+        # the subclass first: the first match wins
+        {EntityCutOffError: ENTITY_CUT_OFF, EntityUnavailableError: ENTITY_UNAVAILABLE},
     )
 
     stripped: list[Redaction] = []
