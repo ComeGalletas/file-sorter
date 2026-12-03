@@ -216,3 +216,13 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 - [ ] NAME-003.1 — Make a suffixed name settle under the live entity rule · #295 · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
 
 ## NAME-003 — Results
+
+### NAME-003.1 — Pipeline (#295)
+
+- **Status:** in progress. The diagnosis and the reproduction are done; the fix is held for the human's decision (options a, b, c on #295). Nothing is pushed: the reproduction is red.
+- **Diagnosis (NAME-003.D1), two live runs in the `test` profile, made-up strings only, the committed example rules, the real entity detector, Ollama stopped after each, nothing committed from them:**
+  - The model is deterministic (the same input three times gave the same output) and idempotent on its own placeholders (a redacted name stays itself). So a non-deterministic model and a re-redacted placeholder are both ruled out.
+  - On ordinary words the model leaves a generated suffix alone, so the first hypothesis (the suffix is redacted and stripped back to a taken stem) is refuted for that case.
+  - The cause: the model turns coined words into labels, so many rows render to the same label-only name. After label words it redacts a numeric suffix into one more label word. Each row that collides gets a suffix, which is redacted into a longer name that the row before may already hold, so row k of a group needs about k passes. With `_STABLE_PASSES` = 4 the fifth and later rows of a group end `name_unstable`.
+- **Reproduction (NAME-003.1.1, local commit):** `test_many_rows_that_redact_to_one_name_all_settle_under_a_live_like_model` in `tests/db/graph/test_name_node.py`. A scripted text model with that behaviour and five rows of one caption: rows 1 to 4 are proposed and row 5 ends `name_unstable` on the code as it is. The other 27 tests in the file pass; lint is clean.
+- **Not changed:** no rule, `_STABLE_PASSES`, prompt, gate or threshold.
