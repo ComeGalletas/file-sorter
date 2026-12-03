@@ -10,8 +10,11 @@ from classifier.db.models import RUN_COUNT_FIELD, RUN_ERRORS
 from classifier.graph import classify as classify_node
 from classifier.graph import errors as graph_errors
 from classifier.graph import sanitize as sanitize_node
+from classifier.graph.caption import CaptionResult
 from classifier.graph.classify import ClassifyConfigError, ClassifyResult
 from classifier.graph.ingest import IngestResult
+from classifier.graph.name import NameResult
+from classifier.graph.nodes import REGISTRY
 from classifier.graph.run_record import CODES, CountsShapeError, error_code, flatten
 from classifier.graph.sanitize import SanitizeResult, WorkDirError
 from classifier.models.classify_rules import ClassifyRulesError
@@ -62,6 +65,58 @@ def test_every_registered_reason_gives_a_key_runs_counts_accepts(
     keys = flatten(node, result)
     assert all(FIELD.fullmatch(key) for key in keys)
     assert len(keys) == len(kind.__dataclass_fields__) - 1 + len(reasons)
+
+
+def _result_for(node: str, reasons: tuple[str, ...]) -> object:
+    kinds = {
+        "sanitize": SanitizeResult,
+        "classify": ClassifyResult,
+        "caption": CaptionResult,
+        "name": NameResult,
+    }
+    return kinds[node](errored=len(reasons), by_reason=MappingProxyType(dict.fromkeys(reasons, 1)))
+
+
+# PIPE-003.1: a node may report a reason it borrowed from another node (caption reports
+# classify's unreadable working copy and sanitize's entity outage; name, the entity outage).
+@pytest.mark.parametrize("node", ["sanitize", "classify", "caption", "name"])
+def test_every_registered_reason_fits_runs_counts_for_every_node(node: str) -> None:
+    assert node in {n.name for n in REGISTRY}
+    reasons = tuple(sorted(graph_errors._REASONS))
+    assert len(reasons) > 10  # the registry is populated by importing the nodes
+    for reason in reasons:
+        keys = flatten(node, _result_for(node, (reason,)))
+        assert all(FIELD.fullmatch(key) for key in keys), reason
+
+
+def test_a_borrowed_reason_loses_its_owner_prefix_under_the_reporting_nodes_key() -> None:
+    result = CaptionResult(
+        captioned=1, errored=2,
+        by_reason=MappingProxyType(
+            {"classify_working_copy_unreadable": 1, "sanitize_entity_unavailable": 1}
+        ),
+    )  # fmt: skip
+    assert flatten("caption", result) == {
+        "captioned": 1, "errored": 2,
+        "errored_working_copy_unreadable": 1, "errored_entity_unavailable": 1,
+    }  # fmt: skip
+
+
+def test_two_reasons_that_differ_only_by_prefix_are_summed_not_overwritten() -> None:
+    result = CaptionResult(
+        errored=3,
+        by_reason=MappingProxyType(
+            {"classify_ledger_write_failed": 2, "name_ledger_write_failed": 1}
+        ),
+    )
+    assert flatten("caption", result)["errored_ledger_write_failed"] == 3
+
+
+def test_a_reason_with_no_node_prefix_still_fails_the_fit_check() -> None:
+    long_reason = "x" * 30  # no node prefix to drop, and over the 32-character field
+    with pytest.raises(CountsShapeError) as caught:
+        flatten("caption", {"by_reason": {long_reason: 1}})
+    assert long_reason not in str(caught.value)
 
 
 def test_none_and_a_bare_number() -> None:
