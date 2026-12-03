@@ -54,6 +54,8 @@ def _row(**kw: object) -> FileRow:
     }
     base.update(kw)
     base["blurred"] = is_adult(base["branch"])  # type: ignore[arg-type]  # API-001.3
+    base.setdefault("proposed_name", None)
+    base.setdefault("proposed_folder", None)
     return FileRow(**base)  # type: ignore[arg-type]
 
 
