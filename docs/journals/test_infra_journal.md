@@ -893,6 +893,8 @@ references or host paths here. Use hashes.
 
 ## TST-017 — Tasks
 
-- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/devtools/test_run_lock_isolation.py`
+- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/db/test_run_lock_isolation.py` (moved from `tests/devtools/`: that directory is the `unit` tier, and the tier audit refuses a database in it)
+  - [x] TST-017.1.1 — `private_database()` in `tests/db/db_support.py`; `migrated_schema`, `migrated_db` and the runs-migration lock tests build their schema inside it · fixtures commit
+  - [ ] TST-017.1.2 — the acceptance test, and Results
 
 ## TST-017 — Results

@@ -2,7 +2,7 @@
 
 The module's schema is private, at the single Alembic head, and holds the `files` it reads;
 `empty_ledger` empties it, and every table that references it (TST-006.1), between tests;
-`migrated_schema` gives each caller its own schema
+`migrated_schema` gives each caller its own database (TST-017.1)
 and drops it on exit, so no test ever truncates a schema it shares.
 """
 
@@ -11,7 +11,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-from tests.db.db_support import require_db_dsn
+from tests.db.db_support import database_name, require_db_dsn
 from tests.integration.schema_support import INI, migrated_schema
 
 INSERT = (
@@ -21,14 +21,6 @@ INSERT = (
 # Set by the first test of the ordered pair; the second fails unless it ran first.
 _WRITTEN: dict[str, str] = {}
 FIRST_HASH = "c" * 64
-
-
-def _schema_exists(name: str) -> bool:
-    with psycopg.connect(require_db_dsn()) as conn:
-        row = conn.execute(
-            "select count(*) from information_schema.schemata where schema_name = %s", (name,)
-        ).fetchone()
-    return row == (1,)
 
 
 def test_schema_is_private_and_at_the_single_head(schema_dsn: str) -> None:
@@ -65,7 +57,13 @@ def test_pair_2_starts_on_an_empty_ledger(schema_dsn: str) -> None:
         assert conn.execute("select count(*) from files").fetchone() == (0,)
 
 
-def test_each_call_gets_its_own_schema_dropped_on_exit() -> None:
+def _database_exists(name: str) -> bool:
+    with psycopg.connect(require_db_dsn()) as conn:
+        row = conn.execute("select count(*) from pg_database where datname = %s", (name,))
+        return row.fetchone() == (1,)
+
+
+def test_each_call_gets_its_own_database_dropped_on_exit() -> None:
     db_dsn = require_db_dsn()
     with migrated_schema(db_dsn) as first, migrated_schema(db_dsn) as second:
         with psycopg.connect(first) as a, psycopg.connect(second) as b:
@@ -75,9 +73,11 @@ def test_each_call_gets_its_own_schema_dropped_on_exit() -> None:
             a.commit()
             assert b.execute("select count(*) from files").fetchone() == (0,)
         assert name_a != name_b
-        assert _schema_exists(name_a) and _schema_exists(name_b)
-    assert not _schema_exists(name_a)
-    assert not _schema_exists(name_b)
+        db_a, db_b = database_name(first), database_name(second)
+        assert db_a != db_b != database_name(db_dsn)
+        assert _database_exists(db_a) and _database_exists(db_b)
+    assert not _database_exists(db_a)
+    assert not _database_exists(db_b)
 
 
 def test_empty_ledger_empties_tables_that_reference_files(
