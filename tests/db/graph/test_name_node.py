@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -454,17 +455,55 @@ def test_the_render_runs_the_entity_rule_on_the_stem_only(
     assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
 
 
-def test_the_entity_rule_also_runs_on_the_name_after_a_suffix(
+def test_the_entity_model_is_not_asked_about_an_incremented_seq(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
-    # NAME-002.D4 + D9: the second row's "_002" stem is sent again and a span found there counts.
+    # NAME-003.D2, D4: the "_002" the node made by incrementing {seq} is checked by the literal
+    # and regex rules only, so a span the model would find there is never asked for.
     config = _with_rules(config, tmp_path, entity=True, keep=[])
     first, second = _add(db, 31), _add(db, 32)
     fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_002": "beside"})
     name(db, _entity_ctx(folders, config, fake))
     assert _row(db, first)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
-    assert _row(db, second)["proposed_path"].endswith("/zhyndel_person_a_quarbish_002.png")
-    assert "zhyndel_beside_a_quarbish_002" in fake.stems
+    assert _row(db, second)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_002.png")
+    assert "zhyndel_beside_a_quarbish_002" not in fake.stems  # the render-time stems only
+
+
+def _assign_template(db: psycopg.Connection, template: str) -> None:
+    db.execute("insert into naming_templates (name, template) values ('plain', %s)", (template,))
+    db.execute(
+        "insert into template_assignments (scope, category_id, template_id) "
+        "select 'category', c.id, t.id from categories c, naming_templates t "
+        "where c.name = 'Glorpic' and t.name = 'plain'"
+    )
+
+
+def test_the_entity_model_is_not_asked_about_an_appended_suffix(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # NAME-003.D2, D4: a template with no {seq} gets "_001" appended by unique(); same rule.
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    _assign_template(db, "{subject}")
+    first, second = _add(db, 33), _add(db, 35)
+    fake = FakeEntityOllama({"zhyndel_001": "zhyndel"})
+    result = name(db, _entity_ctx(folders, config, fake))
+    assert result == NameResult(proposed=2)
+    assert _row(db, first)["proposed_path"].endswith("/zhyndel.png")
+    assert _row(db, second)["proposed_path"].endswith("/zhyndel_001.png")
+    assert "zhyndel_001" not in fake.stems
+
+
+def test_a_literal_rule_still_applies_to_an_appended_suffix(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # NAME-003.D2: the deterministic re-check is real. The rule hides "glorm_002", which the
+    # third row would get appended.
+    _assign_template(db, "{subject}")
+    rows = [_add(db, 36 + i, caption=_caption("glorm", "")) for i in range(3)]
+    name(db, _ctx(folders, config))
+    paths = [str(_row(db, h)["proposed_path"]) for h in rows]
+    assert paths[0].endswith("/glorm.png") and paths[1].endswith("/glorm_001.png")
+    assert "glorm_002" not in paths[2] and len(set(paths)) == 3
 
 
 def test_an_entity_outage_fails_the_row_with_no_fallback_name(
@@ -486,6 +525,67 @@ def test_an_entity_outage_fails_the_row_with_no_fallback_name(
         None,
     )
     assert CAPTION_SECRET not in caplog.text and CAPTION_SECRET.lower() not in caplog.text
+
+
+# --- NAME-003.1.1: the live entity model on a suffixed name (the reproduction) -----------------
+
+COINED = ("zhyndel", "beside", "quarbish")
+
+
+class LiveLikeEntityOllama:
+    """A scripted text model that behaves as the live one did on made-up stems (NAME-003.D1).
+
+    It calls each coined word a PERSON, and, once everything before a trailing number is only
+    a label word, it calls that number a PERSON too (the live model turned a suffix into a
+    label there). Deterministic, and it never flags a label word: like the live model, it is
+    stable on a name it has already redacted.
+    """
+
+    def __init__(self) -> None:
+        self.stems: list[str] = []
+
+    def spans(self, stem: str) -> list[str]:
+        tail = re.fullmatch(r"(?:person_)+(\d+)", stem)
+        if tail is not None:
+            return [tail.group(1)]
+        return [word for word in COINED if word in stem]
+
+    def transport(self) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            prompt = json.loads(request.content)["prompt"]
+            stem = prompt.split("<<<TEXT\n", 1)[1].split("\nTEXT>>>", 1)[0]
+            self.stems.append(stem)
+            found = [{"text": span, "label": "PERSON"} for span in self.spans(stem)]
+            return httpx.Response(200, json={"response": json.dumps({"entities": found})})
+
+        return httpx.MockTransport(handler)
+
+
+def test_many_rows_that_redact_to_one_name_all_settle_under_a_live_like_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    """Five rows render the same stem, and the model redacts every one to the same label name.
+
+    Before NAME-003.1 each later row needed one more pass than the one before (its suffix was
+    redacted into one more label word, and that name was taken by the row before), so the
+    loop's four passes ran out on the fifth row, which ended `name_unstable` on the live run.
+    Now the generated suffix is checked by the deterministic rules only (DOC-023).
+    """
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    caption = _caption("zhyndel", "beside quarbish")
+    hashes = [_add(db, 40 + i, caption=caption) for i in range(5)]
+    fake = LiveLikeEntityOllama()
+    ctx = NodeContext(folders[0], True, folders[1], config, ollama_transport=fake.transport())
+
+    result = name(db, ctx)
+
+    rows = [_row(db, h) for h in hashes]
+    assert [r["error"] for r in rows] == [None] * 5
+    assert result == NameResult(proposed=5)
+    stems = [str(r["proposed_path"]).rsplit("/", 1)[1].removesuffix(".png") for r in rows]
+    assert len(set(stems)) == 5  # R-NAME-6: unique
+    for stem in stems:  # R-SAN-7 (DOC-023): the part from the file is clean; the suffix is ours
+        assert fake.spans(re.sub(r"_\d+$", "", stem)) == [], stem
 
 
 def test_a_cut_off_entity_answer_fails_the_row_with_its_own_reason(
