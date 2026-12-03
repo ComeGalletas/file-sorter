@@ -8,7 +8,7 @@ A local bot on an RTX 5080 box that sanitizes, classifies, names and files image
 2. **`docs/journals/INDEX.md`** lists every work ID (`CLS-004`) with its status, journal, issues and branch. Each journal is the plan, todo list and record for its work (§1).
 3. **`docs/PLAN.md`** holds the rationale and narrative (a copy of the original plan, archived at the workspace root). DESIGN.md is confirmed: where the two disagree, DESIGN.md wins (its §13 lists every deviation).
 4. Only the human changes the decisions in DESIGN.md or this file. If you think a decision is wrong, open an issue labelled `design-question`. Do not work around it.
-5. **The human's changes come as PRs from the human's own session** (RUN-002.D16). That is the human, or Claude working in the human's session, from any branch or worktree. They may touch DESIGN.md, CLAUDE.md, `.claude/` and the hooks. The role guard doesn't apply to them, because it only acts on agent-office desks. Like every PR, they get the reviewer and the privacy auditor, and the lead merges them. They never edit `docs/journals/INDEX.md`: the lead reconciles the index (RUN-002.D13).
+5. **The human's changes come as PRs from the human's own session** (RUN-002.D16). That is the human, or Claude working in the human's session, from its own branch in its own linked worktree, never from the main checkout, which is the lead's (RUN-023.D1). They may touch DESIGN.md, CLAUDE.md, `.claude/` and the hooks. The role guard doesn't apply to them, because it only acts on agent-office desks. Like every PR, they get the reviewer and the privacy auditor, and the lead merges them. They never edit `docs/journals/INDEX.md`: the lead reconciles the index (RUN-002.D13).
 
 **Current phase:** M5 (Name) is being built: captions from both VLMs, built-in and user templates, collisions; the dry run reaches `proposed` (DESIGN §4.4, §4.6, §11). The plan is `docs/plans/m5.md`, which the human approved at G0 (`status: approved`, DOC-020); the lead assigns its issues to desks, one issue per desk, and runs G1 when every M5 issue is closed. M1 to M4 are approved (`m1-approved` to `m4-approved`). M3 classifies with a local VLM (CLS-004, CLS-007, CLS-008; DESIGN §4.3); the human's own prompt wording and category descriptions stay on the box, in `prompts/local/` and the local app database (R-CLS-7, R-CLS-8), and `make gate-3` measures them (TST-013). M4's read-only UI is served on 127.0.0.1:8000 through the localhost-only proxy (RUN-019). Q-1 is answered: the adult caption model is the classifier model (DESIGN §14). DESIGN.md §14 lists the open questions; ask the human, don't assume.
 
@@ -92,6 +92,7 @@ Journals live in `docs/journals/<feature>_journal.md`; copy `docs/journals/TEMPL
 ### 1.5 Branches
 
 - Every worker task runs in its own worktree (agent-office desk). There is no "worktree or current branch?" question.
+- **Every AI agent except the lead works on its own branch, in its own worktree, with its own test database** (RUN-023.D1): the worker desks, Claude in the human's session, and any sub-agent that runs tests. The main checkout, and the `db-test` of its compose project, belong to the lead alone, so no two agents' test runs ever share a database or collide on its run lock.
 - Name the branch `<task-id-lowercase>-<slug>`, e.g. `cls-004.2-nested-margin`. If agent-office names the branch itself, keep its name.
 - Record the branch in the journal header and the index.
 
@@ -154,7 +155,7 @@ The worktree path is always **repo-relative, never absolute**: an absolute path 
 - When torn between two sizes, pick the smaller and say so. Escalate the moment the change turns out bigger, by printing an updated block and saying what changed.
 - "Test what you touch" is the default. The blast radius decides, not habit.
 - The Reviewer and Privacy auditor run on **every** PR, whatever the size. Triage scales the tests, the subagents and the self-rating, never the review.
-- Sub-agents that write in parallel must run with `isolation: "worktree"`.
+- Sub-agents that write in parallel must run with `isolation: "worktree"`. So must a sub-agent that runs tests (such as `test-runner`) when its parent is the lead: it must never test in the main checkout beside the lead's own runs. Inside a worker's worktree it uses that desk's test project, and the desk doesn't test at the same time (RUN-023.D2).
 
 ### 2.2 Per-task workflow
 

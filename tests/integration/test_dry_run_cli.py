@@ -20,7 +20,7 @@ from typer.testing import CliRunner
 
 from classifier import cli
 from classifier.cli import app
-from classifier.cli.dry_run_report import COLUMNS, REPORT_FOLDER_FAILED
+from classifier.cli.dry_run_report import COLUMNS
 from classifier.db.runlock import RUN_LOCK_KEY
 from classifier.graph import classify as classify_node
 from classifier.graph import sanitize as node
@@ -149,14 +149,16 @@ def test_csv_lists_the_ledger_rows_by_path(tmp_path: Path, schema_dsn: str) -> N
     paths = [row["source_path"] for row in body]
     assert paths == sorted(paths)
     assert all(Path(p).parent == source for p in paths)
-    assert sorted(row["status"] for row in body) == ["captioned", "captioned", "skipped"]
+    assert sorted(row["status"] for row in body) == ["proposed", "proposed", "skipped"]
     skipped = next(row for row in body if row["status"] == "skipped")
     assert skipped["reason"]
-    assert all(row["proposed_output"] == "" for row in body)
+    # NAME-002.1.3: a proposed row carries its name; a skipped one has none.
+    assert [bool(row["proposed_output"]) for row in body if row["status"] == "skipped"] == [False]
+    assert all(row["proposed_output"] for row in body if row["status"] == "proposed")
     assert all(row["short_hash"] == row["source_hash"][:8] for row in body)
     # CLI-003.1: the sanitized stem beside the path; empty where the node hasn't run.
     for row in body:
-        expected = Path(row["source_path"]).stem if row["status"] == "captioned" else ""
+        expected = Path(row["source_path"]).stem if row["status"] == "proposed" else ""
         assert row["sanitized_name"] == expected
 
 
@@ -454,14 +456,15 @@ def test_csv_holds_the_classify_columns_and_folders_when_nothing_fits(
     vlm.unsorted = True
     source, results, config = _setup(tmp_path)
     assert _invoke(config, schema_dsn, "--csv").exit_code == 0
-    body = [row for row in _report(results) if row["status"] == "captioned"]
+    body = [row for row in _report(results) if row["status"] == "proposed"]
     assert len(body) == 2
     for row in body:
         assert row["format"] == "unsorted"
         assert row["topic"] == ""
         assert row["needs_review"] == "true"
         assert row["review_reason"] == "unsorted"
-        assert row["proposed_output"] == ""  # files.proposed_path is the name node's (CLI-005.D1)
+        # NAME-002.1.3: the folder is the parent of the name node's proposed path.
+        assert row["proposed_output"].startswith(f"{row['proposed_folder']}/")
     by_hash = {row["source_hash"]: row for row in body}
     alpha = by_hash[sha256((source / "alpha.png").read_bytes()).hexdigest()]
     bravo = by_hash[sha256((source / "bravo.png").read_bytes()).hexdigest()]
@@ -470,9 +473,9 @@ def test_csv_holds_the_classify_columns_and_folders_when_nothing_fits(
     skipped = next(row for row in _report(results) if row["status"] == "skipped")
     for column in COLUMNS[COLUMNS.index("proposed_output") :]:
         assert skipped[column] == ""
-    with psycopg.connect(schema_dsn) as conn:  # CLI-005.D1: the folder is computed, not stored
+    with psycopg.connect(schema_dsn) as conn:  # the name node stores the proposed path
         stored = conn.execute("select count(*) from files where proposed_path is not null")
-        assert stored.fetchone()[0] == 0
+        assert stored.fetchone()[0] == 2
 
 
 def _expected_folder(conn: psycopg.Connection, row: dict[str, str]) -> str:
@@ -505,13 +508,13 @@ def test_csv_folders_match_the_ledger_when_every_file_wins(tmp_path: Path, schem
     assert result.exit_code == 0, result.output
     assert "classified: 2" in result.stdout
     assert "classify errors: 0" in result.stdout
-    body = [row for row in _report(results) if row["status"] == "captioned"]
+    body = [row for row in _report(results) if row["status"] == "proposed"]
     with psycopg.connect(schema_dsn) as conn:
         ledger = {
             h: rest
             for h, *rest in conn.execute(
                 "select source_hash, format, topic, branch, needs_review from files"
-                " where status = 'captioned'"
+                " where status = 'proposed'"
             )
         }
         assert len(ledger) == len(body) == 2
@@ -568,23 +571,33 @@ def test_a_classify_pre_flight_failure_exits_2_after_sanitize_committed(
     assert "classified" not in statuses
 
 
-def test_a_folder_that_cannot_be_built_exits_2_and_a_rerun_rebuilds_the_report(
+def test_a_folder_that_cannot_be_built_errors_the_rows_and_a_rerun_proposes_them(
     tmp_path: Path, schema_dsn: str
 ) -> None:
+    # NAME-002.1: the name node meets the bad layout first, so each row errors with a fixed
+    # reason (the report never sees a row without a folder); fixing the layout and re-running
+    # retries the rows from `error` (PIPE-001.D2).
     _, results, config = _setup(tmp_path)
     data = yaml.safe_load(config.read_text(encoding="utf-8"))
     data["folders"]["layout"] = "{format}/{topic}"  # unsupported (FOP-002.D1)
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     result = _invoke(config, schema_dsn, "--csv")
-    assert result.exit_code == 2, result.output
-    assert result.stderr == f"error: {REPORT_FOLDER_FAILED}\n"
-    assert "classified: 2" in result.stdout  # run committed: the ledger is written
-    assert not (results / "reports").exists()
+    assert result.exit_code == 0, result.output
+    assert "classified: 2" in result.stdout
+    errored = [row for row in _report(results) if row["status"] == "error"]
+    assert len(errored) == 2
+    assert all(row["reason"] == "name_folder_failed" for row in errored)
+    assert all(row["proposed_output"] == "" for row in errored)
     data["folders"]["layout"] = "{topic}/{format}"
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     again = _invoke(config, schema_dsn, "--csv")
     assert again.exit_code == 0, again.output
-    assert all(row["proposed_folder"] for row in _report(results) if row["status"] == "captioned")
+    # A same-second rerun gets an `-<attempt>` suffix, so the name doesn't sort: use the mtime.
+    newest = max((results / "reports").glob("dry-run-*.csv"), key=lambda p: p.stat().st_mtime_ns)
+    with newest.open(encoding="utf-8", newline="") as handle:
+        proposed = [row for row in csv.DictReader(handle) if row["status"] == "proposed"]
+    assert len(proposed) == 2
+    assert all(row["proposed_output"] for row in proposed)
 
 
 def test_classify_output_carries_no_planted_name_or_category(
@@ -606,3 +619,37 @@ def test_classify_output_carries_no_planted_name_or_category(
         assert name not in free, "a category name reached the console"
     assert "/source" not in result.stdout
     assert "classified: 3" in result.stdout
+
+
+# --- NAME-002.1.4: the dry run reaches `proposed` ---------------------------------------------
+
+
+def test_a_full_dry_run_reaches_proposed_and_writes_no_category_folder(
+    tmp_path: Path, schema_dsn: str
+) -> None:
+    """Every node runs on scripted model answers; the CSV carries the names (R-PIPE-2, R-NAME-1)."""
+    source, results, config = _setup(tmp_path)
+    before = _tree(source)
+    result = _invoke(config, schema_dsn, "--csv")
+    assert result.exit_code == 0, result.output
+    assert _tree(source) == before
+    # DESIGN §3: results_root holds only .work/ and reports/ until M7; no category folder.
+    assert sorted(p.name for p in results.iterdir()) == [".work", "reports"]
+    body = [row for row in _report(results) if row["status"] == "proposed"]
+    assert len(body) == 2
+    sql = "select source_hash, proposed_path from files"
+    with psycopg.connect(schema_dsn) as conn:
+        ledger = dict(conn.execute(sql).fetchall())
+        used = {t for (t,) in conn.execute("select template from files where template <> ''")}
+    for row in body:
+        path = ledger[row["source_hash"]]
+        assert row["proposed_output"] == path
+        assert not path.startswith("/") and ".." not in path  # D2: relative to results_root
+        assert path.startswith("Adult/") == (row["branch"] == "nsfw")
+        assert row["proposed_folder"] == path.rpartition("/")[0]
+        assert path.endswith(".png") and path.count("/") >= 1
+    assert len(used) == 1  # every row took the one default template (D3)
+    # A second run is a no-op: the ledger's names do not move (P-4).
+    assert _invoke(config, schema_dsn, "--csv").exit_code == 0
+    with psycopg.connect(schema_dsn) as conn:
+        assert dict(conn.execute(sql).fetchall()) == ledger
