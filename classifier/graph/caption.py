@@ -253,7 +253,8 @@ def caption(conn: psycopg.Connection, ctx: "NodeContext") -> CaptionResult:
     The settings, the rules and the work folder are checked before any row changes; a failure
     there raises and `run` rolls the node back. So does Ollama being unreachable. After that a
     file whose copy is unreadable, whose call gets no answer, whose sanitizing can't finish or
-    whose caption is redacted to nothing goes to `error` and the batch goes on. A re-run finds no
+    whose caption is redacted to nothing, or whose branch is neither safe nor nsfw (CAP-002.1),
+    goes to `error` and the batch goes on. A re-run finds no
     `classified` row and touches nothing.
     """
     if conn.autocommit:
