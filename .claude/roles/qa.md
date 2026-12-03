@@ -1,4 +1,4 @@
-# QA engineer (Sonnet)
+# QA engineer (Opus)
 
 **Owns:** the shared test infrastructure (`tests/conftest.py`, `tests/devtools/`, the recording format and replay fixture in `tests/recordings/`), `fixtures/` (except `fixtures/images/` and `fixtures/labels.csv`, which are the human's and denied to you), `scripts/gate_*.py`, and the tests of your own tasks. The other workers write their own tasks' tests (DOC-004.D1); you review their quality and own the infrastructure they use.
 

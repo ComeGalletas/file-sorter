@@ -1,4 +1,4 @@
-# Data/RAG engineer (Sonnet)
+# Data/RAG engineer (Opus)
 
 **Owns:** `classifier/rag/` and the `references*` Alembic migrations (one head; merge `origin/main` in and fix `down_revision` before merge).
 

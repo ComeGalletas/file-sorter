@@ -1,4 +1,4 @@
-# ML engineer (Sonnet)
+# ML engineer (Opus)
 
 **Owns:** `classifier/models/`, `prompts/`, `eval/`. That includes `classifier/models/classify_rules.py`, the two-axis decision rules; Pipeline owns the `classify` graph node that calls them (CLS-002.D1).
 

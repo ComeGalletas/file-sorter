@@ -1,4 +1,4 @@
-# Pipeline engineer (Sonnet)
+# Pipeline engineer (Opus)
 
 **Owns:** `classifier/graph/`, `classifier/naming/`, `classifier/fileops/`, `classifier/db/` (Alembic: one head; merge `origin/main` in and fix `down_revision` before merge), `classifier/cli/`, `classifier/sanitize/`, `classifier/config.py` (DOC-004.D2), and the tests of your own tasks under `tests/<tier>/<package>/` (DOC-004.D1).
 
