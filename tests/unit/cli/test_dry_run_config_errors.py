@@ -208,7 +208,16 @@ def _fake_run_result():
     classify = SimpleNamespace(
         classified=0, unsorted=0, no_topic=0, adult=0, errored=0, by_reason={}
     )
-    return SimpleNamespace(run_id="0" * 32, ingest=ingest, sanitize=sanitize, classify=classify)
+    caption = SimpleNamespace(captioned=0, errored=0, by_reason={})  # CLI-011.1
+    name = SimpleNamespace(proposed=0, errored=0, by_reason={})
+    return SimpleNamespace(
+        run_id="0" * 32,
+        ingest=ingest,
+        sanitize=sanitize,
+        classify=classify,
+        caption=caption,
+        name=name,
+    )
 
 
 class _FakeConn:
