@@ -18,6 +18,7 @@ from PIL import Image
 from classifier.config import Config
 from classifier.db.models import RUN_ERRORS
 from classifier.db.runlock import RUN_LOCK_KEY
+from classifier.graph.caption import CaptionResult
 from classifier.graph.ingest import IngestResult
 from classifier.graph.nodes import REGISTRY, Node, NodeContext
 from classifier.graph.run import RunLockedError, run
@@ -89,6 +90,30 @@ def test_a_run_ends_finished_with_its_counts(config: Config) -> None:
     assert _rows(config.db.dsn) == [("dry_run", "finished", True, counts, None)]
     assert result.record_id == _rows(config.db.dsn, "select id from runs")[0][0]
     assert result.counts["sanitize"] is sanitized  # RunResult is unchanged for the CLI
+    assert _lock_free(config.db.dsn)
+
+
+def test_a_caption_node_reporting_a_borrowed_reason_still_ends_finished(config: Config) -> None:
+    # PIPE-003.1: caption fails a row with classify's reason; the run record must hold it.
+    captioned = CaptionResult(
+        captioned=1,
+        errored=2,
+        by_reason=MappingProxyType(
+            {"classify_working_copy_unreadable": 1, "sanitize_entity_unavailable": 1}
+        ),
+    )
+    nodes = (_node("ingest", IngestResult(new=1)), _node("caption", captioned))
+
+    run(config, dry_run=True, nodes=nodes)
+
+    ((_, state, _, counts, error),) = _rows(config.db.dsn)
+    assert (state, error) == ("finished", None)
+    assert counts["caption"] == {
+        "captioned": 1,
+        "errored": 2,
+        "errored_working_copy_unreadable": 1,
+        "errored_entity_unavailable": 1,
+    }
     assert _lock_free(config.db.dsn)
 
 

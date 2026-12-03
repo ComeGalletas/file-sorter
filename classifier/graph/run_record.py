@@ -14,6 +14,7 @@ import sqlalchemy.exc
 
 from classifier.db.models import RUN_COUNT_FIELD
 from classifier.graph.classify import ClassifyConfigError
+from classifier.graph.nodes import PIPELINE_ORDER
 from classifier.graph.sanitize import WorkDirError
 from classifier.models.classify_rules import ClassifyRulesError
 from classifier.models.ollama import OllamaError
@@ -59,8 +60,17 @@ def flatten(node: str, result: object) -> dict[str, int | float]:
 
 
 def _strip(node: str, reason: object) -> str:
+    """The reason without its owner's prefix: the node's own, or any other registered node's.
+
+    PIPE-003.D1: a node may report a reason it borrowed (caption fails a row with classify's
+    unreadable working copy or sanitize's entity outage). The field stays under the reporting
+    node's key in `counts`, so dropping the owner's prefix is still unambiguous.
+    """
     text = str(reason)
-    return text.removeprefix(f"{node}_")
+    for owner in (node, *PIPELINE_ORDER):
+        if text.startswith(f"{owner}_"):
+            return text.removeprefix(f"{owner}_")
+    return text
 
 
 def _put(out: dict[str, int | float], node: str, key: object, value: object) -> None:
@@ -68,7 +78,7 @@ def _put(out: dict[str, int | float], node: str, key: object, value: object) -> 
     ok_value = isinstance(value, int | float) and not isinstance(value, bool)
     if not (isinstance(key, str) and _FIELD.fullmatch(key) and ok_value):
         raise CountsShapeError(f"node {node} returned a count runs.counts can't hold")
-    out[key] = value
+    out[key] = out.get(key, 0) + value  # PIPE-003.D1: two prefixes can strip to one field
 
 
 # Checked in order; the first match wins. Each code is in RUN_ERRORS (DB-007.D3).
