@@ -862,11 +862,11 @@ references or host paths here. Use hashes.
 - [ ] TST-016.1 — `scripts/gate_5.py` and its unit tests · #263 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` (the real run is `make gate-5`)
   - [x] TST-016.1.1 (8d026bf) — the 500-row draw (seeds in the synthetic path and the recorded synthetic caption, built in memory only), held-before-absent, the normalized matcher against every name (TST-016.D5), the public line (TST-016.D1), the verdict (TST-016.D3), the criterion reworded to answer 4
   - [x] TST-016.1.2 (824971a) — the box-only real-name section over `fixtures/names_local.txt` (DOC-020.D2, TST-016.D2, D4)
-  - [ ] TST-016.1.3 — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
+  - [x] TST-016.1.3 — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
     - [x] TST-016.1.3.1 (cee269a) — #272 review findings 1 and 2: the .1.2 hash tick, the symlink test's target inside `tmp_path`
-    - [x] TST-016.1.3.2 — the runner: `measure()` over a fresh migrated schema, synthetic working copies, one synthetic topic category per template, the replayed caption transport, the real caption and name nodes
-    - [x] TST-016.1.3.3 — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
-    - [ ] TST-016.1.3.4 — the Results entry
+    - [x] TST-016.1.3.2 (434ef85) — the runner: `measure()` over a fresh migrated schema, synthetic working copies, one synthetic topic category per template, the replayed caption transport, the real caption and name nodes
+    - [x] TST-016.1.3.3 (ce06e2d) — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
+    - [x] TST-016.1.3.4 — the Results entry
 
 ## TST-016 — Results
 
@@ -877,3 +877,13 @@ references or host paths here. Use hashes.
 - **Found while building:** a regex match taken on the whole raw name runs into the extension, so its probe could never match a rendering. Probes are now taken on the name with its image extension split off, as `sanitize_name` does, and a per-kind test pins it.
 - **Status:** DONE for .1.1 and .1.2. `main()` fails with fixed text until .1.3 wires the runner.
 - **Self-rating:** 8/10, proud: yes. Gaps: (1) the synthetic section is measured in unit tests only through a stand-in for the caption and name nodes, and the real nodes come in .1.3; (2) the matcher allows a separator to vanish, so a very short local `literal` value can false-FAIL a run (it fails safe, and `--detail` shows which seed); (3) the real-name rendering's R-SAN-7 re-run uses literal, regex and entity, and .1.3 aligns it with the callable NAME-002.1's node actually injects.
+
+### TST-016.1.3 (QA, 2026-12-03; follow-up PR of #263)
+
+- **Tests:** `tests/unit/gate/test_gate_5_checks.py` 50 passed (the acceptance test); `tests/db/gate/test_gate_5_runner.py` 6 passed, in this desk's own compose project. The pre-push default tiers run at push. No gpu tier (nothing in `models/` or `prompts/`). The real `make gate-5` was not run: it needs Ollama and the GPU, and the lead has not given a go.
+- **What it does:** `measure()` builds a fresh migrated schema and a temp results tree, writes 500 synthetic working copies, seeds the ledger at `classified` (one synthetic topic category per template, pinned through `template_assignments`), runs the real caption node and then the real name node, and judges the proposed names. The captions come from an in-script transport that decodes the working copy's colour and answers with that row's synthetic caption, built in memory only. The entity rule goes to live Ollama, or to a test's transport.
+- **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
+- **Found while building:** the draw planted four-word phone numbers in `subject`, and the caption client accepts one to three words (R-CAP-1), so 9 of 500 rows went unanswered and the run failed with "did not make 500 names". The draw now uses the one- and two-word phone forms for a subject plant. No other draw moved.
+- **Review findings from #272:** 1 and 2 fixed in .1.3.1. Finding 3 (a very short local `literal` can false-FAIL through the separator-tolerant matcher) is still open for the real run at G1. Real-name rendering already matches the name node's re-run (`sanitize_text` with `FILENAME`, all rules, the same entity callable).
+- **Status:** DONE_WITH_CONCERNS. Concern: the real run is unmeasured (low, needs the lead's go for the GPU; follow-up is the lead's `make gate-5` at G1).
+- **Self-rating:** 8/10, proud: yes. Gaps: (1) no real run yet, so the live entity path and the real `sanitize.yaml` are untested; (2) the replay is keyed on a colour code of the row index, not on a hash (a hash can't survive the JPEG the node sends); (3) the db tests take about 2.5 minutes, because each full run seeds 500 rows.
