@@ -589,11 +589,12 @@ def write_working_copy(work: Path, row: Row) -> None:
     image.save(work / f"{row.source_hash}{ext_of(row)}", EXTENSIONS[ext_of(row)])
 
 
-def replay_transport(rows: Sequence[Row], text_model: str, entity: Any = None) -> Any:
-    """An httpx transport for the nodes' Ollama client. A call on `text_model` is the entity
+def replay_transport(rows: Sequence[Row], entity: Any = None) -> Any:
+    """An httpx transport for the nodes' Ollama client. A call with no `images` is the entity
     rule: it goes to `entity` (a transport; None means the live service, through OLLAMA_HOST).
-    Any other call is a caption: the first image's colour picks the row, and the answer is
-    that row's synthetic caption."""
+    A call with `images` is a caption: the first image's colour picks the row, and the answer
+    is that row's synthetic caption. The route never depends on a model tag, so a caption
+    can't reach live Ollama whatever `models.*` holds."""
     import base64
     import io
     import json
@@ -606,7 +607,7 @@ def replay_transport(rows: Sequence[Row], text_model: str, entity: Any = None) -
 
     def handle(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        if body["model"] == text_model:
+        if not body.get("images"):
             return live.handle_request(request)
         first = Image.open(io.BytesIO(base64.b64decode(body["images"][0]))).convert("RGB")
         red, green, _ = first.getpixel((0, 0))
@@ -727,7 +728,7 @@ def measure_synthetic(
         (base / "results").mkdir()
         with migrated_schema(dsn) as schema:
             config = _gate_2.load_config(base / "source", str(base / "results"), schema, rules_path)
-            transport = replay_transport(rows, config.models.text_llm, entity_transport)
+            transport = replay_transport(rows, entity_transport)
             made = run_nodes(schema, config, rows, rules, entity, transport)
     seeds = [seed for row in rows for seed in row.seeds]
     found = residues(seeds, made, tokens)

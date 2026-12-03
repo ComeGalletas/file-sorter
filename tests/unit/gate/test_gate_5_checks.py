@@ -604,7 +604,7 @@ def test_the_replay_answers_each_image_with_its_own_rows_caption() -> None:
     import httpx
 
     rows = draw()
-    transport = gate_5.replay_transport(rows, "text-model")
+    transport = gate_5.replay_transport(rows)
     with httpx.Client(transport=transport, base_url="http://ollama") as client:
         for index in (0, 1, 24, 25, 499):
             body = _image_body(index, "vlm-model")
@@ -618,7 +618,7 @@ def test_the_replay_answers_each_image_with_its_own_rows_caption() -> None:
             assert tuple(said["tags"]) == caption.tags
 
 
-def test_the_replay_sends_the_text_model_to_the_entity_transport() -> None:
+def test_the_replay_routes_on_images_not_on_the_model_tag() -> None:
     import httpx
 
     seen: list[str] = []
@@ -627,17 +627,20 @@ def test_the_replay_sends_the_text_model_to_the_entity_transport() -> None:
         seen.append("entity")
         return httpx.Response(200, json={"response": "{}"})
 
-    transport = gate_5.replay_transport(draw(), "text-model", httpx.MockTransport(entity))
+    transport = gate_5.replay_transport(draw(), httpx.MockTransport(entity))
     with httpx.Client(transport=transport, base_url="http://ollama") as client:
         client.post("/api/generate", json={"model": "text-model", "prompt": "x"})
         client.post("/api/generate", json=_image_body(3, "vlm-model"))
+        # The same tag on a caption call: it still has images, so it is still a replay.
+        same = client.post("/api/generate", json=_image_body(3, "text-model"))
+        assert "response" in same.json()
     assert seen == ["entity"]
 
 
 def test_the_replay_refuses_an_image_that_is_no_rows_code() -> None:
     import httpx
 
-    transport = gate_5.replay_transport(draw(), "text-model")
+    transport = gate_5.replay_transport(draw())
     with httpx.Client(transport=transport, base_url="http://ollama") as client:
         assert client.post("/api/generate", json=_image_body(900, "vlm")).status_code == 500
 

@@ -148,7 +148,7 @@ def test_a_run_makes_five_hundred_proposed_names_across_every_template(
         config = gate_5._gate_2.load_config(
             base / "source", str(base / "results"), schema, rules_path
         )
-        transport = gate_5.replay_transport(rows, config.models.text_llm, fake_entity(rows))
+        transport = gate_5.replay_transport(rows, fake_entity(rows))
         entity = gate_5.entity_for(config, fake_entity(rows))
         made = gate_5.run_nodes(schema, config, rows, rules, entity, transport)
     assert len(made) == gate_5.TOTAL_NAMES
