@@ -670,7 +670,7 @@ class TestEntity:
 
 
 def test_every_reason_is_a_fixed_label() -> None:
-    assert len(set(REASONS)) == len(REASONS) == 8  # SAN-001.D17
+    assert len(set(REASONS)) == len(REASONS) == 9  # SAN-001.D17, and SAN-005.D2's cut-off
     assert all(reason.startswith("sanitize_") and reason.isascii() for reason in REASONS)
 
 
