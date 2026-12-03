@@ -510,7 +510,9 @@ def test_a_file_problem_fails_the_section_with_fixed_text(
     elif setup == "directory":
         path.mkdir()
     elif setup == "symlink":
-        path.symlink_to(names_file(tmp_path / "..", ["IMG_0001.jpg"]))
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        path.symlink_to(names_file(target, ["IMG_0001.jpg"]))
     with pytest.raises(gate_5.RealNamesError) as caught:
         gate_5.read_names_local(path)
     assert str(caught.value) == reason
