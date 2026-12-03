@@ -859,7 +859,7 @@ references or host paths here. Use hashes.
 
 ## TST-016 — Tasks
 
-- [x] TST-016.1 — `scripts/gate_5.py` and its unit tests · #263 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` (the real run is `make gate-5`)
+- [x] TST-016.1 (PRs #272, #289; hashes per subtask) — `scripts/gate_5.py` and its unit tests · #263 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` (the real run is `make gate-5`)
   - [x] TST-016.1.1 (8d026bf) — the 500-row draw (seeds in the synthetic path and the recorded synthetic caption, built in memory only), held-before-absent, the normalized matcher against every name (TST-016.D5), the public line (TST-016.D1), the verdict (TST-016.D3), the criterion reworded to answer 4
   - [x] TST-016.1.2 (824971a) — the box-only real-name section over `fixtures/names_local.txt` (DOC-020.D2, TST-016.D2, D4)
   - [x] TST-016.1.3 (PR #289, f497af7) — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
@@ -934,3 +934,4 @@ references or host paths here. Use hashes.
 - One run on `main` (35fd68e), in the QA desk's own project, the only gpu run on the box; about 20 minutes.
 - **Result: FAIL, before the criterion was measured.** Many synthetic rows didn't reach `proposed` (`name_unstable`, and a few `sanitize_entity_unavailable`), so the runner stopped at "did not make 500 names". Nothing was changed. Filed as NAME-003 (#295) and SAN-005 (#296). The real-name line was the expected missing-file line in a worktree (TST-016.D3; it never sets the exit code).
 - #272 finding 3 could not show, since no residue check ran. G1 re-runs `make gate-5` after NAME-003 (and SAN-005) merge.
+- **TST-016 status:** the runner (TST-016.1) is done and its Results above stand (DONE_WITH_CONCERNS: the real run unmeasured). The requirement stays **in progress** until G1 re-runs `make gate-5` after NAME-003 and SAN-005 merge.

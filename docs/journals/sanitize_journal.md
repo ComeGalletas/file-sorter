@@ -459,6 +459,6 @@ Decisions:
 
 ## SAN-005 — Tasks
 
-- [ ] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: named in the plan
+- [ ] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: the desk names it in its plan (a db or unit test with a scripted transport that reproduces the cause), and the lead records it here and on #296
 
 ## SAN-005 — Results
