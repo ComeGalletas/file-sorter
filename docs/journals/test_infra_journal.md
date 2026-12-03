@@ -859,10 +859,10 @@ references or host paths here. Use hashes.
 
 ## TST-016 — Tasks
 
-- [ ] TST-016.1 — `scripts/gate_5.py` and its unit tests · #263 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` (the real run is `make gate-5`)
+- [x] TST-016.1 — `scripts/gate_5.py` and its unit tests · #263 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` (the real run is `make gate-5`)
   - [x] TST-016.1.1 (8d026bf) — the 500-row draw (seeds in the synthetic path and the recorded synthetic caption, built in memory only), held-before-absent, the normalized matcher against every name (TST-016.D5), the public line (TST-016.D1), the verdict (TST-016.D3), the criterion reworded to answer 4
   - [x] TST-016.1.2 (824971a) — the box-only real-name section over `fixtures/names_local.txt` (DOC-020.D2, TST-016.D2, D4)
-  - [x] TST-016.1.3 — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
+  - [x] TST-016.1.3 (PR #289, f497af7) — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
     - [x] TST-016.1.3.1 (cee269a) — #272 review findings 1 and 2: the .1.2 hash tick, the symlink test's target inside `tmp_path`
     - [x] TST-016.1.3.2 (434ef85) — the runner: `measure()` over a fresh migrated schema, synthetic working copies, one synthetic topic category per template, the replayed caption transport, the real caption and name nodes
     - [x] TST-016.1.3.3 (ce06e2d) — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
@@ -910,7 +910,7 @@ references or host paths here. Use hashes.
 
 ## TST-017 — Tasks
 
-- [ ] TST-017.1 — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/db/test_run_lock_isolation.py` (moved from `tests/devtools/`: that directory is the `unit` tier, and the tier audit refuses a database in it)
+- [x] TST-017.1 (PR #292, 5e84255) — Stop overlapping test runs in one project from colliding on the run lock · #283 · QA · acceptance: `tests/db/test_run_lock_isolation.py` (moved from `tests/devtools/`: that directory is the `unit` tier, and the tier audit refuses a database in it)
   - [x] TST-017.1.1 — `private_database()` in `tests/db/db_support.py`; `migrated_schema`, `migrated_db` and the runs-migration lock tests build their schema inside it · 0c0f4c4
   - [x] TST-017.1.2 — the acceptance test, and Results · this commit
 
@@ -927,5 +927,10 @@ references or host paths here. Use hashes.
 - **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs).
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap is that the other `db`-tier modules that make their own schema on the shared database (`tests/db/ledger/test_*_migration.py`, the CLI tests) still share it; none of them takes the run lock or calls `run(...)`, so they cannot collide on it.
-- **Reviewer / Privacy auditor:** pending.
+- **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `5e84255` (lead, on PR #292). Merged.
 
+### TST-016 — the lead's pre-G1 `make gate-5` run (2026-12-03)
+
+- One run on `main` (35fd68e), in the QA desk's own project, the only gpu run on the box; about 20 minutes.
+- **Result: FAIL, before the criterion was measured.** Many synthetic rows didn't reach `proposed` (`name_unstable`, and a few `sanitize_entity_unavailable`), so the runner stopped at "did not make 500 names". Nothing was changed. Filed as NAME-003 (#295) and SAN-005 (#296). The real-name line was the expected missing-file line in a worktree (TST-016.D3; it never sets the exit code).
+- #272 finding 3 could not show, since no residue check ran. G1 re-runs `make gate-5` after NAME-003 (and SAN-005) merge.

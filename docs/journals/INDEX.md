@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-005 · CLS-009 · CAP-003 · RAG-001 · NAME-003 · FOP-003 · API-003 · MOD-005 · PIPE-004 · CFG-005 · RUN-024 · DB-010 · CLI-012 · TST-018 · DOC-023
+**Next free:** ING-003 · SAN-006 · CLS-009 · CAP-003 · RAG-001 · NAME-004 · FOP-003 · API-003 · MOD-005 · PIPE-004 · CFG-005 · RUN-024 · DB-010 · CLI-012 · TST-018 · DOC-023
 
 ## Work items
 
@@ -71,6 +71,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | CFG-003 | VLM classifier settings: `nsfw.min_level`, the cross-check thresholds, `models.vlm_safe` on the instruct build | CFG, CLS | feature | done | m3 | #130 | [config_journal.md](config_journal.md) | `office/widget-48f1` (PR #144) | 2026-10-18 |
 | TST-009 | Image-aware Ollama recordings; gate 3 by NSFW level at `min_level`, at format and topic ≥ 80% (TST-009.3) | TST, CLS | feature | done (.1 to .3 merged; the G1 run .2.5 passed, 2026-11-10) | m3 | #127, #134, #169 | [test_infra_journal.md](test_infra_journal.md) | — | 2026-10-18 |
 | SAN-004 | The sanitizer's entity check on `qwen3-vl:8b-instruct`, with `num_ctx` pinned, switched only after gate 2 passes | SAN, MOD | feature | done (.1; .2 dropped, H9 option 1: `text_llm` stays `qwen3-vl:8b`, #141 closed) | m3 | #131, #141 | [sanitize_journal.md](sanitize_journal.md) | — | 2026-10-18 |
+| SAN-005 | The entity check answers through a long run (pre-G1 gate-5 run) | SAN, MOD | bug | proposed | m5 | #296 | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-03 |
 | RUN-014 | The role guard judges worker commands in one `awk` pass (desks froze on long heredocs) | RUN | bug | done (human-side) | m3 | PR #107 | [bootstrap_journal.md](bootstrap_journal.md) | `run-014-guard-speed` | 2026-10-12 |
 | RUN-015 | The guard refuses when its judge gives no verdict; `bs` quoting restored (#107's follow-ups) | RUN | bug | done (human-side) | m3 | PR #108 | [bootstrap_journal.md](bootstrap_journal.md) | `run-015-guard-fail-closed` | 2026-10-14 |
 | RUN-016 | One resident Ollama model (`OLLAMA_MAX_LOADED_MODELS=1`) and `make models` pulls `qwen3-vl:8b-instruct` | RUN, MOD | feature | done (human-side) | m3 | PR #139 | [bootstrap_journal.md](bootstrap_journal.md) | `run-016-one-ollama-model` | 2026-10-18 |
@@ -108,15 +109,16 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | MOD-004 | `models.vlm_nsfw` = `qwen3-vl:8b-instruct` (Q-1) | MOD, CFG | feature | done (PR #271) | m5 | #256 | [models_journal.md](models_journal.md) | `mod-004.1-vlm-nsfw` | 2026-11-15 |
 | NAME-001 | The template engine: tokens, filters, built-ins, normalization, prefix, collisions | NAME, SAN | feature | done (PRs #267, #269) | m5 | #258, #259 | [naming_journal.md](naming_journal.md) | `office/nibble-4688`, `name-001.2-collisions` | 2026-11-15 |
 | NAME-002 | The name node; the dry run reaches `proposed` | NAME, PIPE, CLI | feature | done (PR #281) | m5 | #260 | [naming_journal.md](naming_journal.md) | `name-002.1-name-node` | 2026-11-15 |
+| NAME-003 | A suffixed name settles under the live entity rule (pre-G1 gate-5 run) | NAME, SAN | bug | proposed | m5 | #295 | [naming_journal.md](naming_journal.md) | — | 2026-12-03 |
 | DB-009 | Migration `0008`: `naming_templates`, `template_assignments` | DB, NAME | feature | done (PR #268) | m5 | #257 | [ledger_journal.md](ledger_journal.md) | `office/byte-a4d3` | 2026-11-15 |
 | CLI-010 | `classifier templates list\|add\|set-default\|assign\|preview` | CLI, NAME | feature | done (PR #274) | m5 | #261 | [naming_journal.md](naming_journal.md) | `cli-010.1-templates` | 2026-11-15 |
 | API-002 | The proposed name in the dashboard, the review queue and the report | API, UI | feature | done (PR #288) | m5 | #262 (PR #288) | [api_journal.md](api_journal.md) | `api-002.1-proposed-name` | 2026-11-15 |
-| TST-016 | Gate 5: 500 synthetic names with seeded sensitive values | TST, NAME | feature | in progress (TST-016.1.1, .1.2 in PR #272; .1.3 in PR #289) | m5 | #263 | [test_infra_journal.md](test_infra_journal.md) | `office/widget-fba3`, `tst-016.1.3-gate5-runner` | 2026-11-15 |
-| TST-017 | Overlapping test runs in one project don't collide on the run lock | TST, DB, RUN | bug | in progress | m5 | #283 | [test_infra_journal.md](test_infra_journal.md) | `tst-017.1-run-lock-isolation` | 2026-12-02 |
+| TST-016 | Gate 5: 500 synthetic names with seeded sensitive values | TST, NAME | feature | done (PRs #272, #289; the pre-G1 `make gate-5` run FAILs before measuring: NAME-003, SAN-005) | m5 | #263 (PRs #272, #289) | [test_infra_journal.md](test_infra_journal.md) | `office/widget-fba3`, `tst-016.1.3-gate5-runner` | 2026-11-15 |
+| TST-017 | Overlapping test runs in one project don't collide on the run lock | TST, DB, RUN | bug | done (PR #292) | m5 | #283 (PR #292) | [test_infra_journal.md](test_infra_journal.md) | `tst-017.1-run-lock-isolation` | 2026-12-02 |
 | CLI-011 | Caption and name counts in the `dry-run` summary | CLI, CAP, NAME | feature | done (PR #290) | m5 | #284 (PR #290) | [caption_journal.md](caption_journal.md) | `cli-011.1-dry-run-counts` | 2026-12-02 |
 | DB-007 | Migration `0007`: the `runs` table and the run advisory lock | DB, PIPE, API | feature | done (PR #226) | m4 | #207 | [ledger_journal.md](ledger_journal.md) | — | 2026-11-10 |
 | PIPE-002 | `dry-run` records its run and holds the run lock | PIPE, DB | feature | done (PRs #231, #239) | m4 | #208, #232 | [pipeline_journal.md](pipeline_journal.md) | — | 2026-11-10 |
-| PIPE-003 | The run record counts reasons a node borrows from another node (PR #290) | PIPE, CAP, NAME | bug | proposed | m5 | #291 | [pipeline_journal.md](pipeline_journal.md) | — | 2026-12-03 |
+| PIPE-003 | The run record counts reasons a node borrows from another node (PR #290) | PIPE, CAP, NAME | bug | done (PR #294) | m5 | #291 (PR #294) | [pipeline_journal.md](pipeline_journal.md) | `pipe-003.1-borrowed-reasons` | 2026-12-03 |
 | MOD-003 | The Ollama client reads `/api/ps` (loaded model, VRAM) | MOD, API | feature | done (PR #228) | m4 | #209 | [models_journal.md](models_journal.md) | — | 2026-11-10 |
 | API-001 | The read-only API, SSE, thumbnails, the dashboard and review queue, the HTML report | API, UI | feature | done (PRs #224, #233, #236, #235, #241) | m4 | #210, #211, #212, #214, #213 | [api_journal.md](api_journal.md) | — | 2026-11-10 |
 | CLI-008 | `classifier serve` and `classifier report` | CLI, API | feature | done (PRs #237, #240) | m4 | #215, #234 | [api_journal.md](api_journal.md) | — | 2026-11-10 |
@@ -142,6 +144,6 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | [../plans/m2.md](../plans/m2.md) | M2 (approved 2026-10-07): SAN-001, FOP-001, DB-002, ING-002, MOD-001, CLI-003, TST-005, and from the backlog CFG-002, TST-003, TST-004; added mid-run TST-006, TST-007, SAN-002; rule changes DOC-007; follow-up SAN-003 |
 | [../plans/m3.md](../plans/m3.md) | M3 (approved 2026-10-12; re-plan approved by the human 2026-10-19): CLS-002, CLS-003, DB-003, MOD-002, FOP-002, CLI-004, CLI-005, TST-008 (the build of CLS-001), and SAN-003; the re-plan adds CLS-004, DB-004, CFG-003, TST-009, SAN-004, RUN-016 and DOC-009, then RUN-017, TST-010, DB-005, TST-011, and at the checkpoint DOC-011, RUN-018, CFG-004, CLI-006, CLS-006, TST-012 |
 | [../plans/m4.md](../plans/m4.md) | M4 (approved 2026-11-10; `m4-approved` 2026-11-14): DB-007, PIPE-002, MOD-003, API-001, CLI-008, TST-015; M3 hardening DB-008, CLI-009, CLS-004.7; human-side RUN-019, RUN-020 (done), DOC-016, DOC-017; RUN-021 cancelled; approved at G1 (`m4-approved`, 2026-11-14) |
-| [../plans/m5.md](../plans/m5.md) | M5 (approved by the human 2026-11-15, DOC-020): CAP-001, MOD-004, NAME-001, NAME-002, DB-009, CLI-010, API-002, TST-016; added mid-run CAP-002 (bug), TST-017 (bug), CLI-011, PIPE-003 (bug); human-side DOC-018, DOC-019, DOC-020, DOC-021, DOC-022, RUN-022, RUN-023 |
+| [../plans/m5.md](../plans/m5.md) | M5 (approved by the human 2026-11-15, DOC-020): CAP-001, MOD-004, NAME-001, NAME-002, DB-009, CLI-010, API-002, TST-016; added mid-run CAP-002 (bug), TST-017 (bug), CLI-011, PIPE-003 (bug), NAME-003 (bug), SAN-005 (bug); human-side DOC-018, DOC-019, DOC-020, DOC-021, DOC-022, RUN-022, RUN-023 |
 | [../../.claude/roles/README.md](../../.claude/roles/README.md) | RUN-002 |
 | `../../fixtures/labels.csv` (git-ignored) | CLS-001, M3 gate |
