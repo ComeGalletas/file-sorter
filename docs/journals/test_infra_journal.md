@@ -865,7 +865,7 @@ references or host paths here. Use hashes.
   - [ ] TST-016.1.3 — the runner: the real caption node (replayed captions) and name node on a fresh `db-test` schema (after #255 and #260; follow-up PR)
     - [x] TST-016.1.3.1 (cee269a) — #272 review findings 1 and 2: the .1.2 hash tick, the symlink test's target inside `tmp_path`
     - [x] TST-016.1.3.2 — the runner: `measure()` over a fresh migrated schema, synthetic working copies, one synthetic topic category per template, the replayed caption transport, the real caption and name nodes
-    - [ ] TST-016.1.3.3 — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
+    - [x] TST-016.1.3.3 — the db runner test (clean run, planted leak) and the unit tests (transport keying, no local value in committed replay data)
     - [ ] TST-016.1.3.4 — the Results entry
 
 ## TST-016 — Results
