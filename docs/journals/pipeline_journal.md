@@ -313,6 +313,14 @@ references or host paths here. Use hashes.
 
 ## PIPE-003 — Tasks
 
-- [ ] PIPE-003.1 — Count reasons a node borrows from another node in the run record · #291 · Pipeline · acceptance: `tests/unit/graph/test_run_record.py`
+- [x] PIPE-003.1 — Count reasons a node borrows from another node in the run record · #291 · Pipeline · acceptance: `tests/unit/graph/test_run_record.py`
 
 ## PIPE-003 — Results
+
+### PIPE-003.1 — Pipeline (#291)
+
+- **Built:** `run_record._strip` drops the reporting node's prefix or any other pipeline node's (PIPE-003.D1), so a borrowed reason fits under the reporting node's own key (`errored_working_copy_unreadable` is 31 characters). A field that two prefixes strip to the same name is summed, not overwritten. A reason with no node prefix still fails the fit check with the fixed `CountsShapeError`. No `files.error` value changes.
+- **Why this fix:** one change in the one place that has the 32-character limit, where node-specific reasons would fix three cases and change what caption and name write to `files.error`.
+- **Tests:** `tests/unit/graph/test_run_record.py` checks every registered reason against sanitize, classify, caption and name: it **failed on the code before the fix** (6 failures: the four node cases, the borrowed-prefix case and the collision sum) and passes after. Extra cases the cross product found beyond the three in the issue, all theoretical today (no node reports them): caption with the other sanitize reasons (metadata residual, metadata unavailable, thumbnail failed, working copy failed); name with classify's two reasons, the other sanitize reasons and caption's empty-after-sanitize; sanitize and classify reporting each other's longer reasons. `tests/db/graph/test_run_record.py` gains a run where caption reports both borrowed reasons and ends `finished` with the counts recorded. `tests/unit/graph` 74 passed; the two run-record files 48 passed; lint clean. No gpu tier, gate or Ollama.
+- **Status:** DONE. **Self-rating:** 9/10, proud: yes. Gap: the db test was not run against the pre-fix code, only the unit test was (-1).
+- **Reviewer / Privacy auditor:** pending.
