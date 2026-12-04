@@ -6,7 +6,9 @@ seed: 7
 # R-MOD-1: kept loaded through one sanitize batch, unloaded after five idle minutes.
 keep_alive: 5m
 # Bounded, so a runaway answer can't stall a batch; a cut-off answer fails closed (MOD-001.D5).
-num_predict: 512
+# SAN-005.D3: about 15 tokens per entity, so 512 cut off label-only text from ~45 words; 2048
+# answers ~130 and still fits num_ctx with the prompt. Longer text fails closed.
+num_predict: 2048
 # CLS-004.D9: one context size for every prompt, so the resident model is never reloaded between calls.
 num_ctx: 4096
 # MOD-001.D5: the qwen3-vl:8b tag on the pinned Ollama accepts `think: false` but still thinks

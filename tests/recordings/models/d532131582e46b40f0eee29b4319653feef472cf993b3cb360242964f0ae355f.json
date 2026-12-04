@@ -35,7 +35,7 @@
     "model": "qwen3-vl:8b",
     "options": {
       "num_ctx": 4096,
-      "num_predict": 512,
+      "num_predict": 2048,
       "seed": 7,
       "temperature": 0.0
     },
@@ -44,17 +44,17 @@
     "stream": false
   },
   "response": {
-    "created_at": "2026-10-18T07:03:10.115963119Z",
+    "created_at": "2026-12-03T19:20:07.064517938Z",
     "done": true,
     "done_reason": "stop",
     "eval_count": 21,
-    "eval_duration": 154576000,
-    "load_duration": 1165646,
+    "eval_duration": 418051000,
+    "load_duration": 1550698,
     "model": "qwen3-vl:8b",
     "prompt_eval_cached_count": 467,
     "prompt_eval_count": 501,
-    "prompt_eval_duration": 16602000,
+    "prompt_eval_duration": 31585000,
     "response": "{\"entities\": [{\"text\": \"Velric_Haldric\", \"label\": \"PERSON\"}]}",
-    "total_duration": 174872431
+    "total_duration": 456190530
   }
 }

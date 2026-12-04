@@ -16,6 +16,8 @@ and fails on an existing one whose answer changed (MOD-001.2.5):
 seed so its entity calls replay. All three labels are asked for, in ENTITY_LABELS order.
 """
 
+import random
+
 import pytest
 
 from classifier.config import load_config
@@ -147,3 +149,27 @@ def test_same_answer_twice(detect) -> None:
 @pytest.mark.parametrize("text", SANITIZE_STRINGS)
 def test_sanitize_strings_answer(detect, text: str) -> None:
     detect(text)  # recorded for SAN-001.4; a shape error would already fail here
+
+
+# SAN-005.2: ~15 tokens per entity, so the old `num_predict: 512` cut a label-only text off from
+# ~45 words. This one is 60 coined names (pinned seed, space-separated) that was cut off at 512.
+_SYLLABLES = (
+    "zor van quil by mir el da tos kan brak moor har bour vel kar ra dur hol low oskar th ven "
+    "mire vrol mark tav relle dru ghru vesk ysel kes trand corrow"
+).split()
+
+
+def _label_only_text(words: int, seed: int) -> list[str]:
+    rng = random.Random(seed)
+    return [
+        "".join(rng.choice(_SYLLABLES) for _ in range(rng.randint(2, 3))).capitalize()
+        for _ in range(words)
+    ]
+
+
+def test_long_label_only_text_is_answered_not_cut_off(detect) -> None:
+    text = " ".join(_label_only_text(60, seed=1))
+    # A cut-off raises OllamaError, which `detect` turns into a failure: that is the check.
+    # Whether every name is found is not asserted here: at 2048 one of the 60 was missed
+    # (a known limit, SAN-005.2 Results), and the prompt's recall is not this task.
+    assert detect(text)
