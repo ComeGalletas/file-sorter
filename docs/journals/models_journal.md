@@ -296,6 +296,7 @@ references, host paths or the human's sanitize.yaml values here. Use hashes.
 
 ## MOD-005 — Tasks
 
-- [ ] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama.py`
+- [ ] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama_client.py`
+- [ ] MOD-005.2 — Catch the typed cut-off error in the entity detector, instead of matching the message text · #307 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · after MOD-005.1
 
 ## MOD-005 — Results
