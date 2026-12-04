@@ -16,6 +16,7 @@ from classifier.models.ollama import (
     GENERATE_PATH,
     HOST_ENV,
     OllamaClient,
+    OllamaCutOff,
     OllamaError,
     OllamaUnavailable,
 )
@@ -190,35 +191,68 @@ def raising(exc_type: type[httpx.TransportError]) -> Handler:
     return handler
 
 
-@pytest.mark.parametrize(
-    ("handler", "message"),
-    [
-        (raising(httpx.ConnectError), "cannot reach Ollama"),
-        (raising(httpx.ReadTimeout), "timed out"),
-        (lambda r: httpx.Response(404, json={"error": "model not found"}), "HTTP 404"),
-        (lambda r: httpx.Response(500, text="boom"), "HTTP 500"),
-        (lambda r: httpx.Response(200, text="not json"), "not JSON"),
-        (lambda r: httpx.Response(200, json={"done": True}), "no text `response`"),
-        (lambda r: httpx.Response(200, json=["list"]), "no text `response`"),
-        (lambda r: httpx.Response(200, json={"response": "{broken"}), "not valid JSON"),
-        (lambda r: httpx.Response(200, json={"response": "[1, 2]"}), "not a JSON object"),
-        # MOD-001.D5: a runaway answer cut at num_predict fails closed, empty or not.
-        (
-            lambda r: httpx.Response(200, json={"response": "", "done_reason": "length"}),
-            "cut off at the token limit",
-        ),
-        (
-            lambda r: httpx.Response(200, json={"response": "{}", "done_reason": "length"}),
-            "cut off at the token limit",
-        ),
-        (lambda r: httpx.Response(200, json={"response": ""}), "not valid JSON"),
-    ],
-)
+CUT_OFF_TEXT = "Ollama's answer was cut off at the token limit"
+
+# MOD-001.D5: a runaway answer cut at num_predict fails closed, empty or not.
+CUT_OFF_FAILURES: list[tuple[Handler, str]] = [
+    (lambda r: httpx.Response(200, json={"response": "", "done_reason": "length"}), CUT_OFF_TEXT),
+    (lambda r: httpx.Response(200, json={"response": "{}", "done_reason": "length"}), CUT_OFF_TEXT),
+]
+
+OTHER_FAILURES: list[tuple[Handler, str]] = [
+    (raising(httpx.ConnectError), "cannot reach Ollama"),
+    (raising(httpx.ReadTimeout), "timed out"),
+    (lambda r: httpx.Response(404, json={"error": "model not found"}), "HTTP 404"),
+    (lambda r: httpx.Response(500, text="boom"), "HTTP 500"),
+    (lambda r: httpx.Response(200, text="not json"), "not JSON"),
+    (lambda r: httpx.Response(200, json={"done": True}), "no text `response`"),
+    (lambda r: httpx.Response(200, json=["list"]), "no text `response`"),
+    (lambda r: httpx.Response(200, json={"response": "{broken"}), "not valid JSON"),
+    (lambda r: httpx.Response(200, json={"response": "[1, 2]"}), "not a JSON object"),
+    (lambda r: httpx.Response(200, json={"response": ""}), "not valid JSON"),
+    # A finished answer that is not valid JSON is not a cut-off.
+    (
+        lambda r: httpx.Response(200, json={"response": "{", "done_reason": "stop"}),
+        "not valid JSON",
+    ),
+]
+
+
+@pytest.mark.parametrize(("handler", "message"), OTHER_FAILURES + CUT_OFF_FAILURES)
 def test_each_failure_is_one_ollama_error(handler: Handler, message: str) -> None:
     with pytest.raises(OllamaError, match=message) as info:
         generate(client(handler))
     assert PROMPT not in str(info.value)
     assert "synthetic sample text" not in str(info.value)
+
+
+@pytest.mark.parametrize(("handler", "message"), CUT_OFF_FAILURES)
+def test_a_cut_off_answer_raises_the_typed_error(handler: Handler, message: str) -> None:
+    """MOD-005.1: callers catch a cut-off by type, not by text (SAN-005.D2)."""
+    with pytest.raises(OllamaCutOff) as info:
+        generate(client(handler))
+    error = info.value
+    assert isinstance(error, OllamaError)
+    assert not isinstance(error, OllamaUnavailable)
+    prompt_hash = hashlib.sha256(PROMPT.encode()).hexdigest()[:8]
+    # The same fixed text as before the type existed, so a text match still agrees.
+    assert str(error) == f"{message} (model 'tag:1b', prompt {prompt_hash})"
+    assert error.__cause__ is None
+    assert error.__context__ is None
+
+
+@pytest.mark.parametrize(("handler", "message"), OTHER_FAILURES)
+def test_other_failures_are_not_a_cut_off(handler: Handler, message: str) -> None:
+    with pytest.raises(OllamaError, match=message) as info:
+        generate(client(handler))
+    assert not isinstance(info.value, OllamaCutOff)
+
+
+@pytest.mark.parametrize("host", ["http://example.com", "ftp://ollama", ""])
+def test_a_refused_host_is_not_a_cut_off(host: str) -> None:
+    with pytest.raises(OllamaError) as info:
+        OllamaClient(host, transport=httpx.MockTransport(ok()))
+    assert not isinstance(info.value, OllamaCutOff)
 
 
 def test_error_names_the_prompt_hash_not_the_prompt() -> None:

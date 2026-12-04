@@ -296,7 +296,15 @@ references, host paths or the human's sanitize.yaml values here. Use hashes.
 
 ## MOD-005 — Tasks
 
-- [ ] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama_client.py`
+- [x] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama_client.py`
 - [ ] MOD-005.2 — Catch the typed cut-off error in the entity detector, instead of matching the message text · #307 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · after MOD-005.1
 
 ## MOD-005 — Results
+
+### MOD-005.1 — ML (#299)
+
+- **Change:** `classifier/models/ollama.py` gains `OllamaCutOff(OllamaError)`, raised only for `done_reason: length`, with the same fixed text as before (`Ollama's answer was cut off at the token limit (model …, prompt <hash>)`), from fixed text and unchained. It is not an `OllamaUnavailable`, so callers that let an outage propagate still mark the file failed. Every `except OllamaError` keeps catching it. No prompt, model tag, `num_predict`, threshold or gate change.
+- **Acceptance:** `tests/unit/models/test_ollama_client.py` (the lead corrected the path from `test_ollama.py` on #299). The parametrized failure list is split into `CUT_OFF_FAILURES` and `OTHER_FAILURES`. New: both scripted cut-offs (empty and `{}` answer) raise `OllamaCutOff`, an `OllamaError` and not an `OllamaUnavailable`, with the exact old text and no `__cause__` or `__context__`. Every other failure (11 cases, including a new non-JSON answer with `done_reason: stop`) and 3 refused hosts are asserted not to be an `OllamaCutOff`. Synthetic strings only. On the code before the change, the new tests fail at import.
+- **Tests run:** `tests/unit/models`: 502 passed. `tests/unit/sanitize/test_entity.py` (its text match is pinned against the real client): 45 passed, unchanged. Lint clean. No db, integration or gpu tier (unit-only change, lead's call on #299).
+- **Not done here:** `classifier/sanitize/entity.py` (Pipeline's) still matches the message text. The lead filed the switch to the type as #307 (MOD-005.2).
+- **Status:** DONE. **Self-rating:** 9/10, proud: yes. The one gap is that the text match in `entity.py` stays until #307.
