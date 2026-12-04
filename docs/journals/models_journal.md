@@ -297,7 +297,7 @@ references, host paths or the human's sanitize.yaml values here. Use hashes.
 ## MOD-005 — Tasks
 
 - [x] MOD-005.1 — Raise a typed error for a cut-off Ollama answer · #299 · ML · acceptance: `tests/unit/models/test_ollama_client.py`
-- [ ] MOD-005.2 — Catch the typed cut-off error in the entity detector, instead of matching the message text · #307 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · after MOD-005.1
+- [x] MOD-005.2 — Catch the typed cut-off error in the entity detector, instead of matching the message text · #307 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · after MOD-005.1
 
 ## MOD-005 — Results
 
@@ -308,3 +308,10 @@ references, host paths or the human's sanitize.yaml values here. Use hashes.
 - **Tests run:** `tests/unit/models`: 502 passed. `tests/unit/sanitize/test_entity.py` (its text match is pinned against the real client): 45 passed, unchanged. Lint clean. No db, integration or gpu tier (unit-only change, lead's call on #299).
 - **Not done here:** `classifier/sanitize/entity.py` (Pipeline's) still matches the message text. The lead filed the switch to the type as #307 (MOD-005.2).
 - **Status:** DONE. **Self-rating:** 9/10, proud: yes. The one gap is that the text match in `entity.py` stays until #307.
+
+### MOD-005.2 — Pipeline (#307)
+
+- **Change:** `classifier/sanitize/entity.py` tells a cut-off by type alone, `isinstance(error, OllamaCutOff)` (MOD-005.1), and never reads the client's message. `CUT_OFF_MARKER` is gone (nothing else used it). Reasons are unchanged: a cut-off gives `sanitize_entity_cut_off` (SAN-005.D2), every other failure `sanitize_entity_unavailable`. The typed error is still raised after the `except` block, unchained. No prompt, model tag, `num_predict`, threshold or gate change.
+- **Acceptance:** `tests/unit/sanitize/test_entity.py`. The text-pinning test becomes a type pin (the real client's cut-off is an `OllamaCutOff` and an `OllamaError`). New: a typed cut-off with reworded synthetic text still gives the cut-off reason, unchained and unquoted; a plain `OllamaError` carrying the cut-off wording gives `sanitize_entity_unavailable` (and so does a `ValueError` with it). Both new cases fail on the old text match. Synthetic strings only.
+- **Tests run:** `tests/unit/sanitize`: 208 passed. `tests/unit`: 2124 passed. Lint clean. Unit tier only (lead's call on #307).
+- **Status:** DONE. **Self-rating:** 9/10, proud: yes. Small task, one line; the gap is only that the pre-push gate is still to run.

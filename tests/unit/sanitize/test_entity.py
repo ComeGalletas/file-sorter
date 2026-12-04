@@ -15,10 +15,9 @@ import pytest
 import yaml
 
 from classifier.config import Config
-from classifier.models.ollama import OllamaClient, OllamaError
+from classifier.models.ollama import OllamaClient, OllamaCutOff, OllamaError
 from classifier.models.text_llm import Entity
 from classifier.sanitize.entity import (
-    CUT_OFF_MARKER,
     CUT_OFF_REASON,
     ENTITY_REASON,
     EntityCutOffError,
@@ -319,10 +318,24 @@ def test_a_cut_off_answer_raises_its_own_unchained_reason() -> None:
     assert "prompt" not in shown and "tag:1b" not in shown  # the client's message is not kept
 
 
-def test_the_marker_is_the_clients_own_text_for_a_cut_off_answer() -> None:
-    # Pins the match against the real client: a rewording there must fail here, not go unseen.
-    with pytest.raises(OllamaError, match=CUT_OFF_MARKER):
+def test_the_clients_cut_off_is_the_typed_error_the_detector_catches() -> None:
+    # MOD-005.2: the type, not the wording, is the contract with the real client (MOD-005.1).
+    with pytest.raises(OllamaCutOff) as info:
         client(cut_off).generate_json("tag:1b", "p", {"type": "object"}, {}, "5m")
+    assert isinstance(info.value, OllamaError)
+
+
+def test_a_typed_cut_off_from_the_detector_gives_the_cut_off_reason() -> None:
+    # The type alone decides: a reworded message keeps the reason (MOD-005.2).
+    raised = OllamaCutOff("zorblat quennix vashtup")
+    with pytest.raises(EntityCutOffError) as info:
+        detector(Fake(raises=raised))(TEXT, ["PERSON"])
+    assert info.value.reason == CUT_OFF_REASON
+    assert info.value.__cause__ is None and info.value.__context__ is None
+    assert "zorblat" not in "".join(traceback.format_exception(info.value))
+
+
+CUT_OFF_WORDING = "Ollama's answer was cut off at the token limit (model 'tag:1b')"
 
 
 @pytest.mark.parametrize(
@@ -331,7 +344,8 @@ def test_the_marker_is_the_clients_own_text_for_a_cut_off_answer() -> None:
         OllamaError("Ollama timed out (model 'tag:1b', prompt 0a1b2c3d): ReadTimeout"),
         OllamaError("cannot reach Ollama (model 'tag:1b', prompt 0a1b2c3d): ConnectError"),
         OllamaError("Ollama's answer is not valid JSON (model 'tag:1b', prompt 0a1b2c3d)"),
-        ValueError(f"{CUT_OFF_MARKER}: not an Ollama error"),  # the text alone is not enough
+        OllamaError(CUT_OFF_WORDING),  # MOD-005.2: the wording alone is not a cut-off
+        ValueError(CUT_OFF_WORDING),  # nor on a non-Ollama error
     ],
 )
 def test_every_other_failure_keeps_the_unavailable_reason(raised: Exception) -> None:
