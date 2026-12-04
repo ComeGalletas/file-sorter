@@ -462,7 +462,7 @@ Decisions:
 ## SAN-005 — Tasks
 
 - [x] SAN-005.1 — Find why the entity check goes unanswered on a long run, and fix it without an unsanitized fallback · #296 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` (recorded by the lead on #296, 2026-12-03) · the diagnosis and the cut-off reason (SAN-005.D2), PR #298 at `79459b8`; the recovery moved to SAN-005.2 (SAN-005.D3)
-- [ ] SAN-005.2 — Raise the entity prompt's `num_predict`, measured on synthetic text · #302 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` (gpu; every live run on the lead's go)
+- [x] SAN-005.2 — Raise the entity prompt's `num_predict`, measured on synthetic text · #302 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` (gpu; every live run on the lead's go) · `num_predict` 512 → 2048, PR #306 at `6203c6e`
 
 ## SAN-005 — Results
 
@@ -493,3 +493,23 @@ Decisions:
   - One 25-word no-entity text was answered with 25 invented entities (a prompt-quality point; the lead files it separately).
   - One of the 60 names in the acceptance text was not found at 2048, so the test asserts an answer, not full recall. Some joined (`_` or `.`) texts come back as one span covering the text, which still redacts it.
 - **Tests:** `tests/gpu/models/test_entity_detection.py` (acceptance): new `test_long_label_only_text_is_answered_not_cut_off`; the file ran in record mode, 22 passed and the new case failed only on a full-recall assertion that I then dropped (above). The five entity recordings (`qwen3-vl:8b`) carried `num_predict: 512` in their key, so they are replaced by five recorded at 2048 from the same synthetic texts (`git rm` of the old, the new committed); the 17 other recordings that record mode wrote were deleted, not committed. `tests/unit/models` and `tests/devtools/test_recordings.py`: 669 passed. Lint clean. The default tiers (`make test`) and the gpu pre-push are not run yet: asked on #302.
+- **Lead, at merge (PR #306, 2026-12-04):** the pre-push gate that the line above says was still to run passed: default tiers 3381 passed, gpu tier 61, the acceptance file 23 (from the PR body). Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS, at `6203c6e`. No `eval/` run was made (CLAUDE.md §3). The lead's provisional reading, listed for the human: a cap-only change, with no wording, tag or threshold change, leaves every answer that fit the old cap as it was, and #302 asked for synthetic measurement only. The measurement above stands in for the `eval/` run, and the gate-5 re-run checks the change end to end. The prompt-quality points go to SAN-006 (#308).
+
+---
+
+## SAN-006 — Requirement (lead, from the SAN-005.2 measurement, 2026-12-04)
+
+- **Objective:** the entity prompt answers text with no entities cleanly, and finds every name in label-only text, without inventing entities.
+- **Details:** the SAN-005.2 measurement (#302, made-up strings only) found three failure modes that a larger `num_predict` doesn't fix. Text with no entities (digits plus ordinary words, 60 words or more) sometimes never closes its JSON answer, even at 3000 tokens. One 25-word text with no entities was answered with an entity for every word. One 60-name label-only text had one name missed.
+- **Constraint:** a prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). Synthetic strings only. No model tag, threshold or gate change. A cut-off stays an error (MOD-001.D5). Not part of M5: it doesn't block G1.
+- **Implements:** R-SAN-3, R-SAN-7.
+
+## SAN-006 — Confirmed reading
+
+- **SAN-006.D1 — propose first** (lead, 2026-12-04): the ML desk measures the failure modes on synthetic text, then proposes a wording change and an `eval/` plan on #308. Nothing in `prompts/` changes before the human's go.
+
+## SAN-006 — Tasks
+
+- [ ] SAN-006.1 — Measure and propose a fix for the entity prompt's runaway, invented-entity and missed-name answers · #308 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` plus an `eval/` run
+
+## SAN-006 — Results
