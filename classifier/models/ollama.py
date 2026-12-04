@@ -49,6 +49,16 @@ class OllamaUnavailable(OllamaError):
     """
 
 
+class OllamaCutOff(OllamaError):
+    """Ollama's answer was cut off at the token limit, `done_reason: length` (MOD-005.1).
+
+    A cut-off answer is an error by design, so the caller fails closed (MOD-001.D5). The type
+    lets a caller give it its own reason without matching the message text (SAN-005.D2). It is
+    still an `OllamaError`, so every handler of that keeps working, and its message is the same
+    fixed text as before.
+    """
+
+
 @dataclass(frozen=True)
 class LoadedModel:
     """One model Ollama holds in memory, from `/api/ps` (MOD-003.1, R-API-2)."""
@@ -176,7 +186,7 @@ class OllamaClient:
         if not isinstance(payload, dict) or not isinstance(payload.get("response"), str):
             raise OllamaError(f"Ollama's body has no text `response` field ({where})")
         if payload.get("done_reason") == "length":
-            raise OllamaError(f"Ollama's answer was cut off at the token limit ({where})")
+            raise OllamaCutOff(f"Ollama's answer was cut off at the token limit ({where})")
         try:
             answer = json.loads(payload["response"])
         except ValueError:
