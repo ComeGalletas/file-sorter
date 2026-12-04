@@ -12,15 +12,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from classifier.config import Config
-from classifier.models.ollama import OllamaClient, OllamaError
+from classifier.models.ollama import OllamaClient, OllamaCutOff
 from classifier.models.text_llm import Entity, detect_entities
 from classifier.sanitize.rules import SanitizeConfigError
 
 ENTITY_REASON = "sanitize_entity_unavailable"  # SAN-001.D2
 CUT_OFF_REASON = "sanitize_entity_cut_off"  # SAN-005.D2: the answer hit the token limit
-# The client's fixed text for that one failure (`OllamaClient.generate_json`, MOD-001.D5). It is
-# matched, never kept: a test pins it against the real client so a rewording can't go unseen.
-CUT_OFF_MARKER = "cut off at the token limit"
 
 Detect = Callable[..., object]
 
@@ -79,8 +76,9 @@ class EntityDetector:
             pairs = _pairs(found)
         except Exception as error:
             failed = True
-            # SAN-005.D2: the one cause with its own reason; the message is read, not kept.
-            cut_off = isinstance(error, OllamaError) and CUT_OFF_MARKER in str(error)
+            # SAN-005.D2: the one cause with its own reason, told by type alone (MOD-005.1);
+            # the message is never read.
+            cut_off = isinstance(error, OllamaCutOff)
         if cut_off:
             raise EntityCutOffError()
         if failed or pairs is None:
