@@ -501,15 +501,18 @@ Decisions:
 
 - **Objective:** the entity prompt answers text with no entities cleanly, and finds every name in label-only text, without inventing entities.
 - **Details:** the SAN-005.2 measurement (#302, made-up strings only) found three failure modes that a larger `num_predict` doesn't fix. Text with no entities (digits plus ordinary words, 60 words or more) sometimes never closes its JSON answer, even at 3000 tokens. One 25-word text with no entities was answered with an entity for every word. One 60-name label-only text had one name missed.
-- **Constraint:** a prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). Synthetic strings only. No model tag, threshold or gate change. A cut-off stays an error (MOD-001.D5). Not part of M5: it doesn't block G1.
+- **Constraint:** a prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). Synthetic strings only. No model tag, threshold or gate change. A cut-off stays an error (MOD-001.D5). ~~Not part of M5: it doesn't block G1.~~ Moved into M5 by SAN-006.D3: it blocks G1.
 - **Implements:** R-SAN-3, R-SAN-7.
+- **and then (lead, from the pre-G1 gate-5 check, 2026-12-04, diagnosed on #263 with synthetic strings only):** gate 5's last failing rows end `sanitize_entity_cut_off` because the entity model falls into a repetition loop under greedy decoding: it repeats one item until it reaches `num_predict`. There are two triggers. The name node's R-SAN-7 re-run sends text made of the normalized placeholder words (`person`, `org`, ...), which the model tags as entities. A short caption field of coined words loops with no placeholder at all. Both are deterministic, so the fix moves into M5 (SAN-006.D3).
 
 ## SAN-006 — Confirmed reading
 
-- **SAN-006.D1 — propose first** (lead, 2026-12-04): the ML desk measures the failure modes on synthetic text, then proposes a wording change and an `eval/` plan on #308. Nothing in `prompts/` changes before the human's go.
+- **SAN-006.D1 — propose first** (lead, 2026-12-04): the ML desk measures the failure modes on synthetic text, then proposes a wording change and an `eval/` plan on #308. Nothing in `prompts/` changes before the human's go. (Met by SAN-006.D2: the human chose the fix.)
+- **SAN-006.D2 — the fix: option (a), a loop-proof entity call, confirmed by the human** (2026-12-05: "go with a"). The client caps the `entities` array in the JSON schema it sends, with `maxItems` sized from the text (e.g. its word count) so no real entity list is cut short, and the prompt gains one line: list each entity once, and the placeholder words are not entities. It changes the hand-tuned prompt and schema (CLAUDE.md §1.7), so it ships an `eval/` run plus the gpu tier. `num_predict`, thresholds and the model tag stay as they are. The ML desk first checks, in one short live check on synthetic strings, that Ollama enforces `maxItems`. The options the lead held (2026-12-04): (b) a second R-SAN-7 exception that masks placeholder words in the name node, which leaves the caption loop; (c) a repeat penalty in the prompt front matter.
+- **SAN-006.D3 — into M5** (lead's provisional default, confirmed by the human 2026-12-05): the fix is SAN-006, moved into M5 (#308 labelled `m5`), not a new ID. It blocks G1.
 
 ## SAN-006 — Tasks
 
-- [ ] SAN-006.1 — Measure and propose a fix for the entity prompt's runaway, invented-entity and missed-name answers · #308 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` plus an `eval/` run
+- [ ] SAN-006.1 — Make the entity call loop-proof: `maxItems` sized from the text, plus the list-once line (SAN-006.D2) · #308 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` (a case per loop trigger) plus an `eval/` run
 
 ## SAN-006 — Results

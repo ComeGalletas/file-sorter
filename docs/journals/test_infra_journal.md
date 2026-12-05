@@ -935,3 +935,10 @@ references or host paths here. Use hashes.
 - **Result: FAIL, before the criterion was measured.** Many synthetic rows didn't reach `proposed` (`name_unstable`, and a few `sanitize_entity_unavailable`), so the runner stopped at "did not make 500 names". Nothing was changed. Filed as NAME-003 (#295) and SAN-005 (#296). The real-name line was the expected missing-file line in a worktree (TST-016.D3; it never sets the exit code).
 - #272 finding 3 could not show, since no residue check ran. G1 re-runs `make gate-5` after NAME-003 (and SAN-005) merge.
 - **TST-016 status:** the runner (TST-016.1) is done and its Results above stand (DONE_WITH_CONCERNS: the real run unmeasured). The requirement stays **in progress** until G1 re-runs `make gate-5` after NAME-003 and SAN-005 merge.
+
+### TST-016 — the QA desk's pre-G1 `make gate-5` check (2026-12-04)
+
+- One run on `main` (`bc0774a`), in the QA desk's own project, the only gpu run on the box; about 19 minutes. Nothing was changed.
+- **Result: FAIL, before the criterion was measured.** NAME-003 holds live: no `name_unstable` and no `sanitize_entity_unavailable` rows. A few synthetic rows ended `sanitize_entity_cut_off` (one in the caption node, the rest in the name node), so the runner stopped at "did not make 500 names" again. The real-name line was the expected missing-file line in a worktree (TST-016.D3).
+- **Cause (on #263, synthetic strings only, one short live check):** not long input. Every input was far below the SAN-005.2 bound. The entity model loops on a repeated item until it reaches `num_predict`. Filed into SAN-006 (#308, now M5); the fix is option (a), SAN-006.D2.
+- **Next:** the QA desk re-runs `make gate-5` on the lead's go after SAN-006 merges. The G1 run itself is the lead's, from the main checkout, so the box-only real-name line is measured (DOC-020.D2).
