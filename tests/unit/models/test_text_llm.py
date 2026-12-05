@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from classifier.models.ollama import OllamaClient, OllamaError
+from classifier.models.prompts import PromptError
 from classifier.models.text_llm import (
     ENTITY_LABELS,
     ENTITY_PROMPT,
@@ -17,6 +18,7 @@ from classifier.models.text_llm import (
     detect_entities,
     entity_prompt,
     neutralize,
+    word_pieces,
 )
 
 TEXT = "Zorvane_Quillby_at_Brakmoor_Works_2031-04-05_0007"
@@ -48,7 +50,12 @@ def test_request_uses_the_prompt_front_matter() -> None:
     p = entity_prompt()
     assert p.version == ENTITY_PROMPT
     assert body["model"] == "tag:1b"
-    assert body["format"] == p.output_schema
+    # SAN-006.D2: the front-matter schema plus the per-text cap (9 word pieces x 2).
+    assert p.max_items_per_word == 2
+    expected = json.loads(json.dumps(p.output_schema))
+    expected["properties"]["entities"]["maxItems"] = 18
+    assert body["format"] == expected
+    assert "maxItems" not in p.output_schema["properties"]["entities"]  # not mutated
     assert body["options"] == {
         "temperature": 0.0,
         "seed": p.seed,
@@ -63,6 +70,47 @@ def test_request_uses_the_prompt_front_matter() -> None:
     assert body["prompt"].endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
     assert "images" not in body
     assert TEXT in body["prompt"]
+
+
+@pytest.mark.parametrize(
+    ("text", "pieces"),
+    [
+        ("Zorvane", 1),
+        ("a_b-c.d", 4),
+        ("JoinedCamelCase", 3),
+        ("QORVEX", 1),  # no lower-to-upper change inside one run
+        ("Zorvane2031Quillby", 3),  # letter-digit changes split too
+        ("person_person_with_person_outing_2030_email_001", 8),
+        ("Ödrik Ñavel", 2),  # non-ASCII letters are letters
+        ("ÖdrikÑavel", 2),  # and a non-ASCII case change splits
+        ("___ -- ..", 0),
+        ("", 0),
+    ],
+)
+def test_word_pieces(text: str, pieces: int) -> None:
+    assert word_pieces(text) == pieces
+
+
+@pytest.mark.parametrize(
+    ("text", "cap"),
+    [
+        ("person_person_with_person_outing_2030_email_001", 16),
+        ("Qorvex Zhyndel Brakmoor Pellin", 8),
+        ("_x_", 2),
+        ("¤", 2),  # no piece at all: still a cap of one piece
+    ],
+)
+def test_the_request_caps_the_entities_list_from_the_text(text: str, cap: int) -> None:
+    seen: list[dict] = []
+    detect(ents(), text=text, seen=seen)
+    (body,) = seen
+    assert body["format"]["properties"]["entities"]["maxItems"] == cap
+
+
+def test_a_prompt_without_the_cap_is_refused() -> None:
+    uncapped = entity_prompt().model_copy(update={"max_items_per_word": None})
+    with pytest.raises(PromptError, match="max_items_per_word"):
+        detect_entities(TEXT, ALL, client=answering(ents()), model="tag:1b", prompt=uncapped)
 
 
 def test_labels_render_in_a_fixed_order() -> None:

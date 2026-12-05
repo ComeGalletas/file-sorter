@@ -9,6 +9,10 @@ keep_alive: 5m
 # SAN-005.D3: about 15 tokens per entity, so 512 cut off label-only text from ~45 words; 2048
 # answers ~130 and still fits num_ctx with the prompt. Longer text fails closed.
 num_predict: 2048
+# SAN-006.D2, D4: the client caps the `entities` list at this many items per word piece of the
+# text, so a repetition loop closes its JSON at the cap (Ollama enforces maxItems) instead of
+# running to num_predict. A real list would need more than 2 entities in one piece to reach it.
+max_items_per_word: 2
 # CLS-004.D9: one context size for every prompt, so the resident model is never reloaded between calls.
 num_ctx: 4096
 # MOD-001.D5: the qwen3-vl:8b tag on the pinned Ollama accepts `think: false` but still thinks

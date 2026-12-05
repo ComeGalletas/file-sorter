@@ -11,15 +11,19 @@ raises `OllamaError`, so the sanitizer fails closed (SAN-001.D2). Errors never c
 or the answer.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 
 from classifier.models.ollama import OllamaClient, OllamaError, _prompt_hash
-from classifier.models.prompts import Prompt, load_prompt, neutralize
+from classifier.models.prompts import Prompt, PromptError, load_prompt, neutralize
 
 ENTITY_PROMPT = "sanitize_entity_v1"
 ENTITY_LABELS = ("PERSON", "ORG", "LOCATION")
+# SAN-006.D2: one word piece is a run of letters or of digits, split at every other character
+# and at a lower-to-upper case change, so `JoinedCamelCase` is 3 and `a_b-c.d` is 4.
+_PIECE = re.compile(r"[^\W\d_]+|\d+")
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,25 @@ def _canonical_labels(labels: Iterable[str]) -> tuple[str, ...]:
     return tuple(label for label in ENTITY_LABELS if label in asked)
 
 
+def word_pieces(text: str) -> int:
+    """The number of word pieces in `text` (SAN-006.D2); every entity covers at least one."""
+    return sum(
+        1 + sum(a.islower() and b.isupper() for a, b in zip(run, run[1:], strict=False))
+        for run in _PIECE.findall(text)
+    )
+
+
+def entity_cap(text: str, prompt: Prompt) -> int:
+    """`maxItems` for the `entities` list: `max_items_per_word` per word piece, at least one.
+
+    SAN-006.D2: a repetition loop then closes its JSON at the cap, and a real list would need
+    more than `max_items_per_word` entities in one piece to reach it.
+    """
+    if prompt.max_items_per_word is None:
+        raise PromptError(f"prompt {prompt.version} must set max_items_per_word (SAN-006.D4)")
+    return prompt.max_items_per_word * max(1, word_pieces(text))
+
+
 def detect_entities(
     text: str,
     labels: Iterable[str],
@@ -63,7 +86,7 @@ def detect_entities(
         prompt=prompt.render(
             labels="\n".join(f"- {label}" for label in wanted), text=neutralize(text)
         ),
-        schema=prompt.output_schema,
+        schema=prompt.schema_with_max_items("entities", entity_cap(text, prompt)),
         options=prompt.options,
         keep_alive=prompt.keep_alive,
         think=prompt.think,
