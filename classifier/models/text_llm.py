@@ -22,9 +22,8 @@ from classifier.models.prompts import Prompt, load_prompt, neutralize
 
 ENTITY_PROMPT = "sanitize_entity_v2"
 ENTITY_LABELS = ("PERSON", "ORG", "LOCATION")
-# SAN-006.D2: one word piece is a run of letters or of digits, split at every other character
-# and at a lower-to-upper case change, so `JoinedCamelCase` is 3 and `a_b-c.d` is 4.
-_PIECE = re.compile(r"[^\W\d_]+|\d+")
+# SAN-006.D2: one letter or digit, in any script (`\w` without the underscore).
+_ALNUM = re.compile(r"[^\W_]")
 
 
 @dataclass(frozen=True)
@@ -50,24 +49,27 @@ def _canonical_labels(labels: Iterable[str]) -> tuple[str, ...]:
     return tuple(label for label in ENTITY_LABELS if label in asked)
 
 
-def word_pieces(text: str) -> int:
-    """The number of word pieces in `text` (SAN-006.D2); every entity covers at least one."""
-    return sum(
-        1 + sum(a.islower() and b.isupper() for a, b in zip(run, run[1:], strict=False))
-        for run in _PIECE.findall(text)
-    )
+def alnum_chars(text: str) -> int:
+    """The letters and digits in `text`, in any script (SAN-006.D2).
+
+    Every entity holds at least one, so this bounds the number of distinct, non-overlapping
+    entities, whatever the separators: `a_b-c.d` is 4, an unspaced run of names counts every
+    letter, and a CJK name counts each character.
+    """
+    return len(_ALNUM.findall(text))
 
 
 def entity_schema(text: str, prompt: Prompt) -> dict[str, Any]:
-    """The schema to send: `entities` capped at `max_items_per_word` per word piece.
+    """The schema to send: `entities` capped at `max_items_per_char` per letter or digit.
 
-    SAN-006.D2: a repetition loop then closes its JSON at the cap, and a real list would need
-    more than `max_items_per_word` entities in one piece to reach it. A prompt without the key
-    (only an older version, loaded for an eval baseline) sends its schema as it is.
+    SAN-006.D2: a repetition loop then closes its JSON at the cap, and a real list never
+    reaches it: a per-word cap could cut an unspaced run of names short and leave them
+    unredacted (fail open, PR #313 review), which a per-character cap cannot. A prompt without
+    the key (only an older version, loaded for an eval baseline) sends its schema as it is.
     """
-    if prompt.max_items_per_word is None:
+    if prompt.max_items_per_char is None:
         return prompt.output_schema
-    cap = prompt.max_items_per_word * max(1, word_pieces(text))
+    cap = prompt.max_items_per_char * max(1, alnum_chars(text))
     return prompt.schema_with_max_items("entities", cap)
 
 

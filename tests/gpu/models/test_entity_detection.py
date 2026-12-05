@@ -211,6 +211,43 @@ def test_names_beside_placeholders_are_still_found(
         assert covered, f"{span!r} would survive redaction: {found}"
 
 
+# PR #313 review: a per-word cap was 2 for an unspaced run of names, so the grammar stopped the
+# list at 2 and the rest stayed unredacted (fail open). The cap is now per letter or digit
+# (SAN-006.D2), so every name in an unspaced run must still be found. Coined names only.
+@pytest.mark.parametrize(
+    ("text", "seeded"),
+    [
+        (
+            "ZorvaneQuillbyBrakmoorPellin",
+            [
+                ("Zorvane", "PERSON"),
+                ("Quillby", "PERSON"),
+                ("Brakmoor", "PERSON"),
+                ("Pellin", "PERSON"),
+            ],
+        ),
+        (
+            "zorvanequillbybrakmoorpellin",
+            [
+                ("zorvane", "PERSON"),
+                ("quillby", "PERSON"),
+                ("brakmoor", "PERSON"),
+                ("pellin", "PERSON"),
+            ],
+        ),
+    ],
+    ids=["camel", "lower"],
+)
+def test_every_name_in_an_unspaced_run_is_found(
+    detect, text: str, seeded: list[tuple[str, str]]
+) -> None:
+    # Recall only (every letter redacted); the label of an unspaced coinage is not asserted.
+    found = detect(text)
+    for span, _label in seeded:
+        _touching, covered = _overlapping(text, span, found)
+        assert covered, f"{span!r} would survive redaction: {found}"
+
+
 def test_long_label_only_text_is_answered_not_cut_off(detect) -> None:
     text = " ".join(_label_only_text(60, seed=1))
     # A cut-off raises OllamaError, which `detect` turns into a failure: that is the check.

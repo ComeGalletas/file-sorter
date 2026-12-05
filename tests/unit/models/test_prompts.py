@@ -141,7 +141,7 @@ def test_entity_prompt_ships_with_its_front_matter() -> None:
     assert p.temperature == 0
     assert p.raw is True and p.think is None  # MOD-001.D5
     assert p.num_predict is not None
-    assert p.max_items_per_word == 2  # SAN-006.D4
+    assert p.max_items_per_char == 1  # SAN-006.D4
     assert p.slots == {"labels", "text"}
     label = p.output_schema["properties"]["entities"]["items"]["properties"]["label"]
     assert label["enum"] == ["PERSON", "ORG", "LOCATION"]
@@ -151,7 +151,7 @@ def test_entity_prompt_v2_is_the_cap_only() -> None:
     """SAN-006.D6, the human's option (a): v2 adds the cap and keeps v1's wording. The
     placeholder line was measured on #308 (it cost a recall case) and dropped."""
     p = load_prompt("sanitize_entity_v2")
-    assert p.max_items_per_word == 2
+    assert p.max_items_per_char == 1
     assert "List each entity once" not in p.template
     assert "placeholder" not in p.template.lower()
     assert not (PROMPTS_DIR / "sanitize_entity_v1.md").exists()  # removed, not kept
@@ -242,23 +242,23 @@ def test_schema_with_enums_rejects_bad_input(tmp_path: Path, enums: dict[str, li
     assert info.value.__cause__ is None and info.value.__context__ is None
 
 
-# SAN-006.D2, D4: max_items_per_word and the run-time maxItems cap.
+# SAN-006.D2, D4: max_items_per_char and the run-time maxItems cap.
 LISTING = PAIR.replace(
     "    word: {type: string}\n", "    word: {type: string}\n    items: {type: array}\n"
 )
 
 
-def test_max_items_per_word_defaults_to_none_and_stays_out_of_options(tmp_path: Path) -> None:
-    assert pair(tmp_path).max_items_per_word is None
-    p = pair(tmp_path, PAIR.replace("num_ctx: 4096", "num_ctx: 4096\nmax_items_per_word: 3"))
-    assert p.max_items_per_word == 3
-    assert "max_items_per_word" not in p.options
+def test_max_items_per_char_defaults_to_none_and_stays_out_of_options(tmp_path: Path) -> None:
+    assert pair(tmp_path).max_items_per_char is None
+    p = pair(tmp_path, PAIR.replace("num_ctx: 4096", "num_ctx: 4096\nmax_items_per_char: 3"))
+    assert p.max_items_per_char == 3
+    assert "max_items_per_char" not in p.options
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", "two"])
-def test_max_items_per_word_must_be_a_positive_int(tmp_path: Path, value: str) -> None:
+def test_max_items_per_char_must_be_a_positive_int(tmp_path: Path, value: str) -> None:
     with pytest.raises(PromptError, match="invalid"):
-        pair(tmp_path, PAIR.replace("num_ctx: 4096", f"num_ctx: 4096\nmax_items_per_word: {value}"))
+        pair(tmp_path, PAIR.replace("num_ctx: 4096", f"num_ctx: 4096\nmax_items_per_char: {value}"))
 
 
 def test_schema_with_max_items_copies(tmp_path: Path) -> None:

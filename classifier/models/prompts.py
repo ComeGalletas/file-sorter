@@ -69,9 +69,9 @@ class Prompt(BaseModel):
     wrap: str | None = None
     # CLS-004.D9: pinned per prompt, because Ollama reloads the model when the context changes.
     num_ctx: int | None = Field(default=None, gt=0)
-    # SAN-006.D2, D4: the cap on a list answer, per word piece of the input, so a repetition
-    # loop closes its JSON at the cap instead of running to `num_predict`.
-    max_items_per_word: int | None = Field(default=None, gt=0)
+    # SAN-006.D2, D4: the cap on a list answer, per letter or digit of the input, so a
+    # repetition loop closes its JSON at the cap instead of running to `num_predict`.
+    max_items_per_char: int | None = Field(default=None, gt=0)
     # CLS-004.2.2: a retried call differs from the first (temperature 0 and a fixed seed would
     # repeat the answer); the longest side and JPEG quality of an image sent with the prompt.
     retry_temperature: float | None = Field(default=None, ge=0)
