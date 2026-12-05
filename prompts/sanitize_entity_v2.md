@@ -1,6 +1,8 @@
 ---
 # MOD-001.D1: sampling, keep_alive and the output schema live here, not in code or config.
-version: sanitize_entity_v1
+# SAN-006.D6: v2 is v1 with the same wording plus the list cap below (the human's option (a),
+# cap only; the placeholder line was measured on #308 and dropped).
+version: sanitize_entity_v2
 temperature: 0
 seed: 7
 # R-MOD-1: kept loaded through one sanitize batch, unloaded after five idle minutes.
@@ -9,6 +11,12 @@ keep_alive: 5m
 # SAN-005.D3: about 15 tokens per entity, so 512 cut off label-only text from ~45 words; 2048
 # answers ~130 and still fits num_ctx with the prompt. Longer text fails closed.
 num_predict: 2048
+# SAN-006.D2, D4: the client caps the `entities` list at this many items per letter or digit of
+# the text, so a repetition loop closes its JSON at the cap (Ollama enforces maxItems) instead of
+# running to num_predict. Every real entity holds at least one letter or digit, so a list of
+# distinct, non-overlapping names never reaches the cap, even on text with no separators (PR
+# #313 review: a per-word cap could cut an unspaced run of names short, failing open).
+max_items_per_char: 1
 # CLS-004.D9: one context size for every prompt, so the resident model is never reloaded between calls.
 num_ctx: 4096
 # MOD-001.D5: the qwen3-vl:8b tag on the pinned Ollama accepts `think: false` but still thinks

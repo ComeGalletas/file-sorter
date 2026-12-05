@@ -167,6 +167,87 @@ def _label_only_text(words: int, seed: int) -> list[str]:
     ]
 
 
+# SAN-006.1: the two repetition-loop triggers QA found on #263, synthetic only. On v1 each looped
+# one item until `num_predict` (a cut-off); v2 caps the list (SAN-006.D2), so the answer closes
+# at the cap. A cut-off raises OllamaError, which `detect` fails on: that is the check. Whether
+# a placeholder comes back as an entity is not asserted: redacting one gives the same token
+# back, and the wording that targeted it was dropped (the human's option (a), #308).
+# The name node's R-SAN-7 re-run: rendered names whose earlier redactions came back as bare
+# placeholder words after R-NAME-5 normalization.
+PLACEHOLDER_NAMES = [
+    "person_person_with_person_outing_2030_email_001",
+    "org_location_person_2031_phone_0042",
+    "[PERSON] at [LOCATION] with [ORG] 0007",
+]
+# The caption node: gate 5's row d1a6c28e, its 4-word `detail` field of the gate's own coined
+# filler (scripts/gate_5.py FILLER), which looped on a fragment of one word.
+CAPTION_LOOP = "zhyndel skennow with ulmarth"
+
+
+@pytest.mark.parametrize("text", PLACEHOLDER_NAMES)
+def test_placeholder_names_are_answered_not_cut_off(detect, text: str) -> None:
+    detect(text)
+
+
+def test_the_coined_caption_field_is_answered_not_cut_off(detect) -> None:
+    detect(CAPTION_LOOP)
+
+
+@pytest.mark.parametrize(
+    ("text", "seeded"),
+    [
+        ("Zorvane_Quillby_with_person_at_[ORG]_0007", [("Zorvane_Quillby", "PERSON")]),
+        ("org_offsite_Velkarra_email_2031", [("Velkarra", "LOCATION")]),
+    ],
+)
+def test_names_beside_placeholders_are_still_found(
+    detect, text: str, seeded: list[tuple[str, str]]
+) -> None:
+    # Recall only: every letter of the name is redacted. The label is not asserted here; a
+    # wrong label still redacts the name (the case with the label is ENTITY_CASES' job).
+    found = detect(text)
+    for span, _label in seeded:
+        _touching, covered = _overlapping(text, span, found)
+        assert covered, f"{span!r} would survive redaction: {found}"
+
+
+# PR #313 review: a per-word cap was 2 for an unspaced run of names, so the grammar stopped the
+# list at 2 and the rest stayed unredacted (fail open). The cap is now per letter or digit
+# (SAN-006.D2), so every name in an unspaced run must still be found. Coined names only.
+@pytest.mark.parametrize(
+    ("text", "seeded"),
+    [
+        (
+            "ZorvaneQuillbyBrakmoorPellin",
+            [
+                ("Zorvane", "PERSON"),
+                ("Quillby", "PERSON"),
+                ("Brakmoor", "PERSON"),
+                ("Pellin", "PERSON"),
+            ],
+        ),
+        (
+            "zorvanequillbybrakmoorpellin",
+            [
+                ("zorvane", "PERSON"),
+                ("quillby", "PERSON"),
+                ("brakmoor", "PERSON"),
+                ("pellin", "PERSON"),
+            ],
+        ),
+    ],
+    ids=["camel", "lower"],
+)
+def test_every_name_in_an_unspaced_run_is_found(
+    detect, text: str, seeded: list[tuple[str, str]]
+) -> None:
+    # Recall only (every letter redacted); the label of an unspaced coinage is not asserted.
+    found = detect(text)
+    for span, _label in seeded:
+        _touching, covered = _overlapping(text, span, found)
+        assert covered, f"{span!r} would survive redaction: {found}"
+
+
 def test_long_label_only_text_is_answered_not_cut_off(detect) -> None:
     text = " ".join(_label_only_text(60, seed=1))
     # A cut-off raises OllamaError, which `detect` turns into a failure: that is the check.

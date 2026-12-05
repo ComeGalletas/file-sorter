@@ -69,6 +69,9 @@ class Prompt(BaseModel):
     wrap: str | None = None
     # CLS-004.D9: pinned per prompt, because Ollama reloads the model when the context changes.
     num_ctx: int | None = Field(default=None, gt=0)
+    # SAN-006.D2, D4: the cap on a list answer, per letter or digit of the input, so a
+    # repetition loop closes its JSON at the cap instead of running to `num_predict`.
+    max_items_per_char: int | None = Field(default=None, gt=0)
     # CLS-004.2.2: a retried call differs from the first (temperature 0 and a fixed seed would
     # repeat the answer); the longest side and JPEG quality of an image sent with the prompt.
     retry_temperature: float | None = Field(default=None, ge=0)
@@ -169,6 +172,21 @@ class Prompt(BaseModel):
             if not names or len(set(names)) != len(names) or not all(names):
                 raise PromptError("enum values must be a non-empty list of unique names")
             properties[field]["enum"] = names
+        return schema
+
+    def schema_with_max_items(self, field: str, n: int) -> dict[str, Any]:
+        """A copy of the output schema with `maxItems: n` on the named top-level array field.
+
+        Ollama enforces it in the grammar, so the answer closes its list at `n` (SAN-006.D2).
+        """
+        schema = copy.deepcopy(self.output_schema)
+        properties = schema.get("properties")
+        target = properties.get(field) if isinstance(properties, dict) else None
+        if not isinstance(target, dict) or target.get("type") != "array":
+            raise PromptError(f"prompt {self.version} schema lacks an array field to cap")
+        if type(n) is not int or n < 1:
+            raise PromptError("maxItems must be a positive int")
+        target["maxItems"] = n
         return schema
 
 

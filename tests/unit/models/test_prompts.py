@@ -135,15 +135,26 @@ def test_missing_file(tmp_path: Path) -> None:
 
 
 def test_entity_prompt_ships_with_its_front_matter() -> None:
-    p = load_prompt("sanitize_entity_v1")
+    p = load_prompt("sanitize_entity_v2")
     assert isinstance(p, Prompt)
-    assert (PROMPTS_DIR / "sanitize_entity_v1.md").is_file()
+    assert (PROMPTS_DIR / "sanitize_entity_v2.md").is_file()
     assert p.temperature == 0
     assert p.raw is True and p.think is None  # MOD-001.D5
     assert p.num_predict is not None
+    assert p.max_items_per_char == 1  # SAN-006.D4
     assert p.slots == {"labels", "text"}
     label = p.output_schema["properties"]["entities"]["items"]["properties"]["label"]
     assert label["enum"] == ["PERSON", "ORG", "LOCATION"]
+
+
+def test_entity_prompt_v2_is_the_cap_only() -> None:
+    """SAN-006.D6, the human's option (a): v2 adds the cap and keeps v1's wording. The
+    placeholder line was measured on #308 (it cost a recall case) and dropped."""
+    p = load_prompt("sanitize_entity_v2")
+    assert p.max_items_per_char == 1
+    assert "List each entity once" not in p.template
+    assert "placeholder" not in p.template.lower()
+    assert not (PROMPTS_DIR / "sanitize_entity_v1.md").exists()  # removed, not kept
 
 
 # CLS-004.1.1: num_ctx, the user message and its variant, run-time schema enums.
@@ -228,6 +239,42 @@ def test_schema_with_enums_copies(tmp_path: Path) -> None:
 def test_schema_with_enums_rejects_bad_input(tmp_path: Path, enums: dict[str, list[str]]) -> None:
     with pytest.raises(PromptError) as info:
         pair(tmp_path).schema_with_enums(**enums)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+# SAN-006.D2, D4: max_items_per_char and the run-time maxItems cap.
+LISTING = PAIR.replace(
+    "    word: {type: string}\n", "    word: {type: string}\n    items: {type: array}\n"
+)
+
+
+def test_max_items_per_char_defaults_to_none_and_stays_out_of_options(tmp_path: Path) -> None:
+    assert pair(tmp_path).max_items_per_char is None
+    p = pair(tmp_path, PAIR.replace("num_ctx: 4096", "num_ctx: 4096\nmax_items_per_char: 3"))
+    assert p.max_items_per_char == 3
+    assert "max_items_per_char" not in p.options
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "two"])
+def test_max_items_per_char_must_be_a_positive_int(tmp_path: Path, value: str) -> None:
+    with pytest.raises(PromptError, match="invalid"):
+        pair(tmp_path, PAIR.replace("num_ctx: 4096", f"num_ctx: 4096\nmax_items_per_char: {value}"))
+
+
+def test_schema_with_max_items_copies(tmp_path: Path) -> None:
+    p = pair(tmp_path, LISTING)
+    schema = p.schema_with_max_items("items", 7)
+    assert schema["properties"]["items"] == {"type": "array", "maxItems": 7}
+    assert "maxItems" not in p.output_schema["properties"]["items"]  # the prompt is not changed
+
+
+@pytest.mark.parametrize(
+    ("field", "n"),
+    [("nope", 3), ("word", 3), ("items", 0), ("items", -2), ("items", True), ("items", 2.0)],
+)
+def test_schema_with_max_items_rejects_bad_input(tmp_path: Path, field: str, n: object) -> None:
+    with pytest.raises(PromptError) as info:
+        pair(tmp_path, LISTING).schema_with_max_items(field, n)  # type: ignore[arg-type]
     assert info.value.__cause__ is None and info.value.__context__ is None
 
 

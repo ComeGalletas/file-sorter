@@ -14,6 +14,7 @@ from classifier.models.text_llm import (
     ENTITY_LABELS,
     ENTITY_PROMPT,
     Entity,
+    alnum_chars,
     detect_entities,
     entity_prompt,
     neutralize,
@@ -48,7 +49,12 @@ def test_request_uses_the_prompt_front_matter() -> None:
     p = entity_prompt()
     assert p.version == ENTITY_PROMPT
     assert body["model"] == "tag:1b"
-    assert body["format"] == p.output_schema
+    # SAN-006.D2: the front-matter schema plus the per-text cap (41 letters and digits x 1).
+    assert p.max_items_per_char == 1
+    expected = json.loads(json.dumps(p.output_schema))
+    expected["properties"]["entities"]["maxItems"] = 41
+    assert body["format"] == expected
+    assert "maxItems" not in p.output_schema["properties"]["entities"]  # not mutated
     assert body["options"] == {
         "temperature": 0.0,
         "seed": p.seed,
@@ -63,6 +69,69 @@ def test_request_uses_the_prompt_front_matter() -> None:
     assert body["prompt"].endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
     assert "images" not in body
     assert TEXT in body["prompt"]
+
+
+@pytest.mark.parametrize(
+    ("text", "chars"),
+    [
+        ("Zorvane", 7),
+        ("a_b-c.d", 4),  # separators don't count
+        ("Zorvane2031Quillby", 18),  # digits count
+        ("Ödrik Ñavel", 10),  # non-ASCII letters are letters
+        ("Zórvex", 6),  # a combining mark isn't a letter of its own
+        ("囧槑烎氼", 4),  # each CJK character counts
+        ("___ -- ..", 0),
+        ("", 0),
+    ],
+)
+def test_alnum_chars(text: str, chars: int) -> None:
+    assert alnum_chars(text) == chars
+
+
+# PR #313 review: a per-word cap was 2 for an unspaced run of names, so a third name could not
+# be listed and stayed unredacted (fail open). The cap must never fall below the number of
+# distinct names, whatever the separators. Coined names only.
+UNSPACED_NAMES = [
+    ("ZorvaneQuillbyBrakmoorPellin", ["Zorvane", "Quillby", "Brakmoor", "Pellin"]),
+    ("zorvanequillbybrakmoorpellin", ["zorvane", "quillby", "brakmoor", "pellin"]),
+    ("velkoratrinnemirodask", ["velko", "ratrin", "nemiro", "dask"]),
+    ("囧槑烎氼", ["囧", "槑", "烎", "氼"]),  # CJK-style: one name per character at worst
+]
+
+
+@pytest.mark.parametrize(("text", "names"), UNSPACED_NAMES)
+def test_the_cap_never_cuts_a_list_of_distinct_names_short(text: str, names: list[str]) -> None:
+    seen: list[dict] = []
+    found = detect(ents(*((n, "PERSON") for n in names)), text=text, seen=seen)
+    cap = seen[0]["format"]["properties"]["entities"]["maxItems"]
+    assert cap >= len(names)
+    assert {e.text for e in found} == set(names)  # all filtered in, none dropped
+
+
+@pytest.mark.parametrize(
+    ("text", "cap"),
+    [
+        ("person_person_with_person_outing_2030_email_001", 40),
+        ("zhyndel skennow with ulmarth", 25),  # gate 5's caption-loop field (#263)
+        ("Qorvex Zhyndel Brakmoor Pellin", 27),
+        ("zorvanequillbybrakmoorpellin", 28),
+        ("_x_", 1),
+        ("¤", 1),  # no letter or digit at all: still a cap of one
+    ],
+)
+def test_the_request_caps_the_entities_list_from_the_text(text: str, cap: int) -> None:
+    seen: list[dict] = []
+    detect(ents(), text=text, seen=seen)
+    (body,) = seen
+    assert body["format"]["properties"]["entities"]["maxItems"] == cap
+
+
+def test_a_prompt_without_the_cap_sends_its_schema_as_is() -> None:
+    """An older version loaded for an eval baseline (v1) has no cap; v2 always does."""
+    uncapped = entity_prompt().model_copy(update={"max_items_per_char": None})
+    seen: list[dict] = []
+    detect_entities(TEXT, ALL, client=answering(ents(), seen), model="tag:1b", prompt=uncapped)
+    assert seen[0]["format"] == uncapped.output_schema
 
 
 def test_labels_render_in_a_fixed_order() -> None:

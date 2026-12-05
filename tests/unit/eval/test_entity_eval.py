@@ -1,0 +1,58 @@
+"""SAN-006.1: the entity eval's placeholder cases, pure functions only (no Ollama, no fixture).
+
+Every name comes from the eval's own fictional list (`eval/data/entity_synthetic.yaml`).
+"""
+
+import sys
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[3]
+if str(REPO / "eval") not in sys.path:
+    sys.path.insert(0, str(REPO / "eval"))
+
+import entity_eval as ev  # noqa: E402
+
+from classifier.models.text_llm import Entity  # noqa: E402
+
+
+def _cases(n: int = 24) -> list[ev.Case]:
+    data = yaml.safe_load(ev.DATA.read_text(encoding="utf-8"))
+    return ev.build_cases(data, n)
+
+
+def test_placeholder_cases_keep_every_seed_in_place() -> None:
+    cases = _cases()
+    beside = ev.build_placeholder_cases(cases)
+    assert len(beside) == len(cases)
+    for case, new in zip(cases, beside, strict=True):
+        assert case.text in new.text and new.text != case.text
+        assert len(new.seeded) == len(case.seeded)
+        for s in new.seeded:
+            assert new.text[s.start : s.start + len(s.value)] == s.value
+        assert any(p in new.text for p in ev.PLACEHOLDERS)
+
+
+def test_placeholder_builders_are_pinned() -> None:
+    cases = _cases()
+    assert ev.build_placeholder_cases(cases) == ev.build_placeholder_cases(cases)
+    assert ev.build_placeholder_only(10) == ev.build_placeholder_only(10)
+    assert ev.build_placeholder_only(10, seed=1) != ev.build_placeholder_only(10, seed=2)
+
+
+def test_placeholder_only_strings_hold_no_seeded_name() -> None:
+    data = yaml.safe_load(ev.DATA.read_text(encoding="utf-8"))
+    names = {*data["people"]["first"], *data["people"]["last"], *data["orgs"], *data["places"]}
+    texts = ev.build_placeholder_only(30)
+    assert len(texts) == 30
+    for text in texts:
+        assert any(p in text for p in ev.PLACEHOLDERS)
+        assert not any(name in text for name in names)
+
+
+def test_is_placeholder() -> None:
+    for text in ("[PERSON]", "person", "Org", "[EMAIL]", "PHONE", "location"):
+        assert ev.is_placeholder(Entity(text, "PERSON"))
+    for text in ("Personnel", "Zorvane", "[PERSON] Zorvane", "orgs"):
+        assert not ev.is_placeholder(Entity(text, "PERSON"))

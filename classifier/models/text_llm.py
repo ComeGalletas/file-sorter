@@ -11,15 +11,19 @@ raises `OllamaError`, so the sanitizer fails closed (SAN-001.D2). Errors never c
 or the answer.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Any
 
 from classifier.models.ollama import OllamaClient, OllamaError, _prompt_hash
 from classifier.models.prompts import Prompt, load_prompt, neutralize
 
-ENTITY_PROMPT = "sanitize_entity_v1"
+ENTITY_PROMPT = "sanitize_entity_v2"
 ENTITY_LABELS = ("PERSON", "ORG", "LOCATION")
+# SAN-006.D2: one letter or digit, in any script (`\w` without the underscore).
+_ALNUM = re.compile(r"[^\W_]")
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,30 @@ def _canonical_labels(labels: Iterable[str]) -> tuple[str, ...]:
     return tuple(label for label in ENTITY_LABELS if label in asked)
 
 
+def alnum_chars(text: str) -> int:
+    """The letters and digits in `text`, in any script (SAN-006.D2).
+
+    Every entity holds at least one, so this bounds the number of distinct, non-overlapping
+    entities, whatever the separators: `a_b-c.d` is 4, an unspaced run of names counts every
+    letter, and a CJK name counts each character.
+    """
+    return len(_ALNUM.findall(text))
+
+
+def entity_schema(text: str, prompt: Prompt) -> dict[str, Any]:
+    """The schema to send: `entities` capped at `max_items_per_char` per letter or digit.
+
+    SAN-006.D2: a repetition loop then closes its JSON at the cap, and a real list never
+    reaches it: a per-word cap could cut an unspaced run of names short and leave them
+    unredacted (fail open, PR #313 review), which a per-character cap cannot. A prompt without
+    the key (only an older version, loaded for an eval baseline) sends its schema as it is.
+    """
+    if prompt.max_items_per_char is None:
+        return prompt.output_schema
+    cap = prompt.max_items_per_char * max(1, alnum_chars(text))
+    return prompt.schema_with_max_items("entities", cap)
+
+
 def detect_entities(
     text: str,
     labels: Iterable[str],
@@ -63,7 +91,7 @@ def detect_entities(
         prompt=prompt.render(
             labels="\n".join(f"- {label}" for label in wanted), text=neutralize(text)
         ),
-        schema=prompt.output_schema,
+        schema=entity_schema(text, prompt),
         options=prompt.options,
         keep_alive=prompt.keep_alive,
         think=prompt.think,
