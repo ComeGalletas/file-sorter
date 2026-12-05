@@ -13,6 +13,16 @@ every no-entity string, and prints percentages only:
 - exact: the share of seeded entities returned as one span with the right label;
 - false redactions: the share of no-entity strings with any span returned, and the share
   of returned spans on the seeded strings that touch no seeded entity.
+
+SAN-006.1 adds, scored apart so the rows above stay comparable with earlier runs: each seeded
+string again with a sanitize placeholder before and after it (`recall_beside_placeholders`),
+name-node-shaped strings of placeholders only (`false_redaction_placeholder_only`), the share
+of placeholder strings where a placeholder came back as an entity (`placeholder_spans`), and
+cut-offs over every call. `--prompt-file` loads an older version (e.g. v1 from git) for the
+baseline:
+
+    git show origin/main:prompts/sanitize_entity_v1.md > <scratch>/sanitize_entity_v1.md
+    python eval/entity_eval.py --prompt-file <scratch>/sanitize_entity_v1.md
 """
 
 import argparse
@@ -25,7 +35,8 @@ from pathlib import Path
 import yaml
 
 from classifier.config import load_config
-from classifier.models.ollama import OllamaClient, OllamaError
+from classifier.models.ollama import OllamaClient, OllamaCutOff, OllamaError
+from classifier.models.prompts import load_prompt
 from classifier.models.text_llm import ENTITY_LABELS, Entity, detect_entities, entity_prompt
 
 DATA = Path(__file__).resolve().parent / "data" / "entity_synthetic.yaml"
@@ -80,6 +91,47 @@ def build_cases(data: dict, n: int, seed: int = SEED) -> list[Case]:
     return cases
 
 
+# SAN-006.1: the placeholders sanitize leaves behind (SAN-006.D5), bracketed as the rules write
+# them and bare as R-NAME-5 normalizes them, and the separators a rendered name can carry.
+PLACEHOLDERS = (
+    "[PERSON]", "[ORG]", "[LOCATION]", "[EMAIL]", "[PHONE]",
+    "person", "org", "location", "email", "phone", "PERSON", "Person",
+)  # fmt: skip
+PLACEHOLDER_WORDS = frozenset({"person", "org", "location", "email", "phone"})
+PLACEHOLDER_SEPS = ("_", " ", "-", ".")
+PLACEHOLDER_FILLER = ("with", "at", "outing", "trip", "and", "near", "photo")
+
+
+def build_placeholder_cases(cases: list[Case], seed: int = SEED) -> list[Case]:
+    """Each seeded case with a placeholder before and after it, the seeds shifted to match."""
+    rng = random.Random(f"{seed}:placeholders")
+    out = []
+    for case in cases:
+        sep = rng.choice(PLACEHOLDER_SEPS)
+        head = f"{rng.choice(PLACEHOLDERS)}{sep}{rng.choice(PLACEHOLDER_FILLER)}{sep}"
+        tail = f"{sep}{rng.choice(PLACEHOLDERS)}{sep}{rng.randint(1, 999):03d}"
+        seeded = tuple(Seeded(s.value, s.label, s.start + len(head)) for s in case.seeded)
+        out.append(Case(head + case.text + tail, seeded))
+    return out
+
+
+def build_placeholder_only(n: int, seed: int = SEED) -> list[str]:
+    """`n` name-node-shaped strings of placeholders, filler and digits only: no entity."""
+    rng = random.Random(f"{seed}:placeholder-only")
+    texts = []
+    for _ in range(n):
+        sep = rng.choice(PLACEHOLDER_SEPS)
+        words = [rng.choice(PLACEHOLDERS) for _ in range(rng.randint(2, 4))]
+        words.insert(rng.randrange(len(words) + 1), rng.choice(PLACEHOLDER_FILLER))
+        words.append(f"{rng.randint(2029, 2032)}{sep}{rng.randint(1, 999):03d}")
+        texts.append(sep.join(words))
+    return texts
+
+
+def is_placeholder(entity: Entity) -> bool:
+    return entity.text.strip("[]").lower() in PLACEHOLDER_WORDS
+
+
 def _covered(text: str, entities: list[Entity]) -> list[bool]:
     mask = [False] * len(text)
     for e in entities:
@@ -127,26 +179,42 @@ def main(argv: list[str] | None = None) -> int:
         "alternative), with no answer cap; for the record only",
     )
     parser.add_argument("--no-entity", type=int, default=None, help="use only the first N")
+    parser.add_argument(
+        "--prompt-file",
+        type=Path,
+        default=None,
+        help="load this prompt file instead of the current one, e.g. an older version taken "
+        "from git for a before/after baseline (SAN-006.1)",
+    )
     args = parser.parse_args(argv)
 
     data = yaml.safe_load(DATA.read_text(encoding="utf-8"))
     cases = build_cases(data, args.n, args.seed)
     plain = data["no_entity"][: args.no_entity]
+    beside = build_placeholder_cases(cases, args.seed)
+    only = build_placeholder_only(len(plain), args.seed)
     model = load_config().models.text_llm
-    prompt = entity_prompt()
+    if args.prompt_file is not None:
+        prompt = load_prompt(args.prompt_file.stem, args.prompt_file.parent)
+    else:
+        prompt = entity_prompt()
     path = "raw"
     if args.thinking:
         prompt = prompt.model_copy(update={"raw": False, "wrap": None, "num_predict": None})
         path = "thinking"
-    errors = 0
+    errors = cut_offs = 0
     with OllamaClient.from_env() as client:
 
         def run(text: str) -> list[Entity]:
-            nonlocal errors
+            nonlocal errors, cut_offs
             try:
                 return detect_entities(
                     text, ENTITY_LABELS, client=client, model=model, prompt=prompt
                 )
+            except OllamaCutOff:
+                cut_offs += 1  # SAN-006.1: a repetition loop; fails closed in the app
+                errors += 1
+                return []
             except OllamaError:
                 errors += 1  # fails closed in the app; a miss here
                 return []
@@ -154,13 +222,25 @@ def main(argv: list[str] | None = None) -> int:
         started = time.monotonic()
         found = [run(c.text) for c in cases]
         flagged = sum(1 for text in plain if run(text))
-        per_call = (time.monotonic() - started) / (len(cases) + len(plain))
+        base_calls, base_errors = len(cases) + len(plain), errors
+        per_call = (time.monotonic() - started) / base_calls
+        found_beside = [run(c.text) for c in beside]
+        found_only = [run(text) for text in only]
+    calls = base_calls + len(beside) + len(only)
     result = score(cases, found)
     result["false_redaction_no_entity"] = 100 * flagged / len(plain)
-    result["errors"] = 100 * errors / (len(cases) + len(plain))
+    result["errors"] = 100 * base_errors / base_calls  # the same calls as earlier runs
+    # SAN-006.1: the placeholder strings, scored apart so the rows above stay comparable.
+    result["recall_beside_placeholders"] = score(beside, found_beside)["recall"]
+    with_placeholder = [f for f in found_beside + found_only if any(map(is_placeholder, f))]
+    result["placeholder_spans"] = 100 * len(with_placeholder) / (len(beside) + len(only))
+    result["false_redaction_placeholder_only"] = 100 * sum(map(bool, found_only)) / len(only)
+    result["cut_off_all_calls"] = 100 * cut_offs / calls
+    result["errors_all_calls"] = 100 * errors / calls
     print(
         f"prompt {prompt.version} ({path}) · model {model} · seed {args.seed} · n {args.n}"
-        f" + {len(plain)} plain · {per_call:.1f} s a call"
+        f" + {len(plain)} plain + {len(beside)} beside placeholders + {len(only)} placeholder"
+        f" only · {per_call:.1f} s a call"
     )
     for key, value in result.items():
         print(f"{key}: {value:.1f}%")

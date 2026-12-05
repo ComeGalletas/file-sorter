@@ -529,7 +529,7 @@ class TestPreFlight:
 
 # --- the entity rule (R-SAN-3, R-SAN-4, SAN-001.D2, DOC-007.D1) -----------------------------
 
-# Texts MOD-001.2 recorded under tests/recordings/models/ (prompt sanitize_entity_v1, all
+# Texts MOD-001.2 recorded under tests/recordings/models/ (prompt sanitize_entity_v2, all
 # three labels): the node's requests must match them exactly, so these are copied as is.
 # A re-recorded or new prompt changes the keys and the replay then fails loudly (lead, #56).
 RECORDED_PERSON = "Velric_Haldric_2031-04-05_0007"  # -> Velric_Haldric PERSON

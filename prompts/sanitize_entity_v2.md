@@ -1,6 +1,7 @@
 ---
 # MOD-001.D1: sampling, keep_alive and the output schema live here, not in code or config.
-version: sanitize_entity_v1
+# SAN-006.D6: v2 is v1 plus the list-once and placeholder rule (SAN-006.D5) and the cap below.
+version: sanitize_entity_v2
 temperature: 0
 seed: 7
 # R-MOD-1: kept loaded through one sanitize batch, unloaded after five idle minutes.
@@ -56,6 +57,7 @@ Rules:
 - Check every capitalised word on its own, even a single one. A lone capitalised word before an ordinary word such as trip, visit, holiday or weekend is usually a place, and it is an entity even when a person's name follows later in the text.
 - An unfamiliar or invented-looking word in a capitalised name is still a name. When unsure whether such a word is a person, an organisation or a place, report it with the most likely type rather than leave it out.
 - Do not report dates, times, numbers, counters, camera prefixes (IMG, DSC, PXL, VID), file extensions, resolutions, or common words such as holiday, beach, birthday, screenshot, edit, copy, final.
+- List each entity once. PERSON, ORG, LOCATION, EMAIL and PHONE, in any case and with or without brackets (e.g. [PERSON], person), are placeholders for text that was already redacted: they are never entities.
 - If there is no entity, return an empty list.
 
 Answer with JSON only: {"entities": [{"text": "<exact span>", "label": "<type>"}]}

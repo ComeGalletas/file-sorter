@@ -135,9 +135,9 @@ def test_missing_file(tmp_path: Path) -> None:
 
 
 def test_entity_prompt_ships_with_its_front_matter() -> None:
-    p = load_prompt("sanitize_entity_v1")
+    p = load_prompt("sanitize_entity_v2")
     assert isinstance(p, Prompt)
-    assert (PROMPTS_DIR / "sanitize_entity_v1.md").is_file()
+    assert (PROMPTS_DIR / "sanitize_entity_v2.md").is_file()
     assert p.temperature == 0
     assert p.raw is True and p.think is None  # MOD-001.D5
     assert p.num_predict is not None
@@ -145,6 +145,15 @@ def test_entity_prompt_ships_with_its_front_matter() -> None:
     assert p.slots == {"labels", "text"}
     label = p.output_schema["properties"]["entities"]["items"]["properties"]["label"]
     assert label["enum"] == ["PERSON", "ORG", "LOCATION"]
+
+
+def test_entity_prompt_v2_lists_once_and_names_the_placeholders() -> None:
+    """SAN-006.D5, D6: the v2 rule against the loop and against tagging placeholders."""
+    p = load_prompt("sanitize_entity_v2")
+    (rule,) = [line for line in p.template.splitlines() if "List each entity once" in line]
+    for word in ("PERSON", "ORG", "LOCATION", "EMAIL", "PHONE", "[PERSON]", "never entities"):
+        assert word in rule
+    assert not (PROMPTS_DIR / "sanitize_entity_v1.md").exists()  # removed, not kept
 
 
 # CLS-004.1.1: num_ctx, the user message and its variant, run-time schema enums.

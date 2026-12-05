@@ -10,7 +10,6 @@ import httpx
 import pytest
 
 from classifier.models.ollama import OllamaClient, OllamaError
-from classifier.models.prompts import PromptError
 from classifier.models.text_llm import (
     ENTITY_LABELS,
     ENTITY_PROMPT,
@@ -107,10 +106,12 @@ def test_the_request_caps_the_entities_list_from_the_text(text: str, cap: int) -
     assert body["format"]["properties"]["entities"]["maxItems"] == cap
 
 
-def test_a_prompt_without_the_cap_is_refused() -> None:
+def test_a_prompt_without_the_cap_sends_its_schema_as_is() -> None:
+    """An older version loaded for an eval baseline (v1) has no cap; v2 always does."""
     uncapped = entity_prompt().model_copy(update={"max_items_per_word": None})
-    with pytest.raises(PromptError, match="max_items_per_word"):
-        detect_entities(TEXT, ALL, client=answering(ents()), model="tag:1b", prompt=uncapped)
+    seen: list[dict] = []
+    detect_entities(TEXT, ALL, client=answering(ents(), seen), model="tag:1b", prompt=uncapped)
+    assert seen[0]["format"] == uncapped.output_schema
 
 
 def test_labels_render_in_a_fixed_order() -> None:

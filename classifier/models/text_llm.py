@@ -15,11 +15,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Any
 
 from classifier.models.ollama import OllamaClient, OllamaError, _prompt_hash
-from classifier.models.prompts import Prompt, PromptError, load_prompt, neutralize
+from classifier.models.prompts import Prompt, load_prompt, neutralize
 
-ENTITY_PROMPT = "sanitize_entity_v1"
+ENTITY_PROMPT = "sanitize_entity_v2"
 ENTITY_LABELS = ("PERSON", "ORG", "LOCATION")
 # SAN-006.D2: one word piece is a run of letters or of digits, split at every other character
 # and at a lower-to-upper case change, so `JoinedCamelCase` is 3 and `a_b-c.d` is 4.
@@ -57,15 +58,17 @@ def word_pieces(text: str) -> int:
     )
 
 
-def entity_cap(text: str, prompt: Prompt) -> int:
-    """`maxItems` for the `entities` list: `max_items_per_word` per word piece, at least one.
+def entity_schema(text: str, prompt: Prompt) -> dict[str, Any]:
+    """The schema to send: `entities` capped at `max_items_per_word` per word piece.
 
     SAN-006.D2: a repetition loop then closes its JSON at the cap, and a real list would need
-    more than `max_items_per_word` entities in one piece to reach it.
+    more than `max_items_per_word` entities in one piece to reach it. A prompt without the key
+    (only an older version, loaded for an eval baseline) sends its schema as it is.
     """
     if prompt.max_items_per_word is None:
-        raise PromptError(f"prompt {prompt.version} must set max_items_per_word (SAN-006.D4)")
-    return prompt.max_items_per_word * max(1, word_pieces(text))
+        return prompt.output_schema
+    cap = prompt.max_items_per_word * max(1, word_pieces(text))
+    return prompt.schema_with_max_items("entities", cap)
 
 
 def detect_entities(
@@ -86,7 +89,7 @@ def detect_entities(
         prompt=prompt.render(
             labels="\n".join(f"- {label}" for label in wanted), text=neutralize(text)
         ),
-        schema=prompt.schema_with_max_items("entities", entity_cap(text, prompt)),
+        schema=entity_schema(text, prompt),
         options=prompt.options,
         keep_alive=prompt.keep_alive,
         think=prompt.think,

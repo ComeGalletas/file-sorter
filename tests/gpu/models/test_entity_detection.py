@@ -167,6 +167,54 @@ def _label_only_text(words: int, seed: int) -> list[str]:
     ]
 
 
+# SAN-006.1: the two repetition-loop triggers QA found on #263, synthetic only. On v1 each looped
+# one item until `num_predict` (a cut-off); v2 caps the list (SAN-006.D2) and says placeholders
+# are never entities (SAN-006.D5). A cut-off raises OllamaError, which `detect` fails on.
+PLACEHOLDER_WORDS = {"person", "org", "location", "email", "phone"}
+# The name node's R-SAN-7 re-run: rendered names whose earlier redactions came back as bare
+# placeholder words after R-NAME-5 normalization.
+PLACEHOLDER_NAMES = [
+    "person_person_with_person_outing_2030_email_001",
+    "org_location_person_2031_phone_0042",
+    "[PERSON] at [LOCATION] with [ORG] 0007",
+]
+# The caption node: gate 5's row d1a6c28e, its 4-word `detail` field of the gate's own coined
+# filler (scripts/gate_5.py FILLER), which looped on a fragment of one word.
+CAPTION_LOOP = "zhyndel skennow with ulmarth"
+
+
+def _placeholder_spans(found: list[Entity]) -> list[Entity]:
+    return [e for e in found if e.text.strip("[]").lower() in PLACEHOLDER_WORDS]
+
+
+@pytest.mark.parametrize("text", PLACEHOLDER_NAMES)
+def test_placeholder_names_are_answered_without_placeholder_spans(detect, text: str) -> None:
+    found = detect(text)
+    assert _placeholder_spans(found) == [], found
+
+
+def test_the_coined_caption_field_is_answered_not_cut_off(detect) -> None:
+    detect(CAPTION_LOOP)
+
+
+@pytest.mark.parametrize(
+    ("text", "seeded"),
+    [
+        ("Zorvane_Quillby_with_person_at_[ORG]_0007", [("Zorvane_Quillby", "PERSON")]),
+        ("org_offsite_Velkarra_email_2031", [("Velkarra", "LOCATION")]),
+    ],
+)
+def test_names_beside_placeholders_are_still_found(
+    detect, text: str, seeded: list[tuple[str, str]]
+) -> None:
+    found = detect(text)
+    for span, label in seeded:
+        touching, covered = _overlapping(text, span, found)
+        assert covered, f"{span!r} would survive redaction: {found}"
+        assert {e.label for e in touching} == {label}, f"{span!r}: {found}"
+    assert _placeholder_spans(found) == [], found
+
+
 def test_long_label_only_text_is_answered_not_cut_off(detect) -> None:
     text = " ".join(_label_only_text(60, seed=1))
     # A cut-off raises OllamaError, which `detect` turns into a failure: that is the check.
