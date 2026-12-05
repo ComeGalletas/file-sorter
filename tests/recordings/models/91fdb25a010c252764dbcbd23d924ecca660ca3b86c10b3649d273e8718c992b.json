@@ -23,7 +23,7 @@
             ],
             "type": "object"
           },
-          "maxItems": 8,
+          "maxItems": 31,
           "type": "array"
         }
       },
@@ -45,17 +45,17 @@
     "stream": false
   },
   "response": {
-    "created_at": "2026-12-05T15:09:15.542505406Z",
+    "created_at": "2026-12-05T21:49:44.673558371Z",
     "done": true,
     "done_reason": "stop",
     "eval_count": 46,
-    "eval_duration": 923150000,
-    "load_duration": 1120782,
+    "eval_duration": 333517000,
+    "load_duration": 788827,
     "model": "qwen3-vl:8b",
     "prompt_eval_cached_count": 467,
     "prompt_eval_count": 492,
-    "prompt_eval_duration": 54501000,
+    "prompt_eval_duration": 26929000,
     "response": "{\"entities\": [{\"text\": \"Quillfen\", \"label\": \"ORG\"}, {\"text\": \"Robotics\", \"label\": \"ORG\"}, {\"text\": \"Velkarra\", \"label\": \"LOCATION\"}]}",
-    "total_duration": 981342632
+    "total_duration": 363417421
   }
 }

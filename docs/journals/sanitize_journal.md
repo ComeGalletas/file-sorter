@@ -524,7 +524,9 @@ Decisions:
   - `dac1ebb` SAN-006.1.1: `max_items_per_word: 2` in the prompt's front matter (SAN-006.D4, validated `> 0`) and `Prompt.schema_with_max_items`. `detect_entities` sends `maxItems = 2 × word pieces` of the text, at least one piece. A piece is a run of letters or of digits, split at a lower-to-upper case change. A prompt without the key sends its schema as it is: only an older version loaded for an eval baseline lacks it, and v2's value is pinned by a unit test (the lead accepted this on #308).
   - `787a8b1` SAN-006.1.2: `prompts/sanitize_entity_v2.md` replaces v1 (SAN-006.D6). It adds a list-once and placeholder line (SAN-006.D5), the gpu cases for both loop triggers and names beside placeholders, and to the eval: placeholder cases, cut-offs counted apart, and `--prompt-file`. Only the v1 → v2 comment changes in `tests/integration/test_sanitize_node.py`, as the lead allowed.
   - `603be16` SAN-006.1.3: the line is removed again, by the human's option (a), cap only (2026-12-05, on #308). v2 is now v1's wording plus the cap and the version. SAN-006.D5 is moot. The placeholder gpu cases check only that the answer comes back, and the names-beside-placeholders case checks recall only.
-  - Then a commit with the 5 re-recorded entity recordings.
+  - `f33d654` SAN-006.1.4: the 5 re-recorded entity recordings, the journal tick and these Results.
+  - `0981251` SAN-006.1.5, from the PR #313 review (REQUEST_CHANGES, major): **the per-word cap could fail open.** A word piece is a whole letter run, so an unspaced run of names (or a CJK name string) was 1 piece with a cap of 2. The grammar then stopped the list at 2, and the other names stayed unredacted (R-SAN-3). That is worse than the cut-off it fixed. The key becomes `max_items_per_char: 1` (validated `> 0`; the lead's refinement of SAN-006.D4, listed for the human), and the cap is one item per letter or digit, in any script. Every entity holds at least one, so a list of distinct, non-overlapping names can't reach it, whatever the separators. Unit cases cover an unspaced CamelCase run, a lowercase concatenation and a CJK-style run; a gpu case requires every coined name in an unspaced run to be found.
+  - Then SAN-006.1.6: the 5 entity recordings re-made for the new cap, and this update.
 - **Why the line was dropped (first gpu session, made-up strings only):**
   - The eval met the bar: held-out recall 99.1% for both, false redaction 3.3% → 0.0%, placeholder spans 41.7% → 28.9%.
   - But in the acceptance file, `trip.to.Vrollmark.Bay.with.Tavrelle.Druvel` lost `Bay`. The text is 7 pieces, so its cap is 14 and the answer had 3 items: the wording caused it, not the cap.
@@ -544,12 +546,22 @@ Decisions:
   - The no-entity false redaction is 3.3% (one plain string of 30) for v1 too on this build, where MOD-001.D3 recorded 0.0%. That is a change in the baseline since then (SAN-005.2's `num_predict` among the candidates), not in this task.
   - The placeholder rows aren't targeted under option (a), and they are unchanged.
   - The eval's strings never hit a loop (0.0% cut-off for v1 too). The loops are covered by the gpu cases.
+  - **With the per-character cap (third gpu session, on the lead's go):** v2's rows are identical again on both draws (seed 20311 n 50: recall 100.0%, exact 52.0%, false redaction 3.3%; held out seed 2 n 150: recall 99.1%, exact 55.6%, false redaction 3.3%; every other column as in the table). v1's rows stand from the second session: same build, and the code path for a prompt without the key is unchanged.
 - **Tests:**
-  - `tests/gpu/models/test_entity_detection.py` (acceptance), record mode: 29 passed. This covers both loop triggers (QA's placeholder names and gate 5's coined caption field, row `d1a6c28e`, rebuilt offline with dummy literals so no local value was read), names beside placeholders, the 60-name text, and `Vrollmark.Bay` again.
-  - The 5 entity recordings are re-recorded from the same synthetic strings (`git rm` of the old). Their answers are the same as before, so no assertion in `tests/integration/test_sanitize_node.py` changes. That file plus `tests/devtools/test_recordings.py`: 213 passed.
-  - `tests/unit` + `tests/devtools`: 2639 passed. Lint clean.
-  - The default tiers and the gpu pre-push are not run yet: asked on #308.
-- **Known limit:** a loop on label-only text of about 70 pieces or more still reaches `num_predict` before the cap (2 × 70 × ~15 tokens), so it still fails closed as `sanitize_entity_cut_off`, as today. That is past SAN-005.2's realistic bound of about 90 words for label-only text with many names.
+  - `tests/gpu/models/test_entity_detection.py` (acceptance), at SAN-006.1.4: 29 passed in record mode, and 29 at the pre-push. At SAN-006.1.5, **31 passed, live, not recording**. This covers:
+    - both loop triggers (QA's placeholder names, and gate 5's coined caption field from row `d1a6c28e`, rebuilt offline with dummy literals so no local value was read);
+    - names beside placeholders;
+    - every name in an unspaced run, CamelCase and lowercase;
+    - the 60-name text, and `Vrollmark.Bay` again.
+  - The 5 entity recordings are re-made each time the request changed (`git rm` of the old). The last time, record mode ran on **only the 5 node IDs** whose calls the integration test replays, so no extra recording was written. Every answer is the same as before (only `maxItems` in the key moved), so no assertion in `tests/integration/test_sanitize_node.py` changes. That file plus `tests/devtools/test_recordings.py`: 213 passed.
+  - `tests/unit` + `tests/devtools`: 2643 passed. Lint clean.
+  - The pre-push at `f33d654` passed all gates (default 3435 passed, gpu 67, acceptance 29). The pre-push for SAN-006.1.5 and .1.6 is asked for on #308.
+- **Known limit:**
+  - The per-character cap is looser than the per-word one, by design: it may never bind on a real list.
+  - So a loop on text with more than about 135 letters and digits (≈ 2048 tokens at ~15 a looped item; roughly 25 words) still reaches `num_predict` before the cap and fails closed as `sanitize_entity_cut_off`, as before this task.
+  - Both measured triggers are far below it: the placeholder name is capped at 40 and the caption field at 25. Gate 5's entity inputs were all 1 to 70 characters (QA on #263).
+  - Lowering it would need a bigger `num_predict` or a bound that can bind on a real list. Neither is in scope here.
 - **Not done here:** the Pipeline-side fix QA named on #263 (stop sending normalized placeholders back to the entity model in the R-SAN-7 re-run). Gate 2 and gate 5 re-runs after merge are the QA desk's, on the lead's go.
-- **Housekeeping:** the untracked record-mode outputs of both sessions that aren't committed (51 files) and the untracked `.v1base/` are still in this desk's worktree. Deleting them was refused by the session's permission check. They are never staged.
-- **Status:** DONE_WITH_CONCERNS. Concern (low): the no-entity false-redaction baseline moved from MOD-001.D3's 0.0% to 3.3% for v1 as well. That is outside this change, and I propose the lead file it as a follow-up for ML. **Self-rating:** 8/10, proud: yes. Gaps: the cap doesn't cover loops on label-only text of ~70+ pieces (-1); placeholder spans are unchanged, harmless but noisy in `sanitize_log` (-1).
+- **Housekeeping:** the first two record runs left untracked outputs that this session couldn't delete, and the pre-push's orphaned-recordings check refused them. The human's session moved them to a backup outside the repo. The third run recorded only the 5 needed node IDs, so it left none.
+- **Reviewer:** REQUEST_CHANGES on PR #313 at `f33d654`; the one major finding is fixed by SAN-006.1.5.
+- **Status:** DONE_WITH_CONCERNS. Concern (low): the no-entity false-redaction baseline moved from MOD-001.D3's 0.0% to 3.3% for v1 as well. That is outside this change; the lead files it as a follow-up for ML. **Self-rating:** 8/10, proud: yes. Gaps: a loop on text of more than ~135 letters and digits still ends in a cut-off (fails closed) (-1); placeholder spans are unchanged, harmless but noisy in `sanitize_log` (-1).
