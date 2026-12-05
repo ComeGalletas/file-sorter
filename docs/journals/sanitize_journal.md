@@ -513,6 +513,43 @@ Decisions:
 
 ## SAN-006 — Tasks
 
-- [ ] SAN-006.1 — Make the entity call loop-proof: `maxItems` sized from the text, plus the list-once line (SAN-006.D2) · #308 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` (a case per loop trigger) plus an `eval/` run
+- [x] SAN-006.1 — Make the entity call loop-proof: `maxItems` sized from the text, plus the list-once line (SAN-006.D2) · #308 · ML · acceptance: `tests/gpu/models/test_entity_detection.py` (a case per loop trigger) plus an `eval/` run · `dac1ebb`, `787a8b1`, `603be16` and the recordings commit; the line was dropped by the human's option (a) (Results)
 
 ## SAN-006 — Results
+
+### SAN-006.1 — ML (#308)
+
+- **Live check first (on the lead's go, ~1 min, synthetic, the pinned Ollama 0.35.1):** QA's placeholder shape from #263 with the schema as it was: cut off at 2048 tokens (23.7 s). The same text with `entities.maxItems: 16`: closed at 16 items (197 tokens, 1.8 s). Five coined names with `maxItems: 3`: exactly 3 items. So Ollama enforces `maxItems` in `format`.
+- **Built:**
+  - `dac1ebb` SAN-006.1.1: `max_items_per_word: 2` in the prompt's front matter (SAN-006.D4, validated `> 0`) and `Prompt.schema_with_max_items`. `detect_entities` sends `maxItems = 2 × word pieces` of the text, at least one piece. A piece is a run of letters or of digits, split at a lower-to-upper case change. A prompt without the key sends its schema as it is: only an older version loaded for an eval baseline lacks it, and v2's value is pinned by a unit test (the lead accepted this on #308).
+  - `787a8b1` SAN-006.1.2: `prompts/sanitize_entity_v2.md` replaces v1 (SAN-006.D6). It adds a list-once and placeholder line (SAN-006.D5), the gpu cases for both loop triggers and names beside placeholders, and to the eval: placeholder cases, cut-offs counted apart, and `--prompt-file`. Only the v1 → v2 comment changes in `tests/integration/test_sanitize_node.py`, as the lead allowed.
+  - `603be16` SAN-006.1.3: the line is removed again, by the human's option (a), cap only (2026-12-05, on #308). v2 is now v1's wording plus the cap and the version. SAN-006.D5 is moot. The placeholder gpu cases check only that the answer comes back, and the names-beside-placeholders case checks recall only.
+  - Then a commit with the 5 re-recorded entity recordings.
+- **Why the line was dropped (first gpu session, made-up strings only):**
+  - The eval met the bar: held-out recall 99.1% for both, false redaction 3.3% → 0.0%, placeholder spans 41.7% → 28.9%.
+  - But in the acceptance file, `trip.to.Vrollmark.Bay.with.Tavrelle.Druvel` lost `Bay`. The text is 7 pieces, so its cap is 14 and the answer had 3 items: the wording caused it, not the cap.
+  - The bracketed placeholders still came back as entities.
+  - The cap alone ends both loops, and redacting a placeholder gives the same token back.
+- **Eval, cap only (second gpu session, v1 from `origin/main` through `--prompt-file` against v2, the same build):**
+
+  | run | recall | exact | spurious | false redaction | errors | recall beside placeholders | placeholder spans | false redaction, placeholder-only | cut-off |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | v1, seed 20311 n 50 | 100.0% | 52.0% | 1.0% | 3.3% | 0.0% | 96.0% | 50.0% | 86.7% | 0.0% |
+  | v2, seed 20311 n 50 | 100.0% | 52.0% | 1.0% | 3.3% | 0.0% | 96.0% | 50.0% | 86.7% | 0.0% |
+  | v1, seed 2 n 150 (held out) | 99.1% | 55.6% | 0.6% | 3.3% | 0.0% | 99.1% | 41.7% | 96.7% | 0.0% |
+  | **v2, seed 2 n 150 (held out)** | **99.1%** | 55.6% | 0.6% | 3.3% | 0.0% | 99.1% | 41.7% | 96.7% | 0.0% |
+
+  - v2 is identical to v1 on every eval string: the wording is the same, and no eval answer reaches its cap, so the cap changes nothing for an answer that ends on its own.
+  - Held-out recall 99.1% is above the 98.2% on record.
+  - The no-entity false redaction is 3.3% (one plain string of 30) for v1 too on this build, where MOD-001.D3 recorded 0.0%. That is a change in the baseline since then (SAN-005.2's `num_predict` among the candidates), not in this task.
+  - The placeholder rows aren't targeted under option (a), and they are unchanged.
+  - The eval's strings never hit a loop (0.0% cut-off for v1 too). The loops are covered by the gpu cases.
+- **Tests:**
+  - `tests/gpu/models/test_entity_detection.py` (acceptance), record mode: 29 passed. This covers both loop triggers (QA's placeholder names and gate 5's coined caption field, row `d1a6c28e`, rebuilt offline with dummy literals so no local value was read), names beside placeholders, the 60-name text, and `Vrollmark.Bay` again.
+  - The 5 entity recordings are re-recorded from the same synthetic strings (`git rm` of the old). Their answers are the same as before, so no assertion in `tests/integration/test_sanitize_node.py` changes. That file plus `tests/devtools/test_recordings.py`: 213 passed.
+  - `tests/unit` + `tests/devtools`: 2639 passed. Lint clean.
+  - The default tiers and the gpu pre-push are not run yet: asked on #308.
+- **Known limit:** a loop on label-only text of about 70 pieces or more still reaches `num_predict` before the cap (2 × 70 × ~15 tokens), so it still fails closed as `sanitize_entity_cut_off`, as today. That is past SAN-005.2's realistic bound of about 90 words for label-only text with many names.
+- **Not done here:** the Pipeline-side fix QA named on #263 (stop sending normalized placeholders back to the entity model in the R-SAN-7 re-run). Gate 2 and gate 5 re-runs after merge are the QA desk's, on the lead's go.
+- **Housekeeping:** the untracked record-mode outputs of both sessions that aren't committed (51 files) and the untracked `.v1base/` are still in this desk's worktree. Deleting them was refused by the session's permission check. They are never staged.
+- **Status:** DONE_WITH_CONCERNS. Concern (low): the no-entity false-redaction baseline moved from MOD-001.D3's 0.0% to 3.3% for v1 as well. That is outside this change, and I propose the lead file it as a follow-up for ML. **Self-rating:** 8/10, proud: yes. Gaps: the cap doesn't cover loops on label-only text of ~70+ pieces (-1); placeholder spans are unchanged, harmless but noisy in `sanitize_log` (-1).

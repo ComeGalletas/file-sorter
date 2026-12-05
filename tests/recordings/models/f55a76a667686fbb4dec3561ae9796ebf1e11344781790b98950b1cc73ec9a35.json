@@ -23,6 +23,7 @@
             ],
             "type": "object"
           },
+          "maxItems": 6,
           "type": "array"
         }
       },
@@ -44,17 +45,17 @@
     "stream": false
   },
   "response": {
-    "created_at": "2026-12-03T19:20:09.678851648Z",
+    "created_at": "2026-12-05T15:09:28.519043104Z",
     "done": true,
     "done_reason": "stop",
     "eval_count": 6,
-    "eval_duration": 147040000,
-    "load_duration": 2479250,
+    "eval_duration": 93845000,
+    "load_duration": 1115156,
     "model": "qwen3-vl:8b",
     "prompt_eval_cached_count": 467,
     "prompt_eval_count": 495,
-    "prompt_eval_duration": 81127000,
+    "prompt_eval_duration": 45209000,
     "response": "{\"entities\": []}",
-    "total_duration": 240805357
+    "total_duration": 143274694
   }
 }
