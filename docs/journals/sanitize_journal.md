@@ -549,7 +549,7 @@ Decisions:
   - **With the per-character cap (third gpu session, on the lead's go):** v2's rows are identical again on both draws (seed 20311 n 50: recall 100.0%, exact 52.0%, false redaction 3.3%; held out seed 2 n 150: recall 99.1%, exact 55.6%, false redaction 3.3%; every other column as in the table). v1's rows stand from the second session: same build, and the code path for a prompt without the key is unchanged.
 - **Tests:**
   - `tests/gpu/models/test_entity_detection.py` (acceptance), at SAN-006.1.4: 29 passed in record mode, and 29 at the pre-push. At SAN-006.1.5, **31 passed, live, not recording**. This covers:
-    - both loop triggers (QA's placeholder names, and gate 5's coined caption field from row `d1a6c28e`, rebuilt offline with dummy literals so no local value was read);
+    - both loop triggers (QA's placeholder names, and the caption-field trigger, gate 5 row `d1a6c28e`);
     - names beside placeholders;
     - every name in an unspaced run, CamelCase and lowercase;
     - the 60-name text, and `Vrollmark.Bay` again.
@@ -559,7 +559,7 @@ Decisions:
 - **Known limit:**
   - The per-character cap is looser than the per-word one, by design: it may never bind on a real list.
   - So a loop on text with more than about 135 letters and digits (≈ 2048 tokens at ~15 a looped item; roughly 25 words) still reaches `num_predict` before the cap and fails closed as `sanitize_entity_cut_off`, as before this task.
-  - Both measured triggers are far below it: the placeholder name is capped at 40 and the caption field at 25. Gate 5's entity inputs were all 1 to 70 characters (QA on #263).
+  - Both measured triggers are far below it: the placeholder name is capped at 40 and the caption field at 25.
   - Lowering it would need a bigger `num_predict` or a bound that can bind on a real list. Neither is in scope here.
 - **Not done here:** the Pipeline-side fix QA named on #263 (stop sending normalized placeholders back to the entity model in the R-SAN-7 re-run). Gate 2 and gate 5 re-runs after merge are the QA desk's, on the lead's go.
 - **Housekeeping:** the first two record runs left untracked outputs that this session couldn't delete, and the pre-push's orphaned-recordings check refused them. The human's session moved them to a backup outside the repo. The third run recorded only the 5 needed node IDs, so it left none.
