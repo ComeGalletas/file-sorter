@@ -266,6 +266,60 @@ def test_a_value_that_normalizes_to_nothing_cannot_be_in_a_name() -> None:
     assert gate_5.residues([seed("--- ...")], ["qorvex_001"]) == [False]
 
 
+# --- TST-018.1: the stem is judged, an allow-listed extension is not ---------------------
+
+SHORT = seed("If")  # a coined short value, spelled inside `.gif`, `.tif` and `.tiff`
+
+
+@pytest.mark.parametrize("name", ["qorvex_001.gif", "qorvex_001.tif", "nsfw_qorvex_002.tiff"])
+def test_a_short_value_inside_an_allow_listed_extension_is_not_a_residue(name: str) -> None:
+    assert gate_5.residues([SHORT], [name]) == [False]
+
+
+@pytest.mark.parametrize("name", ["qorvex_if_001.gif", "qorvexify_001.png", "qorvex_001_if"])
+def test_the_same_short_value_in_the_stem_is_a_residue(name: str) -> None:
+    assert gate_5.residues([SHORT], [name]) == [True]
+
+
+@pytest.mark.parametrize("name", ["qorvex_001.ifz", "qorvex_001.gif.ifz", "qorvex_001.zif"])
+def test_a_suffix_outside_the_allow_list_stays_judged(name: str) -> None:
+    assert gate_5.residues([SHORT], [name]) == [True]
+
+
+def test_only_the_final_allow_listed_suffix_is_dropped() -> None:
+    assert gate_5.judged_stem("qorvex_001.png") == "qorvex_001"
+    assert gate_5.judged_stem("qorvex_001.TIFF") == "qorvex_001"
+    assert gate_5.judged_stem("qorvex.if.png") == "qorvex.if"
+    assert gate_5.judged_stem("qorvex_001.ifz") == "qorvex_001.ifz"
+    assert gate_5.judged_stem("qorvex_001") == "qorvex_001"
+    assert gate_5.judged_stem(".png") == ".png"  # no stem: nothing to drop
+
+
+def test_a_named_rows_extension_is_one_of_the_fixed_allow_list(tmp_path: Path) -> None:
+    """TST-018.D1 rests on this: ingest copies the source suffix into `files.ext`, but only a
+    suffix in `IMAGE_EXTENSIONS` is queued (and so named); any other is skipped. Pins
+    Pipeline's ingest (read only) with coined, content-bearing suffixes."""
+    from PIL import Image
+
+    from classifier.graph.ingest import _row
+    from classifier.graph.ingest_files import IMAGE_EXTENSIONS, Candidate, discover, hash_file
+
+    odd = ["qorvex.zyxwqplonkravel", "qorvex.png.zyxwq", "qorvex.Plonk Ravel", "qorvex"]
+    for name in odd:
+        (tmp_path / name).write_bytes(b"not an image")
+    allowed = tmp_path / "zyxwq.plonkravel.PNG"
+    Image.new("RGB", (4, 4), (10, 20, 30)).save(allowed, "PNG")
+
+    found = list(discover(tmp_path))
+    candidates = [item for item in found if isinstance(item, Candidate)]
+    assert [item.path.name for item in candidates] == [allowed.name]
+    assert {item.path.name for item in found} - {allowed.name} == set(odd)
+    row = _row(candidates[0], hash_file(allowed))
+    assert row["status"] == "queued"
+    assert row["ext"] == "png"
+    assert f".{row['ext']}" in IMAGE_EXTENSIONS
+
+
 # --- the stand-in pipeline on the real engine -------------------------------------------
 
 

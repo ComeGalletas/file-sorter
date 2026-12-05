@@ -359,9 +359,22 @@ def mask_tokens(name: str, tokens: Sequence[str]) -> str:
     return name
 
 
+def judged_stem(name: str) -> str:
+    """The part of a proposed file name the gate judges: the name without a final suffix in
+    `IMAGE_EXTENSIONS` (TST-018.D1). That suffix is copied from the source name at ingest,
+    but only a row whose suffix is in the allow-list is ever queued and named, so it is one of
+    a fixed set and carries no text from the image or its name. Any other suffix stays
+    judged, so the check fails safe if that ever changes."""
+    from classifier.graph.ingest_files import IMAGE_EXTENSIONS
+
+    suffix = PurePosixPath(name).suffix
+    return name[: -len(suffix)] if suffix and suffix.lower() in IMAGE_EXTENSIONS else name
+
+
 def residues(seeds: Iterable[Seed], names: Sequence[str], tokens: Sequence[str] = ()) -> list[bool]:
-    """One flag per seed: True when its value, or a person's name word, is in **any** name."""
-    corpus = "\n".join(mask_tokens(name, tokens) for name in names)
+    """One flag per seed: True when its value, or a person's name word, is in **any** name's
+    judged stem (TST-018.D1: an allow-listed image extension is not judged)."""
+    corpus = "\n".join(mask_tokens(judged_stem(name), tokens) for name in names)
     flags = []
     for seed in seeds:
         patterns = [probe_pattern(probe) for probe in (seed.value, *seed.words)]
