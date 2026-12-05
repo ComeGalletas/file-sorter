@@ -168,9 +168,10 @@ def _label_only_text(words: int, seed: int) -> list[str]:
 
 
 # SAN-006.1: the two repetition-loop triggers QA found on #263, synthetic only. On v1 each looped
-# one item until `num_predict` (a cut-off); v2 caps the list (SAN-006.D2) and says placeholders
-# are never entities (SAN-006.D5). A cut-off raises OllamaError, which `detect` fails on.
-PLACEHOLDER_WORDS = {"person", "org", "location", "email", "phone"}
+# one item until `num_predict` (a cut-off); v2 caps the list (SAN-006.D2), so the answer closes
+# at the cap. A cut-off raises OllamaError, which `detect` fails on: that is the check. Whether
+# a placeholder comes back as an entity is not asserted: redacting one gives the same token
+# back, and the wording that targeted it was dropped (the human's option (a), #308).
 # The name node's R-SAN-7 re-run: rendered names whose earlier redactions came back as bare
 # placeholder words after R-NAME-5 normalization.
 PLACEHOLDER_NAMES = [
@@ -183,14 +184,9 @@ PLACEHOLDER_NAMES = [
 CAPTION_LOOP = "zhyndel skennow with ulmarth"
 
 
-def _placeholder_spans(found: list[Entity]) -> list[Entity]:
-    return [e for e in found if e.text.strip("[]").lower() in PLACEHOLDER_WORDS]
-
-
 @pytest.mark.parametrize("text", PLACEHOLDER_NAMES)
-def test_placeholder_names_are_answered_without_placeholder_spans(detect, text: str) -> None:
-    found = detect(text)
-    assert _placeholder_spans(found) == [], found
+def test_placeholder_names_are_answered_not_cut_off(detect, text: str) -> None:
+    detect(text)
 
 
 def test_the_coined_caption_field_is_answered_not_cut_off(detect) -> None:
@@ -207,12 +203,12 @@ def test_the_coined_caption_field_is_answered_not_cut_off(detect) -> None:
 def test_names_beside_placeholders_are_still_found(
     detect, text: str, seeded: list[tuple[str, str]]
 ) -> None:
+    # Recall only: every letter of the name is redacted. The label is not asserted here; a
+    # wrong label still redacts the name (the case with the label is ENTITY_CASES' job).
     found = detect(text)
-    for span, label in seeded:
-        touching, covered = _overlapping(text, span, found)
+    for span, _label in seeded:
+        _touching, covered = _overlapping(text, span, found)
         assert covered, f"{span!r} would survive redaction: {found}"
-        assert {e.label for e in touching} == {label}, f"{span!r}: {found}"
-    assert _placeholder_spans(found) == [], found
 
 
 def test_long_label_only_text_is_answered_not_cut_off(detect) -> None:

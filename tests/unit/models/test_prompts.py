@@ -147,12 +147,13 @@ def test_entity_prompt_ships_with_its_front_matter() -> None:
     assert label["enum"] == ["PERSON", "ORG", "LOCATION"]
 
 
-def test_entity_prompt_v2_lists_once_and_names_the_placeholders() -> None:
-    """SAN-006.D5, D6: the v2 rule against the loop and against tagging placeholders."""
+def test_entity_prompt_v2_is_the_cap_only() -> None:
+    """SAN-006.D6, the human's option (a): v2 adds the cap and keeps v1's wording. The
+    placeholder line was measured on #308 (it cost a recall case) and dropped."""
     p = load_prompt("sanitize_entity_v2")
-    (rule,) = [line for line in p.template.splitlines() if "List each entity once" in line]
-    for word in ("PERSON", "ORG", "LOCATION", "EMAIL", "PHONE", "[PERSON]", "never entities"):
-        assert word in rule
+    assert p.max_items_per_word == 2
+    assert "List each entity once" not in p.template
+    assert "placeholder" not in p.template.lower()
     assert not (PROMPTS_DIR / "sanitize_entity_v1.md").exists()  # removed, not kept
 
 
