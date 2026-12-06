@@ -943,6 +943,32 @@ references or host paths here. Use hashes.
 - **Cause (on #263, synthetic strings only, one short live check):** not long input. Every input was far below the SAN-005.2 bound. The entity model loops on a repeated item until it reaches `num_predict`. Filed into SAN-006 (#308, now M5); the fix is option (a), SAN-006.D2.
 - **Next:** the QA desk re-runs `make gate-5` on the lead's go after SAN-006 merges. The G1 run itself is the lead's, from the main checkout, so the box-only real-name line is measured (DOC-020.D2).
 
+### TST-016 — G1 `make gate-5` (lead, 2026-12-05, from the main checkout)
+
+- One run on `main` (`3f0d301`), with every M5 issue closed, the only gpu run on the box. It ran long on a shared GPU; the lead's shell was stopped by low memory, but the gate's container ran to its end and its output was captured.
+- **Result: PASS.** Per criterion (DESIGN §11 row 5): 0 sensitive values in 500 synthetic names with seeded sensitive values: **PASS**. The box-only real-name line (informational, DOC-020.D2): **ok**. The readability spot-check of a real dry run is the human's, at G1.
+- Gate 2, re-run after SAN-006 (QA desk, 2026-12-05): **PASS** on every criterion.
+- **TST-016 status:** done.
+
+---
+
+## TST-018 — Requirement (lead, from the pre-G1 gate-5 check, 2026-12-05)
+
+- **Objective:** gate 5 judges the text the name node derives, not the extension it appends, so the criterion can't false-FAIL.
+- **Details:** the pre-G1 check on `9134ae0` (#263) measured the criterion for the first time and FAILed. The QA desk found that `residues()` searched the whole proposed file name, extension included, with a probe that has no word boundary, so a seeded value could match inside the letters of the appended extension (#272 finding 3).
+- **Constraint:** the criterion (0 sensitive values in 500 synthetic names), the seeds, the matcher, thresholds and model tags don't change. Box-only values stay off GitHub.
+- **Implements:** DESIGN §11 gate 5; TST-016.D5.
+
+## TST-018 — Confirmed reading
+
+- **TST-018.D1 — judge the stem, minus an allow-listed extension only** (lead, 2026-12-05; a clear bug fix in the gate runner, listed for the human). `files.ext` is copied from the source suffix at ingest, but a row is only named when that suffix is one of the fixed `IMAGE_EXTENSIONS`. So the extension can't carry content. `judged_stem()` drops a final suffix only when it is in that set, and any other suffix stays judged (the check fails safe). A unit test pins the ingest side.
+
+## TST-018 — Tasks
+
+- [x] TST-018.1 — Judge gate 5's residues on the proposed stem, not the extension · #314 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` · PR #315 (`b3f4df4`, `01bfd5d`, `ae06757`)
+
+## TST-018 — Results
+
 ### TST-018.1 (QA, 2026-12-05; #314)
 
 - **Cause (from #263):** the pre-G1 `make gate-5` on `9134ae0` measured the criterion and FAILed. `residues()` searched the whole proposed file name, extension included, and the probe has no word boundary, so a seeded value could match inside the letters of the extension the name node appends (#272 finding 3). A run with a perfect stand-in entity model (the real runner and nodes on `db-test`, no GPU) showed the FAIL comes from that path.
@@ -952,3 +978,4 @@ references or host paths here. Use hashes.
 - **Next:** a plain `make gate-5` on the lead's go after this merges shows whether real entity misses remain behind the false FAIL.
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap: the live run's own residues are not re-judged here (that needs the GPU), so the fix is proven on the stand-in run and the unit tests only.
+- **Lead, at merge (PR #315, 2026-12-05):** pre-push default tiers 3450, acceptance 63. Reviewer / Privacy auditor: APPROVE (full `reviewer`, plus journal-only re-reviews) / PASS at `ae06757` (after FAILs at `b3f4df4` and `01bfd5d` on wording that described box-only values; the Cause line now describes the code path only). The G1 `make gate-5` that followed passed. TST-018 is done.
