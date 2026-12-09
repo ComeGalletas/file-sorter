@@ -884,7 +884,7 @@ references or host paths here. Use hashes.
 
 - **Tests:** `tests/unit/gate/test_gate_5_checks.py` 50 passed (the acceptance test); `tests/db/gate/test_gate_5_runner.py` 6 passed, in this desk's own compose project. The pre-push default tiers run at push. No gpu tier (nothing in `models/` or `prompts/`). The real `make gate-5` was not run: it needs Ollama and the GPU, and the lead has not given a go.
 - **What it does:** `measure()` builds a fresh migrated schema and a temp results tree, writes 500 synthetic working copies, seeds the ledger at `classified` (one synthetic topic category per template, pinned through `template_assignments`), runs the real caption node and then the real name node, and judges the proposed names. The captions come from an in-script transport that decodes the working copy's colour and answers with that row's synthetic caption, built in memory only. The entity rule goes to live Ollama, or to a test's transport.
-- **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
+- **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional; **confirmed by the human**, 2026-12-08). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
 - **Found while building:** the draw planted four-word phone numbers in `subject`, and the caption client accepts one to three words (R-CAP-1), so 9 of 500 rows went unanswered and the run failed with "did not make 500 names". The draw now uses the one- and two-word phone forms for a subject plant. No other draw moved.
 - **Review findings from #272:** 1 and 2 fixed in .1.3.1. Finding 3 (a very short local `literal` can false-FAIL through the separator-tolerant matcher) is still open for the real run at G1. Real-name rendering already matches the name node's re-run (`sanitize_text` with `FILENAME`, all rules, the same entity callable).
 - **#289 review (lead):** finding 1 fixed in .1.3.5 (route on `images`); finding 2 fixed in .1.3.6 (`check_served`: all 500 captions served exactly once, else a fixed-text run error; unit 52 and db 7 passed). Finding 3 (compare the planted-value test against the real `sanitize.yaml` by hash) is left out: optional, and the real file is the lead's at G1.
@@ -924,7 +924,7 @@ references or host paths here. Use hashes.
 - **Acceptance test:** 4 tests, tier `db`, no skip. With the old fixtures put back, the two that run against a lock held on the shared database fail (`RunLockedError`; one database for two fixtures); with the fix all pass.
 - **Tests:** `make test` 3316 passed (3312 before, plus 4 new). `make lint` clean. No gpu, gate or Ollama run.
 - **Timing:** `make test` 303.3 s before, 310.8 s after (+2.5%, one `create database` per module and session).
-- **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs).
+- **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs). **Confirmed by the human** (2026-12-08).
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap is that the other `db`-tier modules that make their own schema on the shared database (`tests/db/ledger/test_*_migration.py`, the CLI tests) still share it; none of them takes the run lock or calls `run(...)`, so they cannot collide on it.
 - **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `5e84255` (lead, on PR #292). Merged.
@@ -943,6 +943,32 @@ references or host paths here. Use hashes.
 - **Cause (on #263, synthetic strings only, one short live check):** not long input. Every input was far below the SAN-005.2 bound. The entity model loops on a repeated item until it reaches `num_predict`. Filed into SAN-006 (#308, now M5); the fix is option (a), SAN-006.D2.
 - **Next:** the QA desk re-runs `make gate-5` on the lead's go after SAN-006 merges. The G1 run itself is the lead's, from the main checkout, so the box-only real-name line is measured (DOC-020.D2).
 
+### TST-016 — G1 `make gate-5` (lead, 2026-12-05, from the main checkout)
+
+- One run on `main` (`3f0d301`), with every M5 issue closed, the only gpu run on the box. It ran long on a shared GPU; the lead's shell was stopped by low memory, but the gate's container ran to its end and its output was captured.
+- **Result: PASS.** Per criterion (DESIGN §11 row 5): 0 sensitive values in 500 synthetic names with seeded sensitive values: **PASS**. The box-only real-name line (informational, DOC-020.D2): **ok**. The readability spot-check of a real dry run is the human's, at G1.
+- Gate 2, re-run after SAN-006 (QA desk, 2026-12-05): **PASS** on every criterion.
+- **TST-016 status:** done.
+
+---
+
+## TST-018 — Requirement (lead, from the pre-G1 gate-5 check, 2026-12-05)
+
+- **Objective:** gate 5 judges the text the name node derives, not the extension it appends, so the criterion can't false-FAIL.
+- **Details:** the pre-G1 check on `9134ae0` (#263) measured the criterion for the first time and FAILed. The QA desk found that `residues()` searched the whole proposed file name, extension included, with a probe that has no word boundary, so a seeded value could match inside the letters of the appended extension (#272 finding 3).
+- **Constraint:** the criterion (0 sensitive values in 500 synthetic names), the seeds, the matcher, thresholds and model tags don't change. Box-only values stay off GitHub.
+- **Implements:** DESIGN §11 gate 5; TST-016.D5.
+
+## TST-018 — Confirmed reading
+
+- **TST-018.D1 — judge the stem, minus an allow-listed extension only** (lead, 2026-12-05; a clear bug fix in the gate runner, listed for the human). `files.ext` is copied from the source suffix at ingest, but a row is only named when that suffix is one of the fixed `IMAGE_EXTENSIONS`. So the extension can't carry content. `judged_stem()` drops a final suffix only when it is in that set, and any other suffix stays judged (the check fails safe). A unit test pins the ingest side. **Confirmed by the human** (2026-12-08).
+
+## TST-018 — Tasks
+
+- [x] TST-018.1 — Judge gate 5's residues on the proposed stem, not the extension · #314 · QA · acceptance: `tests/unit/gate/test_gate_5_checks.py` · PR #315 (`b3f4df4`, `01bfd5d`, `ae06757`)
+
+## TST-018 — Results
+
 ### TST-018.1 (QA, 2026-12-05; #314)
 
 - **Cause (from #263):** the pre-G1 `make gate-5` on `9134ae0` measured the criterion and FAILed. `residues()` searched the whole proposed file name, extension included, and the probe has no word boundary, so a seeded value could match inside the letters of the extension the name node appends (#272 finding 3). A run with a perfect stand-in entity model (the real runner and nodes on `db-test`, no GPU) showed the FAIL comes from that path.
@@ -952,3 +978,4 @@ references or host paths here. Use hashes.
 - **Next:** a plain `make gate-5` on the lead's go after this merges shows whether real entity misses remain behind the false FAIL.
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap: the live run's own residues are not re-judged here (that needs the GPU), so the fix is proven on the stand-in run and the unit tests only.
+- **Lead, at merge (PR #315, 2026-12-05):** pre-push default tiers 3450, acceptance 63. Reviewer / Privacy auditor: APPROVE (full `reviewer`, plus journal-only re-reviews) / PASS at `ae06757` (after FAILs at `b3f4df4` and `01bfd5d` on wording that described box-only values; the Cause line now describes the code path only). The G1 `make gate-5` that followed passed. TST-018 is done.

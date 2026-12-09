@@ -187,8 +187,8 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
   - ruff check and format are clean.
 - **Behaviour:**
   - `list`, `add`, `set-default`, `assign` and `preview` are in `classifier/cli/templates.py`;
-  - `assign --clear` deletes the category's row so it falls back to global (CLI-010.D2, provisional), and `list` prints user template text (CLI-010.D4, provisional);
-  - `preview --template` was left out (CLI-010.D3, provisional);
+  - `assign --clear` deletes the category's row so it falls back to global (CLI-010.D2, provisional; **confirmed by the human**, 2026-12-08), and `list` prints user template text (CLI-010.D4, provisional; **confirmed by the human**, 2026-12-08);
+  - `preview --template` was left out (CLI-010.D3, provisional; **confirmed by the human**, 2026-12-08);
   - `preview --sample N --seed S` renders N synthetic rows (1 to 100, seed 0 by default) through `render()` and `unique()`, and some rows are adult so `nsfw_` shows (CLI-010.D1).
 - **Privacy:**
   - every `psycopg.Error` becomes fixed text, unchained, so Postgres's `Key (name)=(...)` DETAIL is never printed;

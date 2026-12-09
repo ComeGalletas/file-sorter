@@ -456,7 +456,7 @@ Decisions:
 ## SAN-005 — Confirmed reading
 
 - **SAN-005.D1 — diagnose first** (lead, 2026-12-03). One lead to check: `models.text_llm` is `qwen3-vl:8b` (H9, SAN-004.2 dropped) while both caption VLMs are `qwen3-vl:8b-instruct`, so the caption node alternates two models in one batch, and a reload can outlast the client's timeout. Not verified. **Refuted by the live check on #296** (a swap costs about 5 s against a 300 s timeout).
-- **SAN-005.D2 — a distinct fixed reason for a cut-off answer** (lead, 2026-12-03, provisional, for the human; on #296): the live check on made-up strings found the cause. The entity answer is cut off at the prompt's `num_predict` on long label-only texts, and a cut-off is an error by design (MOD-001.D5). So a cut-off fails with `sanitize_entity_cut_off`, and every other failure keeps `sanitize_entity_unavailable`. Built in PR #298.
+- **SAN-005.D2 — a distinct fixed reason for a cut-off answer** (lead, 2026-12-03, provisional, for the human; on #296): the live check on made-up strings found the cause. The entity answer is cut off at the prompt's `num_predict` on long label-only texts, and a cut-off is an error by design (MOD-001.D5). So a cut-off fails with `sanitize_entity_cut_off`, and every other failure keeps `sanitize_entity_unavailable`. Built in PR #298. **Confirmed by the human** (2026-12-08).
 - **SAN-005.D3 — recovering from a cut-off: option (i), raise `num_predict`, decided by the human** (2026-12-03; on #296; no DESIGN change, DOC-023.D2). The ML desk measures the value on synthetic text only (SAN-005.2, #302). The options as the lead held them (lead, 2026-12-03): raise `num_predict` in `prompts/sanitize_entity_v1.md` (hand-tuned, ML's, unmeasured); on a cut-off only, re-ask on two halves of the text with an overlap and union the spans (the check is never skipped; the risk is an entity longer than the overlap straddling the split); or neither, so long texts keep failing closed.
 
 ## SAN-005 — Tasks
@@ -510,6 +510,10 @@ Decisions:
 - **SAN-006.D1 — propose first** (lead, 2026-12-04): the ML desk measures the failure modes on synthetic text, then proposes a wording change and an `eval/` plan on #308. Nothing in `prompts/` changes before the human's go. (Met by SAN-006.D2: the human chose the fix.)
 - **SAN-006.D2 — the fix: option (a), a loop-proof entity call, confirmed by the human** (2026-12-05: "go with a"). The client caps the `entities` array in the JSON schema it sends, with `maxItems` sized from the text (e.g. its word count) so no real entity list is cut short, and the prompt gains one line: list each entity once, and the placeholder words are not entities. It changes the hand-tuned prompt and schema (CLAUDE.md §1.7), so it ships an `eval/` run plus the gpu tier. `num_predict`, thresholds and the model tag stay as they are. The ML desk first checks, in one short live check on synthetic strings, that Ollama enforces `maxItems`. The options the lead held (2026-12-04): (b) a second R-SAN-7 exception that masks placeholder words in the name node, which leaves the caption loop; (c) a repeat penalty in the prompt front matter.
 - **SAN-006.D3 — into M5** (lead's provisional default, confirmed by the human 2026-12-05): the fix is SAN-006, moved into M5 (#308 labelled `m5`), not a new ID. It blocks G1.
+- **SAN-006.D2, revised — the cap only, confirmed by the human** (2026-12-05: "Yes, go with (A)"). The list-once and placeholder line cost recall on a committed case in the eval (#308), so it is dropped. The prompt still becomes v2, because the request changes. This replaces the line part of D2; the cap part stands.
+- **SAN-006.D4 — the size of the cap.** First `max_items_per_word: 2` (lead's provisional default, confirmed by the human 2026-12-05; that confirmation covered only this superseded value). From the PR #313 review, refined to **`max_items_per_char: 1`**: one item per letter or digit, in any script. A per-word count can bind on unspaced text (one letter run holding several names), and a grammar-enforced `maxItems` would then cut a real list short, which fails open (R-SAN-3). One per character can't bind on a list of distinct names. It serves the human's own condition in D2 that no real list is cut short (lead, 2026-12-05, a clear-bug fix through review; listed for the human). **The refined value, `max_items_per_char: 1`, is confirmed by the human** (2026-12-08).
+- **SAN-006.D5 — the placeholder words in the prompt line:** moot, since the line is dropped (D2, revised).
+- **SAN-006.D6 — the version:** the prompt file becomes `prompts/sanitize_entity_v2.md` and v1 is removed, so the ledger tells old answers from new (R-CAP-3) (confirmed by the human 2026-12-05).
 
 ## SAN-006 — Tasks
 
@@ -565,3 +569,23 @@ Decisions:
 - **Housekeeping:** the first two record runs left untracked outputs that this session couldn't delete, and the pre-push's orphaned-recordings check refused them. The human's session moved them to a backup outside the repo. The third run recorded only the 5 needed node IDs, so it left none.
 - **Reviewer:** REQUEST_CHANGES on PR #313 at `f33d654`; the one major finding is fixed by SAN-006.1.5.
 - **Status:** DONE_WITH_CONCERNS. Concern (low): the no-entity false-redaction baseline moved from MOD-001.D3's 0.0% to 3.3% for v1 as well. That is outside this change; the lead files it as a follow-up for ML. **Self-rating:** 8/10, proud: yes. Gaps: a loop on text of more than ~135 letters and digits still ends in a cut-off (fails closed) (-1); placeholder spans are unchanged, harmless but noisy in `sanitize_log` (-1).
+- **Lead, at merge (PR #313, 2026-12-05):** the pre-push at the head passed in full: default tiers, gpu and acceptance (31). Reviewer / Privacy auditor: APPROVE (full `reviewer`, after REQUEST_CHANGES at `f33d654`, fixed by SAN-006.1.5, and journal-only re-reviews) / PASS at `7e49868` (after a FAIL at `f0f1b1c` on one sentence giving a length range of gate inputs, removed in SAN-006.1.7). After the merge, `make gate-2` passed (QA desk) and the G1 `make gate-5` passed (lead). SAN-006 is done. The baseline concern is filed as SAN-007 (#316, not M5).
+
+---
+
+## SAN-007 — Requirement (lead, from the SAN-006.1 eval, 2026-12-05)
+
+- **Objective:** know why the entity prompt's no-entity false redaction on the current build is above the figure on record (MOD-001.D3), and fix it if it needs fixing.
+- **Details:** the SAN-006.1 eval (#308, synthetic strings only) measured the same rate for v1 and v2, both above MOD-001.D3's. So the baseline has moved since MOD-001, and SAN-006 didn't cause it.
+- **Constraint:** synthetic strings only. A prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). No model tag, threshold or gate change. Not part of M5.
+- **Implements:** R-SAN-3, R-SAN-7.
+
+## SAN-007 — Confirmed reading
+
+- **SAN-007.D1 — diagnose first** (lead, 2026-12-05): the ML desk finds the cause (model, Ollama, client or eval drift) and proposes on #316 before changing anything.
+
+## SAN-007 — Tasks
+
+- [ ] SAN-007.1 — Find why the no-entity false redaction moved from its baseline · #316 · ML · acceptance: `eval/entity_eval.py` on the MOD-001.D3 draws
+
+## SAN-007 — Results
