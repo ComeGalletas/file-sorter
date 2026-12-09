@@ -304,6 +304,6 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - `tests/db/gate` runner tests pass unchanged, so `scripts/gate_4.py` and QA's files are untouched;
   - default tiers (unit + db + integration): 3339 passed, 60 deselected; ruff check and format clean.
 - **Not run:** the `gpu` tier, the gates and Ollama, as the lead ordered. No `eval/` run: no model, prompt or threshold changed.
-- **Decision applied (lead, provisional, 2026-12-03, on #262):** adult rows show `proposed_path` as stored, the thumbnail stays blurred, and "adult" is decided only through `is_adult`.
+- **Decision applied (lead, provisional, 2026-12-03, on #262; confirmed by the human, 2026-12-08):** adult rows show `proposed_path` as stored, the thumbnail stays blurred, and "adult" is decided only through `is_adult`.
 - **Status:** DONE. **Self-rating:** 9/10, proud: yes. Gap: a row whose stored path is unclean shows dashes, with no sign that a path was refused; the name node writes only clean paths (NAME-002.D2), so this is defensive only.
 - **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `fc99916` (lead, on PR #288). Merged.

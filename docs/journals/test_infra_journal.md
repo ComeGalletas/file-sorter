@@ -884,7 +884,7 @@ references or host paths here. Use hashes.
 
 - **Tests:** `tests/unit/gate/test_gate_5_checks.py` 50 passed (the acceptance test); `tests/db/gate/test_gate_5_runner.py` 6 passed, in this desk's own compose project. The pre-push default tiers run at push. No gpu tier (nothing in `models/` or `prompts/`). The real `make gate-5` was not run: it needs Ollama and the GPU, and the lead has not given a go.
 - **What it does:** `measure()` builds a fresh migrated schema and a temp results tree, writes 500 synthetic working copies, seeds the ledger at `classified` (one synthetic topic category per template, pinned through `template_assignments`), runs the real caption node and then the real name node, and judges the proposed names. The captions come from an in-script transport that decodes the working copy's colour and answers with that row's synthetic caption, built in memory only. The entity rule goes to live Ollama, or to a test's transport.
-- **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
+- **Decisions applied:** the lead's answers 1 to 3 on #263 (provisional; **confirmed by the human**, 2026-12-08). The interface posted on #263 holds: `python scripts/gate_5.py [--detail]`, `db-test` only, no `APP_DB_DSN`, no Makefile change.
 - **Found while building:** the draw planted four-word phone numbers in `subject`, and the caption client accepts one to three words (R-CAP-1), so 9 of 500 rows went unanswered and the run failed with "did not make 500 names". The draw now uses the one- and two-word phone forms for a subject plant. No other draw moved.
 - **Review findings from #272:** 1 and 2 fixed in .1.3.1. Finding 3 (a very short local `literal` can false-FAIL through the separator-tolerant matcher) is still open for the real run at G1. Real-name rendering already matches the name node's re-run (`sanitize_text` with `FILENAME`, all rules, the same entity callable).
 - **#289 review (lead):** finding 1 fixed in .1.3.5 (route on `images`); finding 2 fixed in .1.3.6 (`check_served`: all 500 captions served exactly once, else a fixed-text run error; unit 52 and db 7 passed). Finding 3 (compare the planted-value test against the real `sanitize.yaml` by hash) is left out: optional, and the real file is the lead's at G1.
@@ -924,7 +924,7 @@ references or host paths here. Use hashes.
 - **Acceptance test:** 4 tests, tier `db`, no skip. With the old fixtures put back, the two that run against a lock held on the shared database fail (`RunLockedError`; one database for two fixtures); with the fix all pass.
 - **Tests:** `make test` 3316 passed (3312 before, plus 4 new). `make lint` clean. No gpu, gate or Ollama run.
 - **Timing:** `make test` 303.3 s before, 310.8 s after (+2.5%, one `create database` per module and session).
-- **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs).
+- **Leftover databases (TST-017.D4, provisional, lead):** no sweep at startup, since it could drop a database another live run is using. After a killed run, drop one by hand with `drop database "fs_<uuid>" with (force)`, or take the project's `db-test` down (it is throwaway, on tmpfs). **Confirmed by the human** (2026-12-08).
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap is that the other `db`-tier modules that make their own schema on the shared database (`tests/db/ledger/test_*_migration.py`, the CLI tests) still share it; none of them takes the run lock or calls `run(...)`, so they cannot collide on it.
 - **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `5e84255` (lead, on PR #292). Merged.
@@ -961,7 +961,7 @@ references or host paths here. Use hashes.
 
 ## TST-018 — Confirmed reading
 
-- **TST-018.D1 — judge the stem, minus an allow-listed extension only** (lead, 2026-12-05; a clear bug fix in the gate runner, listed for the human). `files.ext` is copied from the source suffix at ingest, but a row is only named when that suffix is one of the fixed `IMAGE_EXTENSIONS`. So the extension can't carry content. `judged_stem()` drops a final suffix only when it is in that set, and any other suffix stays judged (the check fails safe). A unit test pins the ingest side.
+- **TST-018.D1 — judge the stem, minus an allow-listed extension only** (lead, 2026-12-05; a clear bug fix in the gate runner, listed for the human). `files.ext` is copied from the source suffix at ingest, but a row is only named when that suffix is one of the fixed `IMAGE_EXTENSIONS`. So the extension can't carry content. `judged_stem()` drops a final suffix only when it is in that set, and any other suffix stays judged (the check fails safe). A unit test pins the ingest side. **Confirmed by the human** (2026-12-08).
 
 ## TST-018 — Tasks
 
