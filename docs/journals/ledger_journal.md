@@ -326,7 +326,7 @@ references or host paths here. Use hashes.
 - Migration `0008` (revises `0007`, the single head) adds the two tables:
   - `naming_templates`: the name CHECK (`^[a-z][a-z0-9-]{0,31}$`), a unique name, and the template CHECK (1–200 characters, not blank, one line: no C0 control, DEL, NEL, LS or PS);
   - `template_assignments`: the scope CHECK, `(scope = 'global') = (category_id is null)`, a unique `category_id`, and a partial unique index for at most one global row. Its FKs cascade from `categories` and restrict on `naming_templates`.
-- Seeds: the six built-ins (`builtin = true`), frozen in the file from NAME-001.D1/D2, plus one global assignment to `descriptive`, as the lead approved on #257 (DB-009.D1, provisional; **confirmed by the human**, 2026-12-08). Built-ins stay mutable in the schema; CLI-010 refuses changes to them (DB-009.D2, provisional).
+- Seeds: the six built-ins (`builtin = true`), frozen in the file from NAME-001.D1/D2, plus one global assignment to `descriptive`, as the lead approved on #257 (DB-009.D1, provisional; **confirmed by the human**, 2026-12-08). Built-ins stay mutable in the schema; CLI-010 refuses changes to them (DB-009.D2, provisional; **confirmed by the human**, 2026-12-08).
 - The downgrade drops both tables.
 - ORM: `NamingTemplate` and `TemplateAssignment`. Neither `__repr__` shows a template's name or text.
 - `test_runs_migration.py` now checks for a single head, not head = `0007`. It also dropped its `alembic_version` row check at head (it pinned `0007`). That check now lives in `test_templates_migration.py` (`0008`). Its downgrade test still checks the row at `0006` (#268 review).
