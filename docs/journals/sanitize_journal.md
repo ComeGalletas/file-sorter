@@ -589,6 +589,57 @@ Decisions:
 
 ## SAN-007 — Tasks
 
-- [ ] SAN-007.1 — Find why the no-entity false redaction moved from its baseline, and cut the over-redaction the human found (SAN-007.D2, D3) · #316 · ML · acceptance: `eval/entity_eval.py` on the MOD-001.D3 draws, plus the gpu tier
+- [x] SAN-007.1 — Find why the no-entity false redaction moved from its baseline, and cut the over-redaction the human found (SAN-007.D2, D3) · #316 · ML · acceptance: `eval/entity_eval.py` on the MOD-001.D3 draws, plus the gpu tier
+  - [x] SAN-007.1.1 — `--plain-only` and `--show-flagged` in `eval/entity_eval.py` (`d97623d`)
+  - [x] SAN-007.1.2 — synthetic title and ordinary-word no-entity cases in `eval/data/entity_titles.yaml`, scored apart (`abf68e6`)
+  - ~~SAN-007.1.3~~ not shipped: candidate prompt `sanitize_entity_v3`, measured on #316; a committed recall case failed (Results)
+  - ~~SAN-007.1.4~~ not shipped: gpu title cases, which fail on v2 as well; kept with .1.3 on a local branch
+  - ~~SAN-007.1.5~~ not shipped: the revised v3 wording; the same recall case still failed
 
 ## SAN-007 — Results
+
+### SAN-007.1 (worker: ml)
+
+- **Diagnosis (SAN-007.D1), synthetic strings only:**
+  - The 30 committed plain strings ran under four option sets through `--plain-only --prompt-file`: current; without `num_ctx`; `num_predict` 512; and MOD-001.2.12's options (512, no `num_ctx`, no cap). **All four gave 3%**, flagging the same string, `wedding_reception_dance_12` (`wedding`, `reception`, `dance` as LOCATION).
+  - A static diff since `b3b5367` (the 0.0% on record) rules out the prompt text, the eval data, the client and the Ollama image 0.35.1.
+  - `qwen3-vl:8b`, now digest `9cf69da2b16d`, was re-pulled after MOD-001's eval. The cause is the model blob or GPU numerics on the box, not the code. The old digest was never recorded, so this can't be proven.
+- **Built:** `d97623d` SAN-007.1.1 and `abf68e6` SAN-007.1.2.
+  - The title data is a separate file, so gate 2's `entity_synthetic.yaml` stays as it is.
+  - Invented coinages only, each in a pattern with a context word. Every fourth string is capitalised ordinary words, and a person-beside-title set guards recall.
+  - Two new rates, scored apart: `false_redaction_titles` and `recall_beside_titles`.
+- **Candidates (SAN-007.D3, not shipped):**
+  - **First v3 wording:** ORG drops "brand"; a common word for a kind of place or event is not a LOCATION; character, game, film, show, book, song, product and brand names are not entities; ordinary words are never entities; the invented-word rule yields to a marked title.
+  - **Revised v3:** drops the LOCATION sentence, narrows the ordinary-words line to words not part of a name, and returns the invented-word rule to v2's wording plus one clause for marked titles.
+  - Both wordings are quoted in full in PR #323. Their examples and cue words appear nowhere in the eval data.
+- **Eval, whole percentages (same build; v2 from `origin/main` via `--prompt-file`):**
+
+  | run | recall | no-entity false redaction | title false redaction | recall beside titles |
+  | --- | --- | --- | --- | --- |
+  | v2, seed 20311 n 50 | 100% | 3% | 98% | 100% |
+  | v3 first, seed 20311 n 50 | 100% | 0% | 78% | 100% |
+  | v3 revised, seed 20311 n 50 | 100% | 0% | 88% | 100% |
+  | v2, seed 2 n 150 (held out) | 99% | 3% | 97% | 100% |
+  | v3 first, held out | 99% | 0% | 65% | 100% |
+  | v3 revised, held out | 99% | 0% | 91% | 100% |
+
+  - `cut_off_all_calls` and `errors_all_calls` now include the title and beside-title calls, so they aren't comparable with the MOD-001.D3 runs. The `errors` row (the seeded and plain calls only) still is.
+  - After the PR #323 privacy audit, three coinages in `eval/data/entity_titles.yaml` were swapped for new ones: one character name matched a real meme name, and two brand names were replaced to be safe. The numbers above were measured before the swap and haven't been re-run. Those strings' rows could differ slightly on a re-run.
+- **Acceptance file, live (the bar: every committed recall case passes):**
+  - **v3 first: 33 passed, 5 failed.** `trip.to.Vrollmark.Bay.with.Tavrelle.Druvel` lost `Bay` and `Druvel`, and the lowercase unspaced run came back empty (fail open).
+  - **v3 revised: 34 passed, 4 failed.** The unspaced run passes again, but `Vrollmark.Bay` still fails.
+  - So neither candidate ships. The lead stopped the work there (#316). `Vrollmark.Bay` has now broken under three different added lines (SAN-006's placeholder line and both v3 wordings).
+- **Tests:**
+  - `tests/unit/eval`: 48 passed. Lint clean.
+  - The pre-push at `abf68e6` passed every gate: default 3472 passed, 69 deselected; no gpu tier; acceptance 31 (live, v2).
+- **Status: DONE_WITH_CONCERNS.**
+  1. **(medium) SAN-007.D3 can't be met by prompt wording on this model without losing a committed recall case.** Each follow-up is a new ID and the human's call:
+     - a filter in Pipeline's sanitize step with a local, git-ignored allow-list of title words;
+     - accepting the title spans;
+     - a different text model.
+  2. **(low) The baseline moved with the model blob,** and the digest was never recorded. Follow-up: record the text model's digest at `make models` or in the journal.
+- **Self-rating 6/10, proud: partly.**
+  - The diagnosis is solid, and the eval now measures the over-redaction.
+  - Gaps:
+    - no shippable fix for the title over-redaction (-3);
+    - the blob can't be proven, for lack of the old digest (-1).
