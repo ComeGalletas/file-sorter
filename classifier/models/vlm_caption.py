@@ -83,8 +83,6 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
             return CAPTION_EMPTY
         if not isinstance(raw_tags, list):
             return TAGS_SHAPE
-        if len(raw_tags) > MAX_TAGS:
-            return TAGS_COUNT
         tags: list[str] = []
         for raw in raw_tags:
             tag = _one_line(raw)
@@ -92,6 +90,8 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
                 return TAGS_SHAPE
             if tag:  # CAP-003.1.3 (provisional): an empty tag is dropped, not a failed answer
                 tags.append(tag)
+        if len(tags) > MAX_TAGS:  # counted after the drop (PR #325 review)
+            return TAGS_COUNT
         return CaptionAnswer(
             subject=subject,
             detail=detail,

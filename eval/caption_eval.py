@@ -16,8 +16,10 @@ retry), and the subject word counts of answered calls. No caption text is ever p
 database read-only (DSN from `APP_DB_DSN`, passed with `-e`), takes the rows that ended
 `caption_vlm_unanswered`, re-captions their sanitized working copies under
 `<results_root>/.work/`, and prints one line per row: the short hash, the frame count and the
-cause codes. It runs in the `app` container, which mounts the results folder. The file name hint
-is cleared when a row is marked as an error, so these calls run without one.
+cause codes, and no totals; a fixed `no matching rows` when there are none. `mark_error`
+keeps `files.branch`, so the safe-branch filter holds. It runs in the `app` container, which
+mounts the results folder. The file name hint is cleared when a row is marked as an error, so
+these calls run without one.
 
     docker compose run --rm -e APP_DB_DSN app python eval/caption_eval.py --from-ledger
 """
@@ -197,21 +199,20 @@ def from_ledger(client: OllamaClient, model: str) -> None:
     if not dsn:
         raise SystemExit("APP_DB_DSN is not set: pass it with -e at run time")
     work = Path("/results") / WORK_DIR
-    totals: Counter[str] = Counter()
+    matched = False
     for source_hash, ext in _ledger_rows(dsn):
+        matched = True
         try:
             frames = open_working_frames(work, source_hash, ext)
         except WorkingCopyUnreadable:
             print(f"{source_hash[:8]} unreadable")
-            totals["unreadable"] += 1
             continue
         ok, codes, _ = run_one(client, model, frames, None)
         n_frames = getattr(frames, "n_frames", 1)
         outcome = "answered" if ok else "unanswered"
         print(f"{source_hash[:8]} frames {n_frames} {outcome} {' '.join(codes)}")
-        totals["answered" if ok else "unanswered"] += 1
-        totals.update(codes)
-    print("totals: " + ", ".join(f"{k} {v}" for k, v in sorted(totals.items())))
+    if not matched:
+        print("no matching rows")  # fixed text, no count (PR #325 review)
 
 
 def main(argv: list[str] | None = None) -> int:

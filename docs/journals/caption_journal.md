@@ -173,9 +173,10 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 ## CAP-003 — Tasks
 
 - [x] CAP-003.1 — Find why safe-branch captions end unanswered, and fix it (CAP-003.D1) · #320 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
-  - [x] CAP-003.1.1 — a fixed cause code per failed VLM attempt, `VlmUnanswered.causes`, and `OllamaBadAnswer` (`04b8a55`)
-  - [x] CAP-003.1.2 — the diagnosis script `eval/caption_eval.py`, synthetic mode and the human's local `--from-ledger` (`a9c4aa7`)
-  - [x] CAP-003.1.3 — a 4+ word subject keeps its first three words; empty tags are dropped (provisional, listed for the human)
+  - [x] CAP-003.1.1 — a fixed cause code per failed VLM attempt, `VlmUnanswered.causes`, and `OllamaBadAnswer` (`30991c5`)
+  - [x] CAP-003.1.2 — the diagnosis script `eval/caption_eval.py`, synthetic mode and the human's local `--from-ledger` (`0c68acb`)
+  - [x] CAP-003.1.3 — a 4+ word subject keeps its first three words; empty tags are dropped (provisional, listed for the human) (`a61b3e4`)
+  - [x] CAP-003.1.4 — PR #325 review and privacy fixes: the tag count after the drop, `--from-ledger` per-row lines only and a fixed `no matching rows`, journal wording and hashes (this commit)
 
 ## CAP-003 — Results
 
@@ -185,14 +186,14 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - `caption_vlm_unanswered` is raised after two failed attempts: temperature 0, then the retry at 0.3.
   - An attempt failed on any of six causes, and the code couldn't tell them apart: a missing field, an empty or 4+ word subject, an empty caption, a bad or too-long tag list or an empty tag, a cut-off, or a bad JSON answer.
 - **Built:**
-  - `04b8a55` CAP-003.1.1:
+  - `30991c5` CAP-003.1.1:
     - Each failed attempt now leaves a fixed code on `VlmUnanswered.causes`: `missing_field`, `subject_empty`, `caption_empty`, `tags_shape`, `tags_count`, `cut_off`, `bad_answer`, `ollama_error`, or `rejected` for classify's checks.
     - `bad_answer` comes from the new `OllamaBadAnswer`, still an `OllamaError`.
     - Codes only, never answer text. The registered reason and the graph are unchanged.
-  - `a9c4aa7` CAP-003.1.2: `eval/caption_eval.py`.
-  - CAP-003.1.3: the provisional default (lead, #320, listed for the human).
+  - `0c68acb` CAP-003.1.2: `eval/caption_eval.py`.
+  - `a61b3e4` CAP-003.1.3: the provisional default (lead, #320, listed for the human).
     - A subject of 4+ words keeps its first three words, which still meets R-CAP-1.
-    - An empty tag is dropped instead of failing the answer.
+    - An empty tag is dropped instead of failing the answer, and the 8-tag limit counts the tags left after the drop (CAP-003.1.4).
     - A non-text tag still fails, as `tags_shape`.
     - `subject_words` and `empty_tag` are no longer failures, so those codes are gone.
 - **Diagnosis run (synthetic, on the lead's go):**
@@ -201,8 +202,8 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
     - The pictures: flat stills, a 4000×300 and a 300×4000 strip, drawn shapes, a busy 3000×2000 picture, a drawn outdoor scene, printed coined words, and animated images of 3, 12 and 30 frames.
   - **Result:** every call was answered on its first attempt: no cut-off, no bad JSON and no check failure.
   - **Subjects:** 2 words in 31 answers and 3 in 2, close to the 3-word limit even on simple drawings.
-  - The synthetic set therefore doesn't reproduce the failure. A 4+ word subject on richer real pictures is the likeliest cause, and .1.3 covers it whatever the cause.
-  - The lead is offering the human the `--from-ledger` run, on the box only. It prints short hashes and cause codes, and the human reports only which codes appear.
+  - The synthetic set therefore doesn't reproduce the failure. A 4+ word subject is the likeliest cause on real rows, unconfirmed; .1.3 covers it.
+  - The lead is offering the human the `--from-ledger` run, on the box only. It prints per-row lines only (short hash, frame count, outcome, codes), and the human reports only which codes appear.
   - A `cut_off` or `bad_answer` there would be a separate front-matter proposal (§1.7, with an eval run).
 - **Tests:**
   - `tests/unit/models` + `tests/unit/graph` + `tests/unit/eval`: 665 passed. Lint clean.
@@ -214,4 +215,4 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - The failures are now visible and named, and the two likeliest check failures are fixed.
   - Gaps:
     - the cause is unconfirmed on real rows (-2);
-    - the synthetic set can't stand in for real photos (-1).
+    - the synthetic set can't stand in for real rows (-1).

@@ -68,3 +68,12 @@ def test_from_ledger_needs_the_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("APP_DB_DSN", raising=False)
     with pytest.raises(SystemExit, match="APP_DB_DSN"):
         ce.from_ledger(scripted(), "m")
+
+
+def test_from_ledger_prints_a_fixed_line_when_no_row_matches(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("APP_DB_DSN", "postgresql://synthetic")
+    monkeypatch.setattr(ce, "_ledger_rows", lambda dsn: iter(()))
+    ce.from_ledger(scripted(), "m")
+    assert capsys.readouterr().out == "no matching rows\n"

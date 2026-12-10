@@ -269,6 +269,13 @@ def test_a_long_subject_keeps_its_first_three_words() -> None:
     assert len(seen) == 1
 
 
+def test_the_tag_count_is_checked_after_empty_tags_are_dropped() -> None:
+    client, seen = scripted(reply(tags=[f"t{i}" for i in range(8)] + [" "]))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert len(answer.tags) == 8
+    assert len(seen) == 1
+
+
 def test_empty_tags_are_dropped() -> None:
     client, seen = scripted(reply(tags=["red", "", "  ", "flat"]))
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
