@@ -220,13 +220,11 @@ def test_empty_tags_and_an_empty_detail_are_accepted() -> None:
 BAD_ANSWERS = [
     {"detail": "x", "caption": "x", "tags": []},  # no subject
     reply(subject=""),
-    reply(subject="one two three four"),
     reply(subject=3),
     reply(caption=" "),
     reply(detail=None),
     reply(tags="red"),
     reply(tags=["t"] * 9),
-    reply(tags=["red", ""]),
     reply(tags=["red", 4]),
 ]
 
@@ -247,6 +245,72 @@ def test_two_bad_answers_raise_the_caption_reason_unchained() -> None:
     assert str(caught.value) == UNANSWERED_REASON == "caption_vlm_unanswered"
     assert caught.value.__cause__ is None and caught.value.__context__ is None
     assert len(seen) == 2
+
+
+# CAP-003.1.1: each failed attempt leaves a fixed cause code, never answer text.
+CAUSE_OF_BAD_ANSWER = [
+    ({"detail": "x", "caption": "x", "tags": []}, "missing_field"),
+    (reply(subject=3), "missing_field"),
+    (reply(detail=None), "missing_field"),
+    (reply(subject=""), "subject_empty"),
+    (reply(caption=" "), "caption_empty"),
+    (reply(tags="red"), "tags_shape"),
+    (reply(tags=["t"] * 9), "tags_count"),
+    (reply(tags=["red", 4]), "tags_shape"),
+]
+
+
+# CAP-003.1.3 (provisional, listed for the human): both answered on the first attempt; before,
+# each was rejected and, failing twice, cost the file its caption.
+def test_a_long_subject_keeps_its_first_three_words() -> None:
+    client, seen = scripted(reply(subject="small red square with border"))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.subject == "small red square"
+    assert len(seen) == 1
+
+
+def test_the_tag_count_is_checked_after_empty_tags_are_dropped() -> None:
+    client, seen = scripted(reply(tags=[f"t{i}" for i in range(8)] + [" "]))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert len(answer.tags) == 8
+    assert len(seen) == 1
+
+
+def test_empty_tags_are_dropped() -> None:
+    client, seen = scripted(reply(tags=["red", "", "  ", "flat"]))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.tags == ("red", "flat")
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(("bad", "code"), CAUSE_OF_BAD_ANSWER)
+def test_an_unanswered_error_names_each_attempts_cause(bad: dict, code: str) -> None:
+    client, _ = scripted(bad, bad)
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == (code, code)
+    assert str(caught.value) == UNANSWERED_REASON
+
+
+def test_transport_failures_have_their_own_cause_codes() -> None:
+    cut_off = httpx.Response(200, json={"response": "{", "done_reason": "length"})
+    not_json = httpx.Response(200, json={"response": "not json"})
+    client, _ = scripted(cut_off, not_json)
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("cut_off", "bad_answer")
+    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject=""))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("ollama_error", "subject_empty")
+
+
+def test_cause_codes_quote_nothing_from_the_answer() -> None:
+    client, _ = scripted(reply(**(SECRETS | {"subject": ""})), reply(**(SECRETS | {"caption": ""})))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
+    text = " ".join(caught.value.causes)
+    assert not any(word.lower() in text.lower() for word in ["plorvat", "Qorvexian", HINT])
 
 
 def test_ollama_unavailable_propagates_without_a_retry() -> None:
@@ -274,7 +338,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
-    bad = reply(subject="Qorvexian " * 4, caption=SECRETS["caption"])
+    bad = reply(subject="Qorvexian", caption=SECRETS["caption"], tags="Qorvexian Vrellik")
     client, seen = scripted(bad, bad)
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")

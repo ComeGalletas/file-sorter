@@ -31,7 +31,13 @@ from PIL import Image
 
 from classifier.config import NsfwLevel
 from classifier.models.classify_rules import UNSORTED, VlmAnswer
-from classifier.models.ollama import OllamaClient, OllamaError, OllamaUnavailable
+from classifier.models.ollama import (
+    OllamaBadAnswer,
+    OllamaClient,
+    OllamaCutOff,
+    OllamaError,
+    OllamaUnavailable,
+)
 from classifier.models.prompts import Prompt, load_effective_prompt, neutralize
 
 CLASSIFY_PROMPT = "classify_v1"
@@ -55,7 +61,24 @@ _ERR_ENUM = "a category list is empty or holds a non-text name"
 
 
 class VlmUnanswered(Exception):
-    """The VLM gave no usable answer after one retry. The text is the registered reason."""
+    """The VLM gave no usable answer after one retry. The text is the registered reason.
+
+    `causes` (CAP-003.1.1) holds one fixed code per attempt, in order: a check's `Rejected`
+    code (e.g. `subject_empty`), `rejected` for a check without one, `cut_off`, `bad_answer`
+    or `ollama_error`. Codes
+    only, never answer text, so they may be logged and counted.
+    """
+
+    def __init__(self, reason: str, causes: tuple[str, ...] = ()) -> None:
+        super().__init__(reason)
+        self.causes = causes
+
+
+@dataclass(frozen=True)
+class Rejected:
+    """A check's failed answer, with a fixed code naming the rule it broke (CAP-003.1.1)."""
+
+    code: str
 
 
 class VlmImageError(Exception):
@@ -170,16 +193,18 @@ def run_vlm_call[T](
     system: str,
     schema: dict[str, Any],
     images: list[str],
-    check: Callable[[dict[str, Any]], T | None],
+    check: Callable[[dict[str, Any]], T | Rejected | None],
     reason: str = UNANSWERED_REASON,
 ) -> T:
     """Run the call; one retry at `retry_temperature`; `VlmUnanswered(reason)` after two failures.
 
-    `check` turns the JSON answer into a result, or None for a failed answer. `OllamaUnavailable`
-    propagates at once. Shared by the classify and caption clients (CAP-001.1.2).
+    `check` turns the JSON answer into a result, or `Rejected` / None for a failed answer.
+    `OllamaUnavailable` propagates at once. Shared by the classify and caption clients
+    (CAP-001.1.2). The error carries each attempt's fixed cause code (CAP-003.1.1).
     """
+    causes: list[str] = []
     for options in (prompt.options, prompt.retry_options):
-        result: T | None = None
+        result: T | Rejected | None = None
         try:
             answer = client.generate_json(
                 model,
@@ -194,11 +219,18 @@ def run_vlm_call[T](
             result = check(answer)
         except OllamaUnavailable:
             raise
+        except OllamaCutOff:
+            result = Rejected("cut_off")
+        except OllamaBadAnswer:
+            result = Rejected("bad_answer")
         except OllamaError:
-            result = None
-        if result is not None:
+            result = Rejected("ollama_error")
+        if result is None:
+            result = Rejected("rejected")
+        if not isinstance(result, Rejected):
             return result
-    raise VlmUnanswered(reason)
+        causes.append(result.code)
+    raise VlmUnanswered(reason, tuple(causes))
 
 
 def _check_classify(

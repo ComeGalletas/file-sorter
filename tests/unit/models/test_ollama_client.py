@@ -327,3 +327,18 @@ def test_context_manager_closes_the_client() -> None:
         assert generate(c) == ANSWER
     with pytest.raises(RuntimeError):
         generate(c)
+
+
+# CAP-003.1.1: an answer that is not a JSON object has its own type, still an OllamaError.
+@pytest.mark.parametrize("response", ["not json", "[1, 2]"])
+def test_a_non_object_answer_raises_the_bad_answer_type(response: str) -> None:
+    from classifier.models.ollama import OllamaBadAnswer
+
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"response": response})
+    )
+    client = OllamaClient("http://ollama", transport=transport)
+    with pytest.raises(OllamaBadAnswer) as caught:
+        client.generate_json("m", "p", {"type": "object"}, {}, "5m")
+    assert isinstance(caught.value, OllamaError)
+    assert "not" in str(caught.value) and response not in str(caught.value)

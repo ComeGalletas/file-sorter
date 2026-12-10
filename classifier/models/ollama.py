@@ -59,6 +59,14 @@ class OllamaCutOff(OllamaError):
     """
 
 
+class OllamaBadAnswer(OllamaError):
+    """Ollama answered, but the answer is not a JSON object (CAP-003.1.1).
+
+    The type lets a caller name the cause of a failed call with a fixed code, without matching
+    the message text. It is still an `OllamaError`, and its message is the same fixed text.
+    """
+
+
 @dataclass(frozen=True)
 class LoadedModel:
     """One model Ollama holds in memory, from `/api/ps` (MOD-003.1, R-API-2)."""
@@ -190,9 +198,9 @@ class OllamaClient:
         try:
             answer = json.loads(payload["response"])
         except ValueError:
-            raise OllamaError(f"Ollama's answer is not valid JSON ({where})") from None
+            raise OllamaBadAnswer(f"Ollama's answer is not valid JSON ({where})") from None
         if not isinstance(answer, dict):
-            raise OllamaError(f"Ollama's answer is not a JSON object ({where})")
+            raise OllamaBadAnswer(f"Ollama's answer is not a JSON object ({where})")
         return answer
 
     def loaded_models(self) -> list[LoadedModel] | None:
