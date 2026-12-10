@@ -6,7 +6,8 @@ template, a token value or a name (privacy items 2 and 19).
 
 Grammar: literal text and fields `{name[:width]|filter|filter...}`. Filters are `title`,
 `max=N` and `or=<fallback>`, where the fallback is literal text or one `{token}`
-(NAME-001.D2). Only `seq` takes a `:width`.
+(NAME-001.D2). Only `seq` takes a `:width`. `max=N` cuts at the last word boundary within
+N characters (NAME-004.D1).
 """
 
 from __future__ import annotations
@@ -237,6 +238,34 @@ def normalize(text: str) -> str:
     return _NON_NAME.sub("_", folded.lower()).strip("_")
 
 
+def _is_boundary(char: str) -> bool:
+    """A word boundary: a character `normalize()` turns into `_` (NAME-004.D1).
+
+    It folds to ASCII and nothing it folds to is `[a-z0-9]`, like a space or punctuation. A
+    letter that folds to a letter, or folds away entirely, is not one: it never splits a word.
+    """
+    folded = unicodedata.normalize("NFKD", char).encode("ascii", "ignore").decode("ascii")
+    return bool(folded) and _NON_NAME.fullmatch(folded.lower()) is not None
+
+
+def _cut(value: str, limit: int) -> str:
+    """`|max=N`: the longest head of at most N characters that ends at a word boundary.
+
+    NAME-004.D1: a value of at most N characters is unchanged; trailing separators are
+    dropped; a first word longer than N is still cut at N.
+    """
+    if len(value) <= limit:
+        return value
+    for end in range(limit, 0, -1):  # value[limit] exists: len(value) > limit
+        if _is_boundary(value[end]):
+            head = value[:end]
+            while head and _is_boundary(head[-1]):
+                head = head[:-1]
+            if head:
+                return head
+    return value[:limit]
+
+
 def _when(tokens: Tokens) -> datetime | None:
     # R-NAME-3: the kept EXIF DateTimeOriginal, else the source mtime from ingest.
     return tokens.taken_at if tokens.taken_at is not None else tokens.mtime
@@ -272,7 +301,7 @@ def _field(part: Field, tokens: Tokens) -> str:
             if not value.strip():
                 value = _value(f.arg, tokens) if isinstance(f.arg, Ref) else str(f.arg)
         elif f.kind == "max":
-            value = value[: int(f.arg)]  # type: ignore[arg-type]
+            value = _cut(value, int(f.arg))  # type: ignore[arg-type]  # NAME-004.D1
         else:  # title
             value = value.title()
     return value
