@@ -579,13 +579,16 @@ Decisions:
 - **Details:** the SAN-006.1 eval (#308, synthetic strings only) measured the same rate for v1 and v2, both above MOD-001.D3's. So the baseline has moved since MOD-001, and SAN-006 didn't cause it.
 - **Constraint:** synthetic strings only. A prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). No model tag, threshold or gate change. Not part of M5.
 - **Implements:** R-SAN-3, R-SAN-7.
+- **And then (lead, from the human's failed G1 readability check, 2026-12-10):** the human failed M5's readability spot-check (2026-12-09) on a fresh dry run of the real folder, judged on the box. The main mechanism is over-redaction: the entity check tags ordinary words, and character, game and brand names, as PERSON, ORG or LOCATION, so names turn into chains of placeholder words. SAN-007 moves into M5 (the human, 2026-12-10, through the human's session) and now covers that fix. The aim: false redaction on no-entity text goes down, and recall on the held-out entity draws does not drop. A prompt wording or schema change still comes to the human with the `eval/` numbers before merge (§1.7).
 
 ## SAN-007 — Confirmed reading
 
 - **SAN-007.D1 — diagnose first** (lead, 2026-12-05): the ML desk finds the cause (model, Ollama, client or eval drift) and proposes on #316 before changing anything.
+- **SAN-007.D2 — into M5, with the over-redaction fix** (the human, 2026-12-10, through the human's session): #316 gets the `m5` label and blocks the next readability check. The desk adds synthetic no-entity cases of the kinds the human named (ordinary words; character, game and brand names), with no text from the human's names. Its `eval/` run reports held-out recall and no-entity false redaction for the current prompt and the candidate. Recall must not drop.
+- **SAN-007.D3 — where the line is drawn** (lead, 2026-12-10, provisional, listed for the human): a character, game or brand name is not a person's name, an organization a person belongs to, or a place a person is in, so the entity rule leaves it in the name. A real person's name stays an entity. The desk names any case where this reading and R-SAN-3 pull apart on #316, for the human.
 
 ## SAN-007 — Tasks
 
-- [ ] SAN-007.1 — Find why the no-entity false redaction moved from its baseline · #316 · ML · acceptance: `eval/entity_eval.py` on the MOD-001.D3 draws
+- [ ] SAN-007.1 — Find why the no-entity false redaction moved from its baseline, and cut the over-redaction the human found (SAN-007.D2, D3) · #316 · ML · acceptance: `eval/entity_eval.py` on the MOD-001.D3 draws, plus the gpu tier
 
 ## SAN-007 — Results
