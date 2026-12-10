@@ -36,7 +36,7 @@ import yaml
 
 from classifier.config import load_config
 from classifier.models.ollama import OllamaClient, OllamaCutOff, OllamaError
-from classifier.models.prompts import load_prompt
+from classifier.models.prompts import Prompt, load_prompt
 from classifier.models.text_llm import ENTITY_LABELS, Entity, detect_entities, entity_prompt
 
 DATA = Path(__file__).resolve().parent / "data" / "entity_synthetic.yaml"
@@ -186,18 +186,29 @@ def main(argv: list[str] | None = None) -> int:
         help="load this prompt file instead of the current one, e.g. an older version taken "
         "from git for a before/after baseline (SAN-006.1)",
     )
+    parser.add_argument(
+        "--plain-only",
+        action="store_true",
+        help="run only the no-entity strings and print their false redaction (SAN-007.1.1: a "
+        "quick bisect of the request options)",
+    )
+    parser.add_argument(
+        "--show-flagged",
+        action="store_true",
+        help="print each flagged no-entity string with its spans; these are the committed "
+        "synthetic strings, never a real name (SAN-007.1.1)",
+    )
     args = parser.parse_args(argv)
 
     data = yaml.safe_load(DATA.read_text(encoding="utf-8"))
-    cases = build_cases(data, args.n, args.seed)
     plain = data["no_entity"][: args.no_entity]
+    if args.plain_only:
+        return _plain_only(plain, _load(args.prompt_file), show=args.show_flagged)
+    cases = build_cases(data, args.n, args.seed)
     beside = build_placeholder_cases(cases, args.seed)
     only = build_placeholder_only(len(plain), args.seed)
     model = load_config().models.text_llm
-    if args.prompt_file is not None:
-        prompt = load_prompt(args.prompt_file.stem, args.prompt_file.parent)
-    else:
-        prompt = entity_prompt()
+    prompt = _load(args.prompt_file)
     path = "raw"
     if args.thinking:
         prompt = prompt.model_copy(update={"raw": False, "wrap": None, "num_predict": None})
@@ -221,7 +232,8 @@ def main(argv: list[str] | None = None) -> int:
 
         started = time.monotonic()
         found = [run(c.text) for c in cases]
-        flagged = sum(1 for text in plain if run(text))
+        flagged_spans = [(text, spans) for text in plain if (spans := run(text))]
+        flagged = len(flagged_spans)
         base_calls, base_errors = len(cases) + len(plain), errors
         per_call = (time.monotonic() - started) / base_calls
         found_beside = [run(c.text) for c in beside]
@@ -244,6 +256,42 @@ def main(argv: list[str] | None = None) -> int:
     )
     for key, value in result.items():
         print(f"{key}: {value:.1f}%")
+    if args.show_flagged:
+        _print_flagged(flagged_spans)
+    return 0
+
+
+def _load(prompt_file: Path | None) -> Prompt:
+    if prompt_file is None:
+        return entity_prompt()
+    return load_prompt(prompt_file.stem, prompt_file.parent)
+
+
+def _print_flagged(flagged: list[tuple[str, list[Entity]]]) -> None:
+    for text, spans in flagged:
+        print(f"flagged: {text!r} -> " + ", ".join(f"{e.text!r} {e.label}" for e in spans))
+
+
+def _plain_only(plain: list[str], prompt: Prompt, *, show: bool) -> int:
+    """SAN-007.1.1: only the no-entity strings, for a quick bisect of the request options."""
+    model = load_config().models.text_llm
+    flagged, errors = [], 0
+    with OllamaClient.from_env() as client:
+        for text in plain:
+            try:
+                spans = detect_entities(
+                    text, ENTITY_LABELS, client=client, model=model, prompt=prompt
+                )
+            except OllamaError:
+                errors += 1
+                continue
+            if spans:
+                flagged.append((text, spans))
+    print(f"prompt {prompt.version} · options {prompt.options} · {len(plain)} plain")
+    print(f"false_redaction_no_entity: {100 * len(flagged) / len(plain):.1f}%")
+    print(f"errors: {100 * errors / len(plain):.1f}%")
+    if show:
+        _print_flagged(flagged)
     return 0
 
 

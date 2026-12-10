@@ -56,3 +56,21 @@ def test_is_placeholder() -> None:
         assert ev.is_placeholder(Entity(text, "PERSON"))
     for text in ("Personnel", "Zorvane", "[PERSON] Zorvane", "orgs"):
         assert not ev.is_placeholder(Entity(text, "PERSON"))
+
+
+def test_print_flagged_names_each_string_and_span(capsys) -> None:
+    ev._print_flagged([("snow day 2031", [Entity("snow", "LOCATION")])])
+    assert capsys.readouterr().out == "flagged: 'snow day 2031' -> 'snow' LOCATION\n"
+
+
+def test_load_without_a_file_is_the_current_prompt() -> None:
+    from classifier.models.text_llm import entity_prompt
+
+    assert ev._load(None) == entity_prompt()
+
+
+def test_load_reads_an_older_version_from_a_file(tmp_path: Path) -> None:
+    src = (REPO / "prompts" / "sanitize_entity_v2.md").read_text(encoding="utf-8")
+    old = tmp_path / "sanitize_entity_v2.md"
+    old.write_text(src.replace("num_ctx: 4096\n", ""), encoding="utf-8")
+    assert ev._load(old).num_ctx is None
