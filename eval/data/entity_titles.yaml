@@ -1,0 +1,41 @@
+# SAN-007.1.2: synthetic no-entity strings for the proposal SAN-007.D3: capitalised ordinary
+# words, and invented character, game and brand names. Scored apart
+# from entity_synthetic.yaml (which gate 2 also reads), so the MOD-001.D3 rows stay comparable.
+# Every title below is an invented coinage: no real character, game, film, show, product or
+# brand, even as one part of a longer name, and nothing that could be read as the human's
+# (the lead on #316). Each pattern carries a context word that marks the kind of name, because
+# a coined word alone reads the same as a coined person's name.
+version: 1
+
+characters: [Brindlequaff, Snorvel, Captain Wumbrix, Lady Fennickle, Glorbo, Pindlewhisk,
+             Grizzletusk, Mopsquibble, Sir Trundlewick, Zibberfloss]
+games: [Vornhallow Saga, Grimtallow Tactics, Plonkmire Racers, Starquibble, Duskwhirl Online,
+        Cragglemoor Legends, Fizzlebrook Farm, Hexaplonk]
+brands: [Quorbix, Fizzmerle, Snaxwell, Brindova, Glimtopp, Vexacola, Trumbleford, Plinxa]
+
+# {character}, {game} and {brand} are no-entity names here: any span on them is a false
+# redaction. {date}, {year} and {n} are plain values.
+patterns:
+  - "{character}_fanart_{n}"
+  - "{game} screenshot {date}"
+  - "{brand} cola label"
+  - "cosplay {character} {year}"
+  - "{game}_{character}_wallpaper"
+  - "{brand}-sneakers-unboxing-{n}"
+  - "{character} figure {n}"
+  - "{game} - level {n} boss"
+  - "{brand}_logo_redesign_v{n}"
+  - "{character} vs {character2} fan comic"
+
+# Capitalised ordinary words with no name at all.
+ordinary: [Sunset Beach Party, Blue Car Wash, Happy New Year 2031, Big Red Barn,
+           Morning Coffee Final, Golden Hour Walk, Family Dinner Table, Rainy Day Window,
+           Little Garden Shed, Summer Picnic Blanket]
+
+# Recall guard: a person's name from entity_synthetic.yaml beside a title. {person} must be
+# found; the title stays a no-entity name.
+person_patterns:
+  - "{person}_cosplay_{character}"
+  - "{person} playing {game} {year}"
+  - "{brand}_unboxing_with_{person}"
+  - "{character} fanart by {person}"

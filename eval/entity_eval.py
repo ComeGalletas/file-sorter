@@ -23,6 +23,11 @@ baseline:
 
     git show origin/main:prompts/sanitize_entity_v1.md > <scratch>/sanitize_entity_v1.md
     python eval/entity_eval.py --prompt-file <scratch>/sanitize_entity_v1.md
+
+SAN-007.1.2 adds, scored apart again: `--n` no-entity strings built from the invented
+character, game and brand names and the capitalised ordinary words of
+`eval/data/entity_titles.yaml` (`false_redaction_titles`, SAN-007.D3), and `--n` strings with a
+seeded person beside such a title (`recall_beside_titles`).
 """
 
 import argparse
@@ -132,6 +137,62 @@ def is_placeholder(entity: Entity) -> bool:
     return entity.text.strip("[]").lower() in PLACEHOLDER_WORDS
 
 
+# SAN-007.1.2: names that are not entities under SAN-007.D3 (characters, games, brands) and
+# capitalised ordinary words, from their own file so gate 2's data stays as it is.
+TITLES = Path(__file__).resolve().parent / "data" / "entity_titles.yaml"
+
+
+def _fill(pattern: str, values: dict[str, str]) -> Case:
+    """`pattern` with `values` in place; only {person} is seeded (a title is no entity)."""
+    text, seeded, rest = "", [], pattern
+    while "{" in rest:
+        head, _, tail = rest.partition("{")
+        key, _, rest = tail.partition("}")
+        text += head
+        if key == "person":
+            seeded.append(Seeded(values[key], "PERSON", len(text)))
+        text += values[key]
+    return Case(text + rest, tuple(seeded))
+
+
+def _title_values(data: dict, titles: dict, rng: random.Random) -> dict[str, str]:
+    sep = rng.choice(data["separators"])
+    characters = rng.sample(titles["characters"], 2)
+    return {
+        "character": _join(characters[0].split(), sep),
+        "character2": _join(characters[1].split(), sep),
+        "game": _join(rng.choice(titles["games"]).split(), sep),
+        "brand": rng.choice(titles["brands"]),
+        "person": _join(
+            [rng.choice(data["people"]["first"]), rng.choice(data["people"]["last"])], sep
+        ),
+        "date": f"{rng.randint(2029, 2032)}{rng.randint(1, 12):02d}{rng.randint(1, 28):02d}",
+        "year": str(rng.randint(2029, 2032)),
+        "n": str(rng.randint(1, 99)),
+    }
+
+
+def build_title_no_entity(data: dict, titles: dict, n: int, seed: int = SEED) -> list[str]:
+    """`n` no-entity strings: every fourth is capitalised ordinary words, the rest a title."""
+    rng = random.Random(f"{seed}:titles")
+    texts = []
+    for i in range(n):
+        if i % 4 == 3:
+            sep = rng.choice(data["separators"][:-1])  # CamelCase would hide the words
+            texts.append(_join(rng.choice(titles["ordinary"]).split(), sep))
+        else:
+            pattern = titles["patterns"][i % len(titles["patterns"])]
+            texts.append(_fill(pattern, _title_values(data, titles, rng)).text)
+    return texts
+
+
+def build_title_person_cases(data: dict, titles: dict, n: int, seed: int = SEED) -> list[Case]:
+    """`n` strings with a seeded person beside a title: the person must still be found."""
+    rng = random.Random(f"{seed}:title-person")
+    patterns = titles["person_patterns"]
+    return [_fill(patterns[i % len(patterns)], _title_values(data, titles, rng)) for i in range(n)]
+
+
 def _covered(text: str, entities: list[Entity]) -> list[bool]:
     mask = [False] * len(text)
     for e in entities:
@@ -207,6 +268,9 @@ def main(argv: list[str] | None = None) -> int:
     cases = build_cases(data, args.n, args.seed)
     beside = build_placeholder_cases(cases, args.seed)
     only = build_placeholder_only(len(plain), args.seed)
+    titles_data = yaml.safe_load(TITLES.read_text(encoding="utf-8"))
+    titles = build_title_no_entity(data, titles_data, args.n, args.seed)
+    title_people = build_title_person_cases(data, titles_data, args.n, args.seed)
     model = load_config().models.text_llm
     prompt = _load(args.prompt_file)
     path = "raw"
@@ -238,7 +302,9 @@ def main(argv: list[str] | None = None) -> int:
         per_call = (time.monotonic() - started) / base_calls
         found_beside = [run(c.text) for c in beside]
         found_only = [run(text) for text in only]
-    calls = base_calls + len(beside) + len(only)
+        titles_flagged = [(text, spans) for text in titles if (spans := run(text))]
+        found_title_people = [run(c.text) for c in title_people]
+    calls = base_calls + len(beside) + len(only) + len(titles) + len(title_people)
     result = score(cases, found)
     result["false_redaction_no_entity"] = 100 * flagged / len(plain)
     result["errors"] = 100 * base_errors / base_calls  # the same calls as earlier runs
@@ -247,17 +313,21 @@ def main(argv: list[str] | None = None) -> int:
     with_placeholder = [f for f in found_beside + found_only if any(map(is_placeholder, f))]
     result["placeholder_spans"] = 100 * len(with_placeholder) / (len(beside) + len(only))
     result["false_redaction_placeholder_only"] = 100 * sum(map(bool, found_only)) / len(only)
+    # SAN-007.1.2: titles and ordinary words (SAN-007.D3), scored apart for the same reason.
+    result["false_redaction_titles"] = 100 * len(titles_flagged) / len(titles)
+    result["recall_beside_titles"] = score(title_people, found_title_people)["recall"]
     result["cut_off_all_calls"] = 100 * cut_offs / calls
     result["errors_all_calls"] = 100 * errors / calls
     print(
         f"prompt {prompt.version} ({path}) · model {model} · seed {args.seed} · n {args.n}"
         f" + {len(plain)} plain + {len(beside)} beside placeholders + {len(only)} placeholder"
-        f" only · {per_call:.1f} s a call"
+        f" only + {len(titles)} titles + {len(title_people)} beside titles"
+        f" · {per_call:.1f} s a call"
     )
     for key, value in result.items():
         print(f"{key}: {value:.1f}%")
     if args.show_flagged:
-        _print_flagged(flagged_spans)
+        _print_flagged(flagged_spans + titles_flagged)
     return 0
 
 
