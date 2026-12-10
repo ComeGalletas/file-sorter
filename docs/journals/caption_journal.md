@@ -156,3 +156,22 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **Found, not fixed here:** a caption error whose reason is `classify_working_copy_unreadable` (the caption node reuses classify's reason) makes the run record fail with `CountsShapeError`, because `errored_classify_working_copy_unreadable` is over the 32-character count-field limit. A caption-specific reason would fit. Reported to the lead for its own ID.
 - **Status:** DONE_WITH_CONCERNS (the concern above). **Self-rating:** 8/10, proud: yes. Gaps: the working-copy-unreadable caption path stays broken until its own task (-1); the plant check covers caption and subject, not tags (-1).
 - **Reviewer / Privacy auditor:** APPROVE (full `reviewer`) / PASS, at `92f21ea` (lead, on PR #290). Merged. The concern is filed as PIPE-003 (#291), which also covers `sanitize_entity_unavailable` in the caption and name nodes.
+
+---
+
+## CAP-003 — Requirement (lead, from the human's failed G1 readability check, 2026-12-10)
+
+- **Objective:** know why some safe-branch images end `caption_vlm_unanswered`, and fix it if the client or prompt causes it.
+- **Details:** in the human's real dry run (2026-12-09), some safe-branch rows end with the fixed reason `caption_vlm_unanswered` (`classifier/models/vlm_caption.py`), so they get no name.
+- **Constraint:** diagnose with synthetic images and strings first; never a real image in a test, issue or PR. No model tag, threshold or gate change. A prompt wording change is hand-tuned (CLAUDE.md §1.7): it comes to the human with an `eval/` run before merge.
+- **Implements:** R-CAP-1, R-CAP-3.
+
+## CAP-003 — Confirmed reading
+
+- **CAP-003.D1 — diagnose first** (lead, 2026-12-10). The ML desk finds which check rejects the answer (for example the 1–3 word `subject` of R-CAP-1, the tag count, a JSON parse, a cut-off at `num_predict`) on synthetic inputs, and proposes the fix on the issue before changing code or prompts.
+
+## CAP-003 — Tasks
+
+- [ ] CAP-003.1 — Find why safe-branch captions end unanswered, and fix it (CAP-003.D1) · #320 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+
+## CAP-003 — Results
