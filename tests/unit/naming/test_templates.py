@@ -229,6 +229,43 @@ def test_descriptive_caps_detail_at_40() -> None:
     assert go(BUILTINS["descriptive"], row) == "zhyndel_vorp_" + "x" * 39 + "y_012"
 
 
+# --- NAME-004.D1: |max=N cuts at the last word boundary within N ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("detail", "limit", "kept"),
+    [
+        pytest.param("plimmer krandle quorb", 12, "plimmer", id="cut-at-last-boundary"),
+        pytest.param("plimmer krandle quorb", 15, "plimmer_krandle", id="boundary-right-at-n"),
+        pytest.param("plimmer krandle", 15, "plimmer_krandle", id="exact-fit-unchanged"),
+        pytest.param("plimmer", 40, "plimmer", id="short-unchanged"),
+        pytest.param("plimmer, -- krandle", 12, "plimmer", id="trailing-separators-dropped"),
+        pytest.param("plimmerkrandlequorb", 8, "plimmerk", id="first-word-longer-than-n"),
+        pytest.param("  plimmerkrandle", 6, "plim", id="only-leading-boundary"),
+        pytest.param("zhýndél vorp", 9, "zhyndel", id="accented-letters-are-not-boundaries"),
+        pytest.param("plimmér vorp", 9, "plimmer", id="combining-mark-not-boundary"),
+        pytest.param("qor漢vex plim", 9, "qorvex", id="folded-away-letter-not-boundary"),
+        pytest.param("plimmer krandle", 10, "plimmer", id="nbsp-is-a-boundary"),
+        pytest.param("plimmer_krandle_quorb", 18, "plimmer_krandle", id="underscore-boundary"),
+    ],
+)
+def test_max_cuts_at_a_word_boundary(detail: str, limit: int, kept: str) -> None:
+    assert go(f"{{detail|max={limit}}}", tokens(detail=detail)) == kept
+
+
+def test_descriptive_ends_on_a_whole_word_then_seq() -> None:
+    # The failed readability check (NAME-004): never a word cut in half before `{seq}`.
+    detail = "a plimmer beside the krandle under the quorbish vexwood"  # 55 characters
+    out = go(BUILTINS["descriptive"], tokens(detail=detail))
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the_001"
+
+
+def test_max_then_or_and_title_then_max() -> None:
+    row = tokens(reference="   ", subject="zhyndel vorp quell")
+    assert go("{reference|max=2|or=plonk}", row) == "plonk"  # the cut value is blank
+    assert go("{subject|title|max=14}", row) == "zhyndel_vorp"
+
+
 def test_reference_falls_back_to_subject_while_empty() -> None:
     # NAME-001.D2 / R-NAME-7: {reference} is empty until M6, so `|or={subject}` renders.
     assert go(BUILTINS["reference"], tokens(seq=3)) == "zhyndel_vorp_003"
