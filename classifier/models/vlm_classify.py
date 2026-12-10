@@ -64,7 +64,8 @@ class VlmUnanswered(Exception):
     """The VLM gave no usable answer after one retry. The text is the registered reason.
 
     `causes` (CAP-003.1.1) holds one fixed code per attempt, in order: a check's `Rejected`
-    code, `rejected` for a check without one, `cut_off`, `bad_answer` or `ollama_error`. Codes
+    code (e.g. `subject_empty`), `rejected` for a check without one, `cut_off`, `bad_answer`
+    or `ollama_error`. Codes
     only, never answer text, so they may be logged and counted.
     """
 

@@ -61,11 +61,9 @@ def _one_line(value: Any) -> str | None:
 # CAP-003.1.1: the fixed code of each rule an answer can break, carried by `VlmUnanswered.causes`.
 MISSING_FIELD = Rejected("missing_field")
 SUBJECT_EMPTY = Rejected("subject_empty")
-SUBJECT_WORDS = Rejected("subject_words")
 CAPTION_EMPTY = Rejected("caption_empty")
 TAGS_SHAPE = Rejected("tags_shape")
 TAGS_COUNT = Rejected("tags_count")
-EMPTY_TAG = Rejected("empty_tag")
 
 
 def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]:
@@ -78,8 +76,9 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
             return MISSING_FIELD
         if not subject:
             return SUBJECT_EMPTY
-        if len(subject.split(" ")) > MAX_SUBJECT_WORDS:
-            return SUBJECT_WORDS
+        # CAP-003.1.3 (provisional, listed for the human): a longer subject keeps its first
+        # three words, which still meets R-CAP-1, instead of costing the file its caption.
+        subject = " ".join(subject.split(" ")[:MAX_SUBJECT_WORDS])
         if not caption:
             return CAPTION_EMPTY
         if not isinstance(raw_tags, list):
@@ -89,9 +88,10 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
         tags: list[str] = []
         for raw in raw_tags:
             tag = _one_line(raw)
-            if not tag:
-                return EMPTY_TAG
-            tags.append(tag)
+            if tag is None:
+                return TAGS_SHAPE
+            if tag:  # CAP-003.1.3 (provisional): an empty tag is dropped, not a failed answer
+                tags.append(tag)
         return CaptionAnswer(
             subject=subject,
             detail=detail,

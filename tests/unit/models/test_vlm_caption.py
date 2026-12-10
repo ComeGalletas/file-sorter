@@ -220,13 +220,11 @@ def test_empty_tags_and_an_empty_detail_are_accepted() -> None:
 BAD_ANSWERS = [
     {"detail": "x", "caption": "x", "tags": []},  # no subject
     reply(subject=""),
-    reply(subject="one two three four"),
     reply(subject=3),
     reply(caption=" "),
     reply(detail=None),
     reply(tags="red"),
     reply(tags=["t"] * 9),
-    reply(tags=["red", ""]),
     reply(tags=["red", 4]),
 ]
 
@@ -255,13 +253,27 @@ CAUSE_OF_BAD_ANSWER = [
     (reply(subject=3), "missing_field"),
     (reply(detail=None), "missing_field"),
     (reply(subject=""), "subject_empty"),
-    (reply(subject="one two three four"), "subject_words"),
     (reply(caption=" "), "caption_empty"),
     (reply(tags="red"), "tags_shape"),
     (reply(tags=["t"] * 9), "tags_count"),
-    (reply(tags=["red", ""]), "empty_tag"),
-    (reply(tags=["red", 4]), "empty_tag"),
+    (reply(tags=["red", 4]), "tags_shape"),
 ]
+
+
+# CAP-003.1.3 (provisional, listed for the human): both answered on the first attempt; before,
+# each was rejected and, failing twice, cost the file its caption.
+def test_a_long_subject_keeps_its_first_three_words() -> None:
+    client, seen = scripted(reply(subject="small red square with border"))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.subject == "small red square"
+    assert len(seen) == 1
+
+
+def test_empty_tags_are_dropped() -> None:
+    client, seen = scripted(reply(tags=["red", "", "  ", "flat"]))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.tags == ("red", "flat")
+    assert len(seen) == 1
 
 
 @pytest.mark.parametrize(("bad", "code"), CAUSE_OF_BAD_ANSWER)
@@ -287,9 +299,7 @@ def test_transport_failures_have_their_own_cause_codes() -> None:
 
 
 def test_cause_codes_quote_nothing_from_the_answer() -> None:
-    client, _ = scripted(
-        reply(**(SECRETS | {"subject": "one two three four"})), reply(**(SECRETS | {"caption": ""}))
-    )
+    client, _ = scripted(reply(**(SECRETS | {"subject": ""})), reply(**(SECRETS | {"caption": ""})))
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
     text = " ".join(caught.value.causes)
@@ -321,7 +331,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
-    bad = reply(subject="Qorvexian " * 4, caption=SECRETS["caption"])
+    bad = reply(subject="Qorvexian", caption=SECRETS["caption"], tags="Qorvexian Vrellik")
     client, seen = scripted(bad, bad)
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")

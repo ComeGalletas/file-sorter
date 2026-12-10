@@ -45,16 +45,16 @@ def test_pictures_are_pinned_and_cover_each_kind() -> None:
 
 
 def test_an_answered_call_reports_a_failed_first_attempt() -> None:
-    client = scripted(GOOD | {"subject": "one two three four"}, GOOD)
+    client = scripted(GOOD | {"subject": ""}, GOOD)
     ok, codes, words = ce.run_one(client, "m", ce.build_pictures()[0].image, None)
-    assert (ok, codes, words) == (True, ("subject_words",), 2)
+    assert (ok, codes, words) == (True, ("subject_empty",), 2)
 
 
 def test_an_unanswered_call_reports_both_causes() -> None:
     cut_off = httpx.Response(200, json={"response": "{", "done_reason": "length"})
-    client = scripted(cut_off, GOOD | {"tags": ["red", ""]})
+    client = scripted(cut_off, GOOD | {"caption": ""})
     ok, codes, words = ce.run_one(client, "m", ce.build_pictures()[0].image, ce.HINTS["short"])
-    assert (ok, codes, words) == (False, ("cut_off", "empty_tag"), None)
+    assert (ok, codes, words) == (False, ("cut_off", "caption_empty"), None)
 
 
 def test_the_recorder_restores_the_check() -> None:
