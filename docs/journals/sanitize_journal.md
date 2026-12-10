@@ -623,6 +623,8 @@ Decisions:
   | v3 first, held out | 99% | 0% | 65% | 100% |
   | v3 revised, held out | 99% | 0% | 91% | 100% |
 
+  - `cut_off_all_calls` and `errors_all_calls` now include the title and beside-title calls, so they aren't comparable with the MOD-001.D3 runs. The `errors` row (the seeded and plain calls only) still is.
+  - After the PR #323 privacy audit, three coinages in `eval/data/entity_titles.yaml` were swapped for new ones: one character name matched a real meme name, and two brand names were replaced to be safe. The numbers above were measured before the swap and haven't been re-run. Those strings' rows could differ slightly on a re-run.
 - **Acceptance file, live (the bar: every committed recall case passes):**
   - **v3 first: 33 passed, 5 failed.** `trip.to.Vrollmark.Bay.with.Tavrelle.Druvel` lost `Bay` and `Druvel`, and the lowercase unspaced run came back empty (fail open).
   - **v3 revised: 34 passed, 4 failed.** The unspaced run passes again, but `Vrollmark.Bay` still fails.
