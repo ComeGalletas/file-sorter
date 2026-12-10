@@ -248,9 +248,28 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 
 ## NAME-004 — Tasks
 
-- [ ] NAME-004.1 — `|max=N` cuts at the last word boundary within N (NAME-004.D1) · #318 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
+- [x] NAME-004.1 — `|max=N` cuts at the last word boundary within N (NAME-004.D1) · #318 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `e5bad4a`, PR #322
 
 ## NAME-004 — Results
+
+### NAME-004.1 — Pipeline (#318, PR #322)
+
+Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
+
+- **Change:** `_field()` in `classifier/naming/templates.py` runs `|max=N` through a new pure helper, `_cut()` (NAME-004.D1).
+  - A value of at most N characters is unchanged.
+  - A longer value keeps its longest head of at most N characters that ends at a word boundary, then drops trailing separators. A word boundary is a character `normalize()` turns into `_`.
+  - A first word longer than N is still cut at N.
+  - Letters that fold to a letter or fold away entirely are not boundaries.
+
+  N still counts raw characters, and filters still apply left to right. No template text, `max_len` or threshold change.
+- **Acceptance:** `tests/unit/naming/test_templates.py`. 14 new cases, synthetic coinages only. Run on the desk (2026-12-10): the final test file against the `templates.py` from before the change (`a082d0c`) gives 7 failed, 72 passed.
+- **Tests run:** `tests/unit` 2185 passed. Pre-push gate: default tiers 3464 passed, 69 deselected; acceptance 79 passed. Lint clean. No gpu or eval tier: nothing under `models/` or `prompts/` changed.
+- **NAME-004.D2 report** (on #318): with a long detail, `descriptive` reaches `max_len` (120) only if the subject is over about 70 characters. R-CAP-1 limits the subject to three words, with no character limit. `keep-original` can reach the cap with a long original name, but has no `{seq}` to lose. The cap is unchanged. #319's diagnosis checked it: it can truncate `{seq}`, but it isn't the NAME-005 cause.
+- **Review** (PR #322, at `e5bad4a`): Reviewer: APPROVE (full `reviewer`). Privacy auditor: PASS. Two minor, non-blocking notes:
+  1. `_is_boundary` folds one character at a time, so a character that folds to a mix of letters and symbols isn't a boundary. It's rare and errs toward not splitting a word. Not followed up.
+  2. The reviewer traced the "7 fail on the old slice" claim by hand instead of running it. The desk has since run it (Acceptance above).
+- **Status:** DONE. **Self-rating:** 9/10, proud: yes (small task). The gap is review note (1).
 
 ---
 
