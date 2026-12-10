@@ -257,7 +257,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 ## NAME-005 — Requirement (lead, from the human's failed G1 readability check, 2026-12-10)
 
 - **Objective:** every name rendered from a template that has `{seq}` carries its sequence number.
-- **Details:** in the human's real dry run (2026-12-09), some names have no sequence number, mostly names made only of placeholder words, although `descriptive` ends in `{seq:3}`. Some path renders them without it.
+- **Details:** in the human's real dry run (2026-12-09), some names have no sequence number, although `descriptive` ends in `{seq:3}`. Some path renders them without it.
 - **Constraint:** synthetic strings and the scripted text model only. No change to a sanitize rule for file-derived text, a threshold, a prompt or a gate. A change to what the entity rule sees changes R-SAN-7 / R-NAME-5, which is the human's call (DESIGN.md, CLAUDE.md "Sources of truth" 4).
 - **Implements:** R-NAME-5, R-NAME-6, R-SAN-7.
 
