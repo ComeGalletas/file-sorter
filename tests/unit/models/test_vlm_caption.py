@@ -249,6 +249,53 @@ def test_two_bad_answers_raise_the_caption_reason_unchained() -> None:
     assert len(seen) == 2
 
 
+# CAP-003.1.1: each failed attempt leaves a fixed cause code, never answer text.
+CAUSE_OF_BAD_ANSWER = [
+    ({"detail": "x", "caption": "x", "tags": []}, "missing_field"),
+    (reply(subject=3), "missing_field"),
+    (reply(detail=None), "missing_field"),
+    (reply(subject=""), "subject_empty"),
+    (reply(subject="one two three four"), "subject_words"),
+    (reply(caption=" "), "caption_empty"),
+    (reply(tags="red"), "tags_shape"),
+    (reply(tags=["t"] * 9), "tags_count"),
+    (reply(tags=["red", ""]), "empty_tag"),
+    (reply(tags=["red", 4]), "empty_tag"),
+]
+
+
+@pytest.mark.parametrize(("bad", "code"), CAUSE_OF_BAD_ANSWER)
+def test_an_unanswered_error_names_each_attempts_cause(bad: dict, code: str) -> None:
+    client, _ = scripted(bad, bad)
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == (code, code)
+    assert str(caught.value) == UNANSWERED_REASON
+
+
+def test_transport_failures_have_their_own_cause_codes() -> None:
+    cut_off = httpx.Response(200, json={"response": "{", "done_reason": "length"})
+    not_json = httpx.Response(200, json={"response": "not json"})
+    client, _ = scripted(cut_off, not_json)
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("cut_off", "bad_answer")
+    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject=""))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("ollama_error", "subject_empty")
+
+
+def test_cause_codes_quote_nothing_from_the_answer() -> None:
+    client, _ = scripted(
+        reply(**(SECRETS | {"subject": "one two three four"})), reply(**(SECRETS | {"caption": ""}))
+    )
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
+    text = " ".join(caught.value.causes)
+    assert not any(word.lower() in text.lower() for word in ["plorvat", "Qorvexian", HINT])
+
+
 def test_ollama_unavailable_propagates_without_a_retry() -> None:
     client, seen = scripted(httpx.ConnectError)
     with pytest.raises(OllamaUnavailable):

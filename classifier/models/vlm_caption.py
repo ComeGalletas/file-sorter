@@ -23,6 +23,7 @@ from classifier.models.prompts import Prompt, load_effective_prompt
 from classifier.models.vlm_classify import (
     DEFAULT_JPEG_QUALITY,
     DEFAULT_MAX_SIDE,
+    Rejected,
     encode_frames,
     pick_frames,
     run_vlm_call,
@@ -57,23 +58,39 @@ def _one_line(value: Any) -> str | None:
     return _WHITESPACE.sub(" ", value).strip()
 
 
-def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | None]:
-    def check(answer: dict[str, Any]) -> CaptionAnswer | None:
+# CAP-003.1.1: the fixed code of each rule an answer can break, carried by `VlmUnanswered.causes`.
+MISSING_FIELD = Rejected("missing_field")
+SUBJECT_EMPTY = Rejected("subject_empty")
+SUBJECT_WORDS = Rejected("subject_words")
+CAPTION_EMPTY = Rejected("caption_empty")
+TAGS_SHAPE = Rejected("tags_shape")
+TAGS_COUNT = Rejected("tags_count")
+EMPTY_TAG = Rejected("empty_tag")
+
+
+def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]:
+    def check(answer: dict[str, Any]) -> CaptionAnswer | Rejected:
         subject = _one_line(answer.get("subject"))
         detail = _one_line(answer.get("detail"))
         caption = _one_line(answer.get("caption"))
         raw_tags = answer.get("tags")
         if subject is None or detail is None or caption is None:
-            return None
-        if not subject or len(subject.split(" ")) > MAX_SUBJECT_WORDS or not caption:
-            return None
-        if not isinstance(raw_tags, list) or len(raw_tags) > MAX_TAGS:
-            return None
+            return MISSING_FIELD
+        if not subject:
+            return SUBJECT_EMPTY
+        if len(subject.split(" ")) > MAX_SUBJECT_WORDS:
+            return SUBJECT_WORDS
+        if not caption:
+            return CAPTION_EMPTY
+        if not isinstance(raw_tags, list):
+            return TAGS_SHAPE
+        if len(raw_tags) > MAX_TAGS:
+            return TAGS_COUNT
         tags: list[str] = []
         for raw in raw_tags:
             tag = _one_line(raw)
             if not tag:
-                return None
+                return EMPTY_TAG
             tags.append(tag)
         return CaptionAnswer(
             subject=subject,
