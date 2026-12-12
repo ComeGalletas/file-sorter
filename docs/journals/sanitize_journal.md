@@ -669,6 +669,24 @@ Decisions:
 
 ## SAN-008 — Tasks
 
-- [ ] SAN-008.1 — The entity keep list (R-SAN-9; SAN-008.D1 to D4) and its placeholder in `sanitize.example.yaml` · #330 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`
+- [x] SAN-008.1 — The entity keep list (R-SAN-9; SAN-008.D1 to D4) and its placeholder in `sanitize.example.yaml` · #330 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · PR #333 · `fcd04b4` (SAN-008.1.1 schema), `9c1c5b8` (SAN-008.1.2 apply)
 
 ## SAN-008 — Results
+
+### SAN-008.1 (Pipeline desk, PR #333)
+
+- **Built:**
+  - `EntityRule.keep` (`repr=False`, empty by default). Each entry is folded with R-NAME-5's own `normalize()`, imported from `classifier/naming/templates.py`, so the two folds can't drift (D1). An entry that folds to empty fails the load with the fixed text `rules[0].keep: a keep entry folds to empty`: no entry and no index, nothing chained.
+  - `_apply_entities` drops a span whose whole folded text equals a folded entry, before replacement (D1, D2, D4). Every caller goes through it: the sanitize node, the caption sanitize-on-write and the name node's R-SAN-7 re-check.
+  - `sanitize.example.yaml` shows the key with a placeholder.
+  - No run counter for dropped spans was added (D4 leaves it optional), and nothing logs one.
+- **Tests (synthetic coinages only):**
+  - Acceptance `tests/unit/sanitize/test_entity.py`: 75 passed (28 new).
+  - `tests/unit/sanitize`: 236 passed.
+  - Default tiers (`make test`, pre-push): 3519 passed, 69 deselected.
+  - `make lint`: clean.
+  - No gpu and no eval: no model, prompt or threshold changed.
+- **Consequence for the human (SAN-008.D1, from the lead's go on #330):** an entry written wholly in a script with no ASCII fold (for example CJK or Cyrillic) folds to empty, so the load refuses it. A span in such a script can never be kept, so it is always redacted. This fails closed.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. Gap: R-SAN-7 is tested at the `sanitize_text` level, with `_`-joined spans in the rendered form. It is not tested through the name node, whose re-check is a single call into the same function.
+- **Reviewer / Privacy auditor:** pending (lead).
