@@ -36,6 +36,7 @@ from classifier.sanitize.rules import (
     Rules,
     SanitizeConfigError,
     before_hash,
+    load_rules,
     sanitize_name,
     sanitize_text,
 )
@@ -376,3 +377,210 @@ def test_the_cut_off_reason_is_registered_and_fits_runs_counts_for_each_node() -
         keys = flatten(node, result)
         assert keys["errored_entity_cut_off"] == 1, node
         assert all(re.fullmatch(RUN_COUNT_FIELD, key) for key in keys), node
+
+
+# --- SAN-008.1: the entity keep list, loading (R-SAN-9, SAN-008.D1, D3) -------------------
+
+KEEP_A = "Vornish Plimquat"  # made-up keep entries
+KEEP_B = "Grelmid"
+LOG_ENV = {"SANITIZE_LOG_KEY": "00112233445566778899aabbccddeeff"}
+
+
+def rules_file(tmp_path: Path, **entity: object) -> Path:
+    rule = {"id": "ner", "type": "entity", "labels": ["PERSON", "ORG"], "replace": "[{label}]"}
+    data = {"exif": {"mode": "strip_all"}, "rules": [{**rule, **entity}]}
+    path = tmp_path / "sanitize.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def test_keep_defaults_to_empty(tmp_path: Path) -> None:
+    (rule,) = load_rules(rules_file(tmp_path), env=LOG_ENV).of_type(EntityRule)
+    assert rule.keep == []
+    assert rule.kept() == frozenset()
+
+
+def test_keep_loads_and_folds_like_names(tmp_path: Path) -> None:
+    path = rules_file(tmp_path, keep=[KEEP_A, KEEP_B])
+    (rule,) = load_rules(path, env=LOG_ENV).of_type(EntityRule)
+    assert rule.keep == [KEEP_A, KEEP_B]
+    assert rule.kept() == {"vornish_plimquat", "grelmid"}  # R-NAME-5's own fold
+
+
+def test_keep_never_shows_in_repr(tmp_path: Path) -> None:
+    loaded = load_rules(rules_file(tmp_path, keep=[KEEP_A, KEEP_B]), env=LOG_ENV)
+    (rule,) = loaded.of_type(EntityRule)
+    shown = repr(loaded) + str(loaded) + repr(rule) + str(rule)
+    for word in (*KEEP_A.split(), KEEP_B):
+        assert word not in shown
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["", "   ", "--_..", "Ж中"],
+    ids=["empty", "spaces", "separators", "non-ascii-script"],
+)
+def test_an_entry_that_folds_to_empty_fails_the_load_without_naming_it(
+    tmp_path: Path, entry: str
+) -> None:
+    # SAN-008.D1: an entry wholly in a script with no ASCII fold is refused too: fails closed.
+    with pytest.raises(SanitizeConfigError) as info:
+        load_rules(rules_file(tmp_path, keep=[KEEP_A, entry, KEEP_B]), env=LOG_ENV)
+    error = info.value
+    assert "rules[0].keep: a keep entry folds to empty" in str(error)
+    assert "[1]" not in str(error).split("rules[0].keep")[1]  # no index into the list
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    shown = "".join(traceback.format_exception(error))
+    for word in (*KEEP_A.split(), KEEP_B, "Ж", "中", "--_.."):
+        assert word not in shown
+
+
+def test_the_example_files_keep_entry_is_a_placeholder() -> None:
+    example = load_rules(REPO / "sanitize.example.yaml", env=LOG_ENV)
+    (rule,) = example.of_type(EntityRule)
+    assert rule.keep == ["<a word or phrase to keep>"]
+
+
+# --- SAN-008.1: the entity keep list, applied (R-SAN-9, SAN-008.D1, D2, D4) ---------------
+
+
+def keeping(*entries: str, extra: tuple = ()) -> Rules:
+    entity = EntityRule(
+        id="ner", type="entity", labels=["PERSON", "ORG"], replace="[{label}]", keep=list(entries)
+    )
+    return Rules(exif=ExifSettings(mode="strip_all"), rules=(*extra, entity), log_key=KEY)
+
+
+def spans(*pairs: tuple[str, str]) -> EntityDetector:
+    return detector(Fake(tuple(Entity(text, label) for text, label in pairs)))
+
+
+def test_a_kept_span_stays_and_logs_nothing_while_others_are_redacted() -> None:
+    text = f"{KEEP_A}_meets_{SECRET}"
+    found_spans = spans((KEEP_A, "PERSON"), (SECRET, "PERSON"))
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_A), found_spans)
+    assert clean == f"{KEEP_A}_meets_[PERSON]"
+    assert [r.before_hash for r in found] == [before_hash(SECRET, KEY)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        "vornish plimquat",  # case
+        "VORNISH_PLIMQUAT",  # the R-SAN-7 form: a rendered name is already `_`-joined
+        "vornish_plimquat",
+        "Vornish-Plimquat",
+        "Vornish.Plimquat",
+        "Vornish   Plimquat",  # a run of separators is one
+        "_Vornish Plimquat_",  # edges trimmed
+        "Vörnish Plîmquat",  # accents fold to ASCII
+    ],
+)
+def test_the_match_ignores_case_accents_and_separators(span: str) -> None:
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_A), spans((span, "PERSON")))
+    assert clean == text
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        "Vornish",  # a part of an entry
+        "Vornish Plimquat Works",  # an entry inside a longer span
+        "Vornishplimquat",  # not the same words
+        "Grelmid Vornish Plimquat",  # SAN-008.D2: entries side by side are not an entry
+        "Grelmid_Grelmid",
+    ],
+)
+def test_only_a_whole_span_equal_to_an_entry_is_kept(span: str) -> None:
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_A, KEEP_B), spans((span, "ORG")))
+    assert clean == "trip_[ORG]_0007"
+    assert [r.before_hash for r in found] == [before_hash(span, KEY)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        f"{KEEP_B} 中文",  # a CJK name beside an entry
+        f"Жук_{KEEP_B}",  # a Cyrillic one
+        f"{KEEP_B}Ж",  # glued on
+        f"{KEEP_B}_٠",  # an Arabic-Indic digit: also alphanumeric, also no ASCII fold
+    ],
+    ids=["cjk", "cyrillic", "glued", "digit"],
+)
+def test_a_span_whose_fold_loses_a_letter_or_digit_is_redacted(span: str) -> None:
+    # SAN-008.D1, tightened on PR #333: normalize() drops what doesn't fold, so the fold alone
+    # would read this span as the entry and let the other name through.
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_B), spans((span, "PERSON")))
+    assert clean == "trip_[PERSON]_0007"
+    assert [r.before_hash for r in found] == [before_hash(span, KEY)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    ["Grélmid", "Grélmid", "GRÉLMID", "Grelmid©", "·Grelmid·"],
+    ids=["precomposed", "combining", "upper", "symbol", "middle-dots"],
+)
+def test_a_span_that_folds_whole_still_matches(span: str) -> None:
+    # é folds to e (both forms); a symbol or separator may fold away, it isn't a letter or digit.
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_B), spans((span, "PERSON")))
+    assert clean == text
+    assert found == []
+
+
+def test_a_span_made_of_entries_is_kept_only_when_it_is_listed_itself() -> None:
+    joined = f"{KEEP_B} {KEEP_A}"
+    detect = spans((joined, "ORG"))
+    assert sanitize_text(joined, FILENAME, keeping(KEEP_A, KEEP_B), detect)[0] == "[ORG]"
+    assert sanitize_text(joined, FILENAME, keeping(KEEP_A, KEEP_B, joined), detect)[0] == joined
+
+
+def test_literal_and_regex_rules_still_redact_a_kept_value() -> None:
+    # R-SAN-4: the keep list weakens the entity rule only.
+    literal = LiteralRule(id="who", type="literal", values=[KEEP_B], replace="[L]")
+    regex = RegexRule(id="num", type="regex", pattern=r"Plimquat\d+", replace="[N]")
+    text = f"{KEEP_B}_and_Plimquat42"
+    fake = Fake()
+    rules_ = keeping(KEEP_B, "Plimquat42", extra=(literal, regex))
+    clean, found = sanitize_text(text, FILENAME, rules_, detector(fake))
+    assert clean == "[L]_and_[N]"
+    assert [r.rule_id for r in found] == ["who", "num"]
+    assert fake.calls[0][0] == "[L]_and_[N]"  # the model never saw the kept values
+
+
+def test_each_entity_rule_applies_only_its_own_list() -> None:
+    other = EntityRule(id="ner2", type="entity", labels=["ORG"], replace="<{label}>")
+    rules_ = keeping(KEEP_B, extra=(other,))
+    text = f"{KEEP_B}_works"
+    clean, found = sanitize_text(text, FILENAME, rules_, spans((KEEP_B, "ORG")))
+    assert clean == "<ORG>_works"  # `ner2`, which runs first, has no keep list
+    assert [r.rule_id for r in found] == ["ner2"]
+
+
+def test_sanitize_name_keeps_entries_in_folders_and_the_stem() -> None:
+    path = f"{KEEP_A}/{KEEP_B}_{SECRET}.jpg"
+    detect = spans((KEEP_A, "PERSON"), (KEEP_B, "ORG"), (SECRET, "PERSON"))
+    name = sanitize_name(path, keeping(KEEP_A, KEEP_B), detect)
+    assert name.segments == (KEEP_A,)
+    assert name.stem == f"{KEEP_B}_[PERSON]"
+    assert name.suffix == ".jpg"
+    assert len(name.redactions) == 1
+
+
+def test_no_keep_list_redacts_as_before() -> None:
+    text = f"{KEEP_A}_meets_{SECRET}"
+    detect = spans((KEEP_A, "PERSON"), (SECRET, "PERSON"))
+    assert sanitize_text(text, FILENAME, rules(), detect)[0] == "[PERSON]_meets_[PERSON]"
+
+
+def test_keeping_logs_and_prints_nothing(caplog, capsys) -> None:
+    caplog.set_level(logging.DEBUG)
+    sanitize_text(f"{KEEP_A}_x", FILENAME, keeping(KEEP_A), spans((KEEP_A, "PERSON")))
+    out = capsys.readouterr()
+    for word in KEEP_A.split():
+        assert word not in caplog.text + out.out + out.err

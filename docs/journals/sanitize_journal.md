@@ -669,6 +669,32 @@ Decisions:
 
 ## SAN-008 — Tasks
 
-- [ ] SAN-008.1 — The entity keep list (R-SAN-9; SAN-008.D1 to D4) and its placeholder in `sanitize.example.yaml` · #330 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`
+- [x] SAN-008.1 — The entity keep list (R-SAN-9; SAN-008.D1 to D4) and its placeholder in `sanitize.example.yaml` · #330 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py` · PR #333 · `fcd04b4` (SAN-008.1.1 schema), `9c1c5b8` (SAN-008.1.2 apply), `3a55ebf` (SAN-008.1.3 a fold that loses a letter or digit is never kept), `77a0432` (SAN-008.1.4 name-node test)
 
 ## SAN-008 — Results
+
+### SAN-008.1 (Pipeline desk, PR #333)
+
+- **Built:**
+  - `EntityRule.keep` (`repr=False`, empty by default). Each entry is folded with R-NAME-5's own `normalize()`, imported from `classifier/naming/templates.py`, so the two folds can't drift (D1). An entry that folds to empty fails the load with the fixed text `rules[0].keep: a keep entry folds to empty`: no entry and no index, nothing chained.
+  - `_apply_entities` drops a span whose whole folded text equals a folded entry, before replacement (D1, D2, D4). Every caller goes through it: the sanitize node, the caption sanitize-on-write and the name node's R-SAN-7 re-check.
+  - `sanitize.example.yaml` shows the key with a placeholder.
+  - `keep` is **per entity rule**, not global: each entity rule applies only its own list, and a second entity rule without one redacts as before.
+  - No run counter for dropped spans was added (D4 leaves it optional), and nothing logs one.
+- **Tightening of SAN-008.D1 (SAN-008.1.3, the lead's fix on PR #333; listed for the human):**
+  - `normalize()` drops characters with no ASCII fold. A span that put a name in such a script (for example CJK or Cyrillic) beside an entry therefore folded to the entry alone and was kept whole. That fails open, wider than R-SAN-9's "a real name put on the list".
+  - A span is now kept only when its fold equals an entry **and** the fold loses no letter or digit: every alphanumeric character must fold to at least one `[a-z0-9]`. Otherwise it is redacted as before.
+  - Accented letters (é to e, precomposed or combining) still match. Symbols and separators may still fold away.
+- **Tests (synthetic coinages only):**
+  - Acceptance `tests/unit/sanitize/test_entity.py`: 84 passed (37 new; 9 of them for the tightening).
+  - `tests/unit/sanitize` with `tests/db/graph/test_name_node.py`: 277 passed. That includes a name-node test of the R-SAN-7 re-check with a keep entry (SAN-008.1.4).
+  - Default tiers: 3529 collected, 69 deselected. At the first push they ran 3519 passed; the pre-push of this head runs all 3529.
+  - `make lint`: clean.
+  - No gpu and no eval: no model, prompt or threshold changed.
+- **Consequences for the human (SAN-008.D1):**
+  - An entry written wholly in a script with no ASCII fold folds to empty, so the load refuses it (from the lead's go on #330).
+  - Since SAN-008.1.3, a span holding any letter or digit with no ASCII fold is never kept, whatever the list says.
+  - Both fail closed.
+- **Status:** DONE.
+- **Self-rating:** pass 1 was 9/10 (no name-node test). Pass 2, after the reviewer's findings: 9/10, proud: yes. Both gaps are closed: the fail-open is fixed, and SAN-008.1.4 adds the name-node test. Remaining gap: the alphanumeric check uses Python's `str.isalnum`. A letter-like mark it doesn't count (a few combining or format characters) may still fold away silently. Those carry no letter of a name on their own.
+- **Reviewer / Privacy auditor:** at `9c1c5b8`, APPROVE (full `reviewer`, three minor findings) / PASS. The re-check of SAN-008.1.3 and later is pending (lead).

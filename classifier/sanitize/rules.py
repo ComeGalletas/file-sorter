@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import os
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -26,6 +27,7 @@ from pydantic import (
 )
 
 from classifier.graph.ingest_files import IMAGE_EXTENSIONS
+from classifier.naming.templates import normalize  # R-NAME-5: the keep list's fold, SAN-008.D1
 
 LOG_KEY_ENV = "SANITIZE_LOG_KEY"
 
@@ -95,6 +97,21 @@ class EntityRule(_Strict):
     type: Literal["entity"]
     labels: list[Literal["PERSON", "ORG", "LOCATION"]] = Field(min_length=1)
     replace: str = Field(repr=False)  # meant as a token, but could hold a name
+    # R-SAN-9, SAN-008.D3: the entity keep list, the human's own words: never printed.
+    keep: list[str] = Field(default_factory=list, repr=False)
+
+    @field_validator("keep")
+    @classmethod
+    def _keep_folds(cls, keep: list[str]) -> list[str]:
+        # SAN-008.D1: an entry that folds to nothing could never match a span. The message is
+        # fixed text: no entry and no index into the list.
+        if any(not normalize(entry) for entry in keep):
+            raise ValueError("a keep entry folds to empty")
+        return keep
+
+    def kept(self) -> frozenset[str]:
+        """The keep entries, folded by R-NAME-5's `normalize` (SAN-008.D1)."""
+        return frozenset(normalize(entry) for entry in self.keep)
 
     @field_validator("replace")
     @classmethod
@@ -319,14 +336,39 @@ def _apply_regexes(text: str, field: str, rules: Rules, out: list[Redaction]) ->
     return text
 
 
+def _folds_whole(span: str) -> bool:
+    """True when the ASCII fold loses no letter or digit of `span` (SAN-008.D1, PR #333).
+
+    `normalize()` drops what has no ASCII fold, so a name in such a script beside an entry
+    would fold to the entry alone. Each alphanumeric character must fold, as `normalize()`
+    folds it, to at least one `[a-z0-9]`; separators and other symbols may fold away.
+    """
+    for char in span:
+        if char.isalnum():
+            folded = unicodedata.normalize("NFKD", char).encode("ascii", "ignore").decode("ascii")
+            if not any(c.isalnum() for c in folded):
+                return False
+    return True
+
+
+def _is_kept(span: str, kept: frozenset[str]) -> bool:
+    """R-SAN-9: the whole folded span is an entry, and the fold lost nothing (SAN-008.D1)."""
+    return bool(kept) and normalize(span) in kept and _folds_whole(span)
+
+
 def _apply_entities(
     text: str, field: str, rules: Rules, entity: EntityFn, out: list[Redaction]
 ) -> str:
     for rule in rules.of_type(EntityRule):
+        kept = rule.kept()
+        # R-SAN-9, SAN-008.D4: the keep list drops a span after the model answers and before
+        # replacement, whatever the backend and caller (the R-SAN-7 re-check included). D1: only
+        # a span whose whole folded text is an entry; D2: a span made of entries is still
+        # replaced unless it is an entry itself, so the list fails closed.
         spans = {
             (span, label)
             for span, label in entity(text, list(rule.labels))
-            if span and label in rule.labels and span in text
+            if span and label in rule.labels and span in text and not _is_kept(span, kept)
         }
         for span, label in sorted(spans, key=lambda pair: len(pair[0]), reverse=True):
             after = rule.replace.format(label=label)
