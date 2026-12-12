@@ -660,7 +660,7 @@ Decisions:
 ## SAN-008 — Confirmed reading
 
 - **SAN-008.D1 — the match** (lead, 2026-12-12, provisional, listed for the human; DOC-025.D3):
-  - Both the span text and each entry are folded the way names are: ASCII-fold, casefold, and every run of characters outside `[a-z0-9]` becomes one space, with the ends trimmed.
+  - Both the span text and each entry are folded with the names' own `normalize()` (R-NAME-5): ASCII-fold, lowercase, every run of characters outside `[a-z0-9]` becomes one `_`, the ends trimmed. That is DOC-025.D3's "casefold and whitespace collapse", made exact.
   - A span is dropped when its folded text equals a folded entry. Only a whole-span match counts: an entry inside a longer span doesn't drop it.
   - An entry that folds to empty is invalid, and the config fails to load with a fixed message that names no entry.
 - **SAN-008.D2 — a span made only of entries** (lead, provisional, listed for the human): it isn't dropped unless the whole span is itself an entry. For example, with entries A and B, a span "A B" stays redacted. This fails closed; the human can add "A B" as its own entry.

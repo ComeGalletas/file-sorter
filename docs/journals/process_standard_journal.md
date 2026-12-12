@@ -634,6 +634,7 @@ Two sentences in DESIGN.md, human-side; no code. NAME-005.1 builds the change on
 
 - **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-024 row and set Next free to DOC-025 in your next docs PR, and record NAME-005.D2 as the human's choice A on the NAME-005 journal block.
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
+- **Lead, at merge (PR #326, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS at `520687f`. Merged. The lead recorded the DOC-024 row, Next free and NAME-005.D2 = option A in PR #328. NAME-005.1 (#319) builds it. DOC-024 is done.
 
 ---
 
@@ -662,3 +663,4 @@ One new rule and one clause in DESIGN.md, human-side; no code. The lead allocate
 
 - **Status:** written; it waits for the lead's review. **For the lead:** the DOC-025 row and Next free DOC-026, record SAN-007.D3 as the human's choice 1, and allocate the build task.
 - **Privacy:** generic wording only; no names, captions, titles or counts from the human's images.
+- **Lead, at merge (PR #327, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, after a re-review) / PASS at `36b08b2` (after a FAIL at `92d3ae7` on two wording points, fixed). Merged. The lead recorded the DOC-025 row, Next free DOC-026 and SAN-007.D3 = option 1, and allocated SAN-008 (#330), in PR #332. DOC-025 is done.
