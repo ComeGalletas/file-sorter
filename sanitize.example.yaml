@@ -21,3 +21,7 @@ rules:
     type: entity
     labels: [PERSON, ORG, LOCATION]
     replace: "[{label}]"
+    # R-SAN-9: words or phrases the entity rule leaves alone. A span is kept only when its whole
+    # text matches an entry, ignoring case, accents and separators. Literal and regex rules still
+    # run first. A real name listed here passes unredacted: you own this list.
+    keep: ["<a word or phrase to keep>"]

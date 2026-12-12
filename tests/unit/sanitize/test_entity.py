@@ -36,6 +36,7 @@ from classifier.sanitize.rules import (
     Rules,
     SanitizeConfigError,
     before_hash,
+    load_rules,
     sanitize_name,
     sanitize_text,
 )
@@ -376,3 +377,66 @@ def test_the_cut_off_reason_is_registered_and_fits_runs_counts_for_each_node() -
         keys = flatten(node, result)
         assert keys["errored_entity_cut_off"] == 1, node
         assert all(re.fullmatch(RUN_COUNT_FIELD, key) for key in keys), node
+
+
+# --- SAN-008.1: the entity keep list, loading (R-SAN-9, SAN-008.D1, D3) -------------------
+
+KEEP_A = "Vornish Plimquat"  # made-up keep entries
+KEEP_B = "Grelmid"
+LOG_ENV = {"SANITIZE_LOG_KEY": "00112233445566778899aabbccddeeff"}
+
+
+def rules_file(tmp_path: Path, **entity: object) -> Path:
+    rule = {"id": "ner", "type": "entity", "labels": ["PERSON", "ORG"], "replace": "[{label}]"}
+    data = {"exif": {"mode": "strip_all"}, "rules": [{**rule, **entity}]}
+    path = tmp_path / "sanitize.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def test_keep_defaults_to_empty(tmp_path: Path) -> None:
+    (rule,) = load_rules(rules_file(tmp_path), env=LOG_ENV).of_type(EntityRule)
+    assert rule.keep == []
+    assert rule.kept() == frozenset()
+
+
+def test_keep_loads_and_folds_like_names(tmp_path: Path) -> None:
+    path = rules_file(tmp_path, keep=[KEEP_A, KEEP_B])
+    (rule,) = load_rules(path, env=LOG_ENV).of_type(EntityRule)
+    assert rule.keep == [KEEP_A, KEEP_B]
+    assert rule.kept() == {"vornish_plimquat", "grelmid"}  # R-NAME-5's own fold
+
+
+def test_keep_never_shows_in_repr(tmp_path: Path) -> None:
+    loaded = load_rules(rules_file(tmp_path, keep=[KEEP_A, KEEP_B]), env=LOG_ENV)
+    (rule,) = loaded.of_type(EntityRule)
+    shown = repr(loaded) + str(loaded) + repr(rule) + str(rule)
+    for word in (*KEEP_A.split(), KEEP_B):
+        assert word not in shown
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["", "   ", "--_..", "Ж中"],
+    ids=["empty", "spaces", "separators", "non-ascii-script"],
+)
+def test_an_entry_that_folds_to_empty_fails_the_load_without_naming_it(
+    tmp_path: Path, entry: str
+) -> None:
+    # SAN-008.D1: an entry wholly in a script with no ASCII fold is refused too: fails closed.
+    with pytest.raises(SanitizeConfigError) as info:
+        load_rules(rules_file(tmp_path, keep=[KEEP_A, entry, KEEP_B]), env=LOG_ENV)
+    error = info.value
+    assert "rules[0].keep: a keep entry folds to empty" in str(error)
+    assert "[1]" not in str(error).split("rules[0].keep")[1]  # no index into the list
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    shown = "".join(traceback.format_exception(error))
+    for word in (*KEEP_A.split(), KEEP_B, "Ж", "中", "--_.."):
+        assert word not in shown
+
+
+def test_the_example_files_keep_entry_is_a_placeholder() -> None:
+    example = load_rules(REPO / "sanitize.example.yaml", env=LOG_ENV)
+    (rule,) = example.of_type(EntityRule)
+    assert rule.keep == ["<a word or phrase to keep>"]

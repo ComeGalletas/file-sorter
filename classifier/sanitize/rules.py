@@ -26,6 +26,7 @@ from pydantic import (
 )
 
 from classifier.graph.ingest_files import IMAGE_EXTENSIONS
+from classifier.naming.templates import normalize  # R-NAME-5: the keep list's fold, SAN-008.D1
 
 LOG_KEY_ENV = "SANITIZE_LOG_KEY"
 
@@ -95,6 +96,21 @@ class EntityRule(_Strict):
     type: Literal["entity"]
     labels: list[Literal["PERSON", "ORG", "LOCATION"]] = Field(min_length=1)
     replace: str = Field(repr=False)  # meant as a token, but could hold a name
+    # R-SAN-9, SAN-008.D3: the entity keep list, the human's own words: never printed.
+    keep: list[str] = Field(default_factory=list, repr=False)
+
+    @field_validator("keep")
+    @classmethod
+    def _keep_folds(cls, keep: list[str]) -> list[str]:
+        # SAN-008.D1: an entry that folds to nothing could never match a span. The message is
+        # fixed text: no entry and no index into the list.
+        if any(not normalize(entry) for entry in keep):
+            raise ValueError("a keep entry folds to empty")
+        return keep
+
+    def kept(self) -> frozenset[str]:
+        """The keep entries, folded by R-NAME-5's `normalize` (SAN-008.D1)."""
+        return frozenset(normalize(entry) for entry in self.keep)
 
     @field_validator("replace")
     @classmethod
