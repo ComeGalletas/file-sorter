@@ -339,10 +339,15 @@ def _apply_entities(
     text: str, field: str, rules: Rules, entity: EntityFn, out: list[Redaction]
 ) -> str:
     for rule in rules.of_type(EntityRule):
+        kept = rule.kept()
+        # R-SAN-9, SAN-008.D4: the keep list drops a span after the model answers and before
+        # replacement, whatever the backend and caller (the R-SAN-7 re-check included). D1: only
+        # a span whose whole folded text is an entry; D2: a span made of entries is still
+        # replaced unless it is an entry itself, so the list fails closed.
         spans = {
             (span, label)
             for span, label in entity(text, list(rule.labels))
-            if span and label in rule.labels and span in text
+            if span and label in rule.labels and span in text and normalize(span) not in kept
         }
         for span, label in sorted(spans, key=lambda pair: len(pair[0]), reverse=True):
             after = rule.replace.format(label=label)
