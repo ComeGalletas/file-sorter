@@ -359,7 +359,9 @@ def preview_template(
     typer.echo(f"preview of template {name}: {sample} synthetic rows, seed {seed}")
     taken: set[str] = set()
     for tokens in _synthetic_rows(sample, seed):
-        stem = render(template, tokens, config=config.naming, sanitize=_keep)
+        stem = render(
+            template, tokens, config=config.naming, sanitize=_keep, sanitize_generated=_keep
+        )
         proposed = unique(
             stem, tokens.ext, taken, has_seq=template.has_seq, max_len=config.naming.max_len
         )

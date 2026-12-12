@@ -369,6 +369,128 @@ def test_sanitize_sees_the_normalized_stem_and_is_renormalized() -> None:
     assert out == "redacted_plim"
 
 
+# --- DOC-024 / NAME-005.D2: a generated {seq} is kept out of the full rules -----------------
+
+
+class Recorder:
+    """A sanitize callable that records what it saw and can rewrite it (scripted, no model)."""
+
+    def __init__(self, rewrite: dict[str, str] | None = None) -> None:
+        self.seen: list[str] = []
+        self.rewrite = rewrite or {}
+
+    def __call__(self, text: str) -> str:
+        self.seen.append(text)
+        for old, new in self.rewrite.items():
+            text = text.replace(old, new)
+        return text
+
+
+def split(template: str, row: Tokens, full: Recorder, deterministic: Recorder) -> str:
+    return render(template, row, config=naming(), sanitize=full, sanitize_generated=deterministic)
+
+
+def test_the_full_rules_never_see_a_rendered_seq() -> None:
+    full, deterministic = Recorder(), Recorder()
+    out = split(BUILTINS["descriptive"], tokens(seq=7), full, deterministic)
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_007"
+    assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle"]  # one call, no number
+    assert deterministic.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle_007"]  # whole stem
+
+
+def test_a_full_rule_that_would_eat_the_digits_cannot_drop_the_seq() -> None:
+    # NAME-005's mechanism: the entity model calls "<label>_001" one more entity.
+    full = Recorder({"krandle_001": "[PERSON]", "001": "[PERSON]"})
+    out = split(BUILTINS["descriptive"], tokens(), full, Recorder())
+    assert out.endswith("_001")
+
+
+@pytest.mark.parametrize(
+    ("template", "stem"),
+    [
+        ("{subject}_{seq:2}-{detail}", "zhyndel_vorp_03_a_plimmer_beside_the_krandle"),
+        ("{seq:2}_{subject}", "03_zhyndel_vorp"),
+        ("{subject}_{seq:2}_plonk", "zhyndel_vorp_03_plonk"),  # literal text after it too
+    ],
+)
+def test_a_seq_before_file_derived_text_takes_the_full_path(template: str, stem: str) -> None:
+    # PR #329's privacy review: the model must see all the file-derived text whole, so a
+    # number that isn't trailing goes through every rule with the rest (fails closed).
+    full, deterministic = Recorder(), Recorder()
+    assert split(template, tokens(seq=3), full, deterministic) == stem
+    assert full.seen == [stem]
+    assert deterministic.seen == []
+
+
+def test_a_name_split_by_a_middle_seq_reaches_the_model_whole() -> None:
+    # The scripted model only knows the whole stem, as a name it would redact.
+    full = Recorder({"qorvex001zhyndel": "[PERSON]"})
+    row = tokens(subject="Qorvex", detail="Zhyndel")
+    assert split("{subject}{seq:3}{detail}", row, full, Recorder()) == "person"
+    assert full.seen == ["qorvex001zhyndel"]
+
+
+def test_an_empty_file_derived_run_skips_the_full_rules() -> None:
+    full = Recorder()
+    assert split("{reference}_{seq:3}", tokens(reference=""), full, Recorder()) == "001"
+    assert full.seen == []  # no entity call for text that normalizes to nothing
+
+
+def test_a_seq_with_no_separator_stays_joined() -> None:
+    assert split("{subject}{seq:3}", tokens(), Recorder(), Recorder()) == "zhyndel_vorp001"
+
+
+def test_an_or_fallback_to_seq_is_generated_and_an_unused_one_is_not() -> None:
+    full = Recorder()
+    assert split("{reference|or={seq:3}}", tokens(reference=""), full, Recorder()) == "001"
+    assert full.seen == []  # nothing file-derived to check
+    full = Recorder()
+    out = split("{reference|or={seq:3}}", tokens(reference="Thexil 42"), full, Recorder())
+    assert out == "thexil_42"
+    assert full.seen == ["thexil_42"]  # the token's own digits are file-derived
+
+
+def test_an_or_literal_fallback_still_gets_the_full_rules() -> None:
+    full = Recorder()
+    split("{topic|or=general}_{seq}", tokens(topic=None), full, Recorder())
+    assert full.seen == ["general"]
+
+
+def test_a_deterministic_rule_spanning_text_and_seq_still_applies() -> None:
+    # R-SAN-7: the re-check over the whole stem still hides a literal value across the join.
+    deterministic = Recorder({"krandle_002": "[HUSHED]"})
+    out = split(BUILTINS["descriptive"], tokens(seq=2), Recorder(), deterministic)
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_hushed"
+
+
+def test_text_that_sanitizes_to_nothing_keeps_its_number() -> None:
+    def wipe(text: str) -> str:
+        return ""
+
+    plain = BUILTINS["descriptive"]
+    out = render(plain, tokens(seq=4), config=naming(), sanitize=wipe, sanitize_generated=keep)
+    assert out == "004"
+    both = render(plain, tokens(), config=naming(), sanitize=wipe, sanitize_generated=wipe)
+    assert both == "0badc0de"  # only a wholly empty stem falls back (NAME-001.D4)
+
+
+def test_without_a_seq_or_without_the_split_the_full_rules_see_the_whole_stem() -> None:
+    full, deterministic = Recorder(), Recorder()
+    assert split("{subject}", tokens(), full, deterministic) == "zhyndel_vorp"
+    assert (full.seen, deterministic.seen) == (["zhyndel_vorp"], [])  # unchanged path
+    full = Recorder()
+    render(BUILTINS["descriptive"], tokens(), config=naming(), sanitize=full)
+    assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle_001"]  # as before DOC-024
+
+
+def test_the_split_keeps_the_prefix_and_the_cap() -> None:
+    row = tokens(branch="nsfw", seq=9)
+    assert split(BUILTINS["descriptive"], row, Recorder(), Recorder()).startswith("nsfw_")
+    long_row = tokens(subject="q" * 200)
+    out = split(BUILTINS["descriptive"], long_row, Recorder(), Recorder())
+    assert len(out) == 120
+
+
 def test_empty_stem_falls_back_to_short_hash() -> None:
     # NAME-001.D4
     def wipe(text: str) -> str:

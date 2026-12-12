@@ -292,6 +292,55 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-005 — Tasks
 
-- [ ] NAME-005.1 — Find the path that renders a `{seq}` template without its number, and fix it (NAME-005.D1, D2) · #319 · Pipeline · acceptance: `tests/db/graph/test_name_node.py`
+- [x] NAME-005.1 — Find the path that renders a `{seq}` template without its number, and fix it (NAME-005.D1, D2) · #319 · Pipeline · acceptance: `tests/db/graph/test_name_node.py` · NAME-005.1.1 `f71576c`, NAME-005.1.2 `de008e3` (the privacy fix from PR #329's review), PR #329, branch `name-005.1-missing-seq`
 
 ## NAME-005 — Results
+
+### NAME-005.1 — Pipeline (#319)
+
+- **Diagnosis (NAME-005.D1, on #319):** a throwaway db-tier module with synthetic placeholder-only rows and the scripted text model (`FakeEntityOllama`), with no live Ollama, reproduced candidate 1.
+  1. `render()` ran every rule, the entity rule included, over the whole stem, `{seq}` digits included.
+  2. A scripted answer that calls `…_location_001` (or `001`) an entity replaced the digits with a label word.
+  3. `unique()` then found no trailing number. A free stem kept no number, and a colliding one got `_001` appended.
+
+  The other two candidates:
+  - The empty-stem fallback isn't reached with a `[{label}]` replacement.
+  - The `max_len` cap only truncates `{seq}`, and only with a subject of about 70+ characters.
+
+  The diagnosis module now lives outside the repo, in the desk's agent-logs folder; its cases are the regression tests below.
+- **Change (NAME-005.D2 option A, DOC-024):**
+  - `render()` in `classifier/naming/templates.py` takes `sanitize_generated`, the literal and regex rules only.
+  - `_field()` reports whether a value is generated: a `{seq}`, used directly or as the `or=` fallback that was taken.
+  - With `sanitize_generated`, when every generated number **trails** all the file-derived text (every built-in), all that text goes through every rule whole, in one call. The call is skipped when the text normalizes to nothing. The numbers are put back after it, with the separator the text had there, and the whole stem is re-checked with the deterministic rules. So a literal or regex value spanning text and number still goes.
+  - A generated number **before** file-derived text (a `{seq}` in the middle of a user template, or literal text after it) takes the full path: every rule over the whole stem, numbers included. It fails closed (NAME-005.1.2, the lead's provisional call on PR #329, listed for the human).
+  - Without a generated number, or without the callable, `sanitize` runs over the whole stem as before.
+  - The name node passes `sanitize_generated=clean_rules`; `_final_name()` is unchanged (NAME-003.D2 already covers suffixes). The CLI preview passes its identity function for both.
+- **Plan deviation (reported on #319 and in the PR):** `sanitize_generated` is optional, not required as planned. `scripts/gate_5.py` and `tests/unit/gate/test_gate_5_checks.py` (QA's) call `render()` with `sanitize` only, so a required argument would break them. Left out, they keep the old behavior: every rule over the whole stem, which is stricter for gate 5's leak checks.
+- **Review of NAME-005.1.1** (PR #329, at `f71576c`): Reviewer: APPROVE (full `reviewer`, four minor findings). Privacy auditor: **FAIL** (one medium finding).
+  - The finding: `f71576c` sent each file-derived run to the entity model alone, so with `{seq}` between two file-derived fields a name split across them was never seen whole, and only the deterministic rules checked the final stem. That fails open.
+  - Fixed in NAME-005.1.2 (`de008e3`): only a trailing number is kept out of the model, and anything else takes the full path.
+  - Reviewer minor 1 (skip the entity call for text that normalizes to nothing): fixed, with a test.
+  - Reviewer minor 4 (the hash in the tick and Results): fixed.
+  - Reviewer minor 3 (`sanitize_generated` is optional, so a caller that omits it fails closed): noted. The lead may open a QA follow-up for `scripts/gate_5.py`.
+- **Acceptance:** `tests/db/graph/test_name_node.py`, 35 passed.
+  - New: the placeholder-only regression (two scripted spans) keeps `_001` and `_002`, and the model is never asked about a generated number. A name split by a middle `{seq}` reaches the scripted model whole and is redacted. A literal rule over a rendered `{seq}` still applies.
+  - Changed pin, the intended DOC-024 change: `test_the_render_runs_the_entity_rule_on_the_stem_only` now expects the model to be asked about the stem without `_001`.
+  - On the code before the change, 13 tests fail. These are the 3 db regression cases (by behavior) and the 10 new render unit tests (the old `render()` has no `sanitize_generated` argument).
+  - NAME-005.1.2: against `f71576c`'s `render()`, 5 unit cases and 1 db case fail: the middle-`{seq}` full path (three shapes), the split name (unit and db), and the skipped empty call.
+- **Unit tests:** 12 new test functions (14 cases) in `tests/unit/naming/test_templates.py`, with recording fakes for both callables:
+  - the number is kept from the full rules for a trailing `{seq}`, with or without a separator;
+  - a `{seq}` before file-derived text takes the full path, in three shapes, and a name split by it reaches the model whole;
+  - an empty file-derived run makes no full-rules call;
+  - an `or=` fallback to `{seq}` versus a token's own digits, and an `or=` literal;
+  - a deterministic rule across the join;
+  - text that sanitizes to nothing keeps its number;
+  - the old path without a `{seq}` or without the callable;
+  - the prefix and the cap.
+- **Tests run (desk):** NAME-005.1.1: `tests/unit` plus `tests/db/graph`, 2358 passed (the diagnosis module's 5 included); pre-push default tiers 3504 passed, 69 deselected; acceptance 34 passed. NAME-005.1.2: `tests/unit/{naming,cli,gate}` plus the acceptance file, 565 passed; acceptance 35 passed. `make lint` clean. No gpu, eval or live check (lead on #319: gate 5 covers it after the merge).
+- **Status:** DONE_WITH_CONCERNS.
+  - Concern (low): gate 5's own name rendering (`scripts/gate_5.py`, QA's) still runs every rule over `{seq}`, so it doesn't mirror the node on that point. It doesn't weaken the gate's leak checks, since the numbers carry nothing from the file. Proposed follow-up: a QA issue to pass the deterministic rules as `sanitize_generated` there.
+  - Concern (low): a user template with `{seq}` before file-derived text still runs every rule over the number, so it can still lose it to the entity model, the original NAME-005 bug. It can't leak. No built-in has that shape.
+- **Self-rating:** 8/10, proud: yes. Gaps:
+  - the gate-5 mirror above (−1);
+  - checked against a scripted model only; the live model is gate 5's to check (−1).
+  - Re-rated after NAME-005.1.2: the privacy failure is fixed. The middle-`{seq}` limit is a chosen trade-off (fail closed), not a gap in the acceptance test. Still 8/10, proud: yes.
