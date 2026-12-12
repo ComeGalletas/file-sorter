@@ -401,9 +401,17 @@ ENTITY_RULE = {
 }
 
 
-def _with_rules(config: Config, tmp_path: Path, *, entity: bool, keep: list[str]) -> Config:
+def _with_rules(
+    config: Config,
+    tmp_path: Path,
+    *,
+    entity: bool,
+    keep: list[str],
+    entity_keep: list[str] | None = None,
+) -> Config:
     path = tmp_path / "rules-other.yaml"
-    rules = [ENTITY_RULE] if entity else []
+    rule = ENTITY_RULE if entity_keep is None else {**ENTITY_RULE, "keep": entity_keep}
+    rules = [rule] if entity else []
     path.write_text(
         yaml.safe_dump({"exif": {"mode": "strip_all", "keep": keep}, "rules": rules}),
         encoding="utf-8",
@@ -452,6 +460,19 @@ def test_the_render_runs_the_entity_rule_on_the_stem_only(
     assert result == NameResult(proposed=1)
     assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish_001.png"
     # DOC-007.D1: the model got the normalized stem, never a path, a folder or an extension.
+    assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
+
+
+def test_the_render_keeps_a_span_the_entity_keep_list_names(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-SAN-9, SAN-008.D4: the R-SAN-7 re-check of the rendered name applies the keep list. The
+    # model calls the made-up word a PERSON in its `_`-joined rendered form; the entry matches.
+    config = _with_rules(config, tmp_path, entity=True, keep=[], entity_keep=["ZHYNDEL"])
+    h = _add(db, 33)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_001": "zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
     assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
 
 
