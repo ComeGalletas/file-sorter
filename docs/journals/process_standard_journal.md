@@ -634,3 +634,31 @@ Two sentences in DESIGN.md, human-side; no code. NAME-005.1 builds the change on
 
 - **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-024 row and set Next free to DOC-025 in your next docs PR, and record NAME-005.D2 as the human's choice A on the NAME-005 journal block.
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
+
+---
+
+## DOC-025 — Requirement (human, 2026-12-12)
+
+**Objective:** Record the human's SAN-007 decision in DESIGN.md: an `entity` rule may carry a local `keep` list of words and phrases that are never redacted (SAN-007.D3, option 1, the local allow-list).
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row is the lead's (RUN-002.D13). The list's real entries stay in the git-ignored `sanitize.yaml` and never reach the repo.
+
+## DOC-025 — Confirmed reading
+
+- **DOC-025.D1: a new R-SAN-9.** An entity span whose whole text matches a `keep` entry is dropped before replacement. Why: prompt wording on the current text model buys title and brand readability only at a recall cost (SAN-007.1, #316, synthetic strings only), and the over-redaction is the main reason the M5 readability spot-check failed. A deterministic, local list leaves recall on everything else unchanged. (human, 2026-12-12: "Local allow-list")
+- **DOC-025.D2: what the list can't do.** It only drops `entity` matches. The `literal` and `regex` rules run first over every word (R-SAN-4), so a `keep` entry never lets a literal or regex value through. Its entries are rule values: never logged, committed or sent anywhere (R-SAN-6, R-CFG-1).
+- **DOC-025.D3: left to the build (SAN-008 or the lead's next free ID, Pipeline).** The match details are a provisional default for the lead to propose: a whole-span match after the same casefold and whitespace collapse the names use; whether a span made only of `keep` entries counts; and where the key sits in `sanitize.yaml` (on the `entity` rule). `sanitize.example.yaml` gains the key with placeholders in that task, since the example belongs to the sanitize system. The R-SAN-7 re-check of the rendered name applies the same list.
+- No gate criterion, threshold or model tag changes. Gate 2 and gate 5 seed synthetic values, which the human's list doesn't contain.
+
+## DOC-025 — Plan
+
+One new rule and one clause in DESIGN.md, human-side; no code. The lead allocates the build task once this merges.
+
+## DOC-025 — Tasks
+
+- [x] DOC-025.1 — DESIGN.md R-SAN-9 and the public-repo split line · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-025 — Results
+
+- **Status:** written; it waits for the lead's review. It is stacked on DOC-024's branch (PR #326) because both append to this journal: merge #326 first, then this PR's diff is DOC-025 only. **For the lead:** the DOC-025 row and Next free DOC-026, record SAN-007.D3 as the human's choice 1, and allocate the build task.
+- **Privacy:** generic wording only; no names, captions, titles or counts from the human's images.
