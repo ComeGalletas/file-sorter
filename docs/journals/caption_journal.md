@@ -162,7 +162,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 ## CAP-003 — Requirement (lead, from the human's failed G1 readability check, 2026-12-10)
 
 - **Objective:** know why some safe-branch images end `caption_vlm_unanswered`, and fix it if the client or prompt causes it.
-- **Details:** in the human's real dry run (2026-12-09), some safe-branch rows end with the fixed reason `caption_vlm_unanswered` (`classifier/models/vlm_caption.py`), so they get no name.
+- **Details:** a safe-branch row can end with the fixed reason `caption_vlm_unanswered` (`classifier/models/vlm_caption.py`), so it gets no name: one mechanism behind the failed readability spot-check (2026-12-09).
 - **Constraint:** diagnose with synthetic images and strings first; never a real image in a test, issue or PR. No model tag, threshold or gate change. A prompt wording change is hand-tuned (CLAUDE.md §1.7): it comes to the human with an `eval/` run before merge.
 - **Implements:** R-CAP-1, R-CAP-3.
 
