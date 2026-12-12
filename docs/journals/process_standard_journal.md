@@ -609,3 +609,28 @@ Two sentences in DESIGN.md, human-side; no code. NAME-003.1 builds the change on
 
 - **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-023 row and set Next free to DOC-024 in your next docs PR, and record NAME-003.D3 as the human's choice (a) on the NAME-003 journal block.
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
+
+---
+
+## DOC-024 — Requirement (human, 2026-12-12)
+
+**Objective:** Record the human's NAME-005 decision in DESIGN.md: a rendered `{seq}` number, which the name node generates, is kept out of the entity model and checked by the deterministic rules only, like a collision suffix (#319, option A).
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row is the lead's (RUN-002.D13).
+
+## DOC-024 — Confirmed reading
+
+- **DOC-024.D1:** **R-SAN-7 and R-NAME-5 widen DOC-023.D1's exception from the collision suffix to every number the name node generates: a template's `{seq}` and a collision suffix (NAME-005.D2, the human's option A).** Everything else in the name, all of it derived from the file, a caption or a tag, still goes through every rule, the entity model included. The generated numbers are put in place afterwards, and the final name is re-checked with the `literal` and `regex` rules only. Why: the entity model reads a `{seq}` number after label words as one more entity, the replacement drops the digits, and the name is kept with no number (diagnosed on #319 with synthetic rows and the scripted text model only). How the name node keeps the numbers out (a trailing `{seq}`, or one placed elsewhere in a user template) is NAME-005.1's to build and test. No other rule, criterion or threshold changes. (human, 2026-12-12: "go with A")
+
+## DOC-024 — Plan
+
+Two sentences in DESIGN.md, human-side; no code. NAME-005.1 builds the change once this merges.
+
+## DOC-024 — Tasks
+
+- [x] DOC-024.1 — DESIGN.md R-SAN-7 and R-NAME-5 · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-024 — Results
+
+- **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-024 row and set Next free to DOC-025 in your next docs PR, and record NAME-005.D2 as the human's choice A on the NAME-005 journal block.
+- **Privacy:** generic wording only; no names, captions or counts from the human's images.
