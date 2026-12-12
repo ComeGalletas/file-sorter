@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import os
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -335,6 +336,26 @@ def _apply_regexes(text: str, field: str, rules: Rules, out: list[Redaction]) ->
     return text
 
 
+def _folds_whole(span: str) -> bool:
+    """True when the ASCII fold loses no letter or digit of `span` (SAN-008.D1, PR #333).
+
+    `normalize()` drops what has no ASCII fold, so a name in such a script beside an entry
+    would fold to the entry alone. Each alphanumeric character must fold, as `normalize()`
+    folds it, to at least one `[a-z0-9]`; separators and other symbols may fold away.
+    """
+    for char in span:
+        if char.isalnum():
+            folded = unicodedata.normalize("NFKD", char).encode("ascii", "ignore").decode("ascii")
+            if not any(c.isalnum() for c in folded):
+                return False
+    return True
+
+
+def _is_kept(span: str, kept: frozenset[str]) -> bool:
+    """R-SAN-9: the whole folded span is an entry, and the fold lost nothing (SAN-008.D1)."""
+    return bool(kept) and normalize(span) in kept and _folds_whole(span)
+
+
 def _apply_entities(
     text: str, field: str, rules: Rules, entity: EntityFn, out: list[Redaction]
 ) -> str:
@@ -347,7 +368,7 @@ def _apply_entities(
         spans = {
             (span, label)
             for span, label in entity(text, list(rule.labels))
-            if span and label in rule.labels and span in text and normalize(span) not in kept
+            if span and label in rule.labels and span in text and not _is_kept(span, kept)
         }
         for span, label in sorted(spans, key=lambda pair: len(pair[0]), reverse=True):
             after = rule.replace.format(label=label)

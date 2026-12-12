@@ -501,6 +501,38 @@ def test_only_a_whole_span_equal_to_an_entry_is_kept(span: str) -> None:
     assert [r.before_hash for r in found] == [before_hash(span, KEY)]
 
 
+@pytest.mark.parametrize(
+    "span",
+    [
+        f"{KEEP_B} 中文",  # a CJK name beside an entry
+        f"Жук_{KEEP_B}",  # a Cyrillic one
+        f"{KEEP_B}Ж",  # glued on
+        f"{KEEP_B}_٠",  # an Arabic-Indic digit: also alphanumeric, also no ASCII fold
+    ],
+    ids=["cjk", "cyrillic", "glued", "digit"],
+)
+def test_a_span_whose_fold_loses_a_letter_or_digit_is_redacted(span: str) -> None:
+    # SAN-008.D1, tightened on PR #333: normalize() drops what doesn't fold, so the fold alone
+    # would read this span as the entry and let the other name through.
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_B), spans((span, "PERSON")))
+    assert clean == "trip_[PERSON]_0007"
+    assert [r.before_hash for r in found] == [before_hash(span, KEY)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    ["Grélmid", "Grélmid", "GRÉLMID", "Grelmid©", "·Grelmid·"],
+    ids=["precomposed", "combining", "upper", "symbol", "middle-dots"],
+)
+def test_a_span_that_folds_whole_still_matches(span: str) -> None:
+    # é folds to e (both forms); a symbol or separator may fold away, it isn't a letter or digit.
+    text = f"trip_{span}_0007"
+    clean, found = sanitize_text(text, FILENAME, keeping(KEEP_B), spans((span, "PERSON")))
+    assert clean == text
+    assert found == []
+
+
 def test_a_span_made_of_entries_is_kept_only_when_it_is_listed_itself() -> None:
     joined = f"{KEEP_B} {KEEP_A}"
     detect = spans((joined, "ORG"))
