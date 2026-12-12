@@ -579,7 +579,7 @@ One paragraph in `CLAUDE.md`, human-side; no code.
 
 ## DOC-022 — Results
 
-- **Status:** written; it waits for the lead's review.
+- **Status:** done (merged in PR #278, after the lead's review).
 - **Self-rating:** 9/10, yes; one paragraph, checked against `main` (`14e9cd2`) and `docs/plans/m5.md`.
 - **Triage:** small. Rule text only.
 - **Privacy:** generic wording only.
@@ -607,7 +607,7 @@ Two sentences in DESIGN.md, human-side; no code. NAME-003.1 builds the change on
 
 ## DOC-023 — Results
 
-- **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-023 row and set Next free to DOC-024 in your next docs PR, and record NAME-003.D3 as the human's choice (a) on the NAME-003 journal block.
+- **Status:** done (merged in PR #301, after the lead's review). The lead recorded the DOC-023 row, Next free and NAME-003.D3 = option (a).
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
 
 ---
@@ -632,8 +632,9 @@ Two sentences in DESIGN.md, human-side; no code. NAME-005.1 builds the change on
 
 ## DOC-024 — Results
 
-- **Status:** written; it waits for the lead's review. **For the lead:** add the DOC-024 row and set Next free to DOC-025 in your next docs PR, and record NAME-005.D2 as the human's choice A on the NAME-005 journal block.
+- **Status:** done (merged in PR #326). The lead did the follow-ups in PR #328: the DOC-024 row, Next free and NAME-005.D2 = option A.
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
+- **Lead, at merge (PR #326, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS at `520687f`. Merged. The lead recorded the DOC-024 row, Next free and NAME-005.D2 = option A in PR #328. NAME-005.1 (#319) builds it. DOC-024 is done.
 
 ---
 
@@ -660,5 +661,6 @@ One new rule and one clause in DESIGN.md, human-side; no code. The lead allocate
 
 ## DOC-025 — Results
 
-- **Status:** written; it waits for the lead's review. **For the lead:** the DOC-025 row and Next free DOC-026, record SAN-007.D3 as the human's choice 1, and allocate the build task.
+- **Status:** done (merged in PR #327). The lead did the follow-ups in PR #332: the DOC-025 row, Next free DOC-026, SAN-007.D3 = option 1, and the build task SAN-008 (#330).
 - **Privacy:** generic wording only; no names, captions, titles or counts from the human's images.
+- **Lead, at merge (PR #327, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, after a re-review) / PASS at `36b08b2` (after a FAIL at `92d3ae7` on two wording points, fixed). Merged. The lead recorded the DOC-025 row, Next free DOC-026 and SAN-007.D3 = option 1, and allocated SAN-008 (#330), in PR #332. DOC-025 is done.

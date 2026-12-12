@@ -579,13 +579,14 @@ Decisions:
 - **Details:** the SAN-006.1 eval (#308, synthetic strings only) measured the same rate for v1 and v2, both above MOD-001.D3's. So the baseline has moved since MOD-001, and SAN-006 didn't cause it.
 - **Constraint:** synthetic strings only. A prompt wording change is the human's call (CLAUDE.md §1.7) and ships an `eval/` run (§3). No model tag, threshold or gate change. Not part of M5 at first; moved into M5 by SAN-007.D2.
 - **Implements:** R-SAN-3, R-SAN-7.
-- **And then (lead, from the human's failed G1 readability check, 2026-12-10):** the human failed M5's readability spot-check (2026-12-09) on a fresh dry run of the real folder, judged on the box. The main mechanism is over-redaction: the entity check tags words that are not entities as PERSON, ORG or LOCATION, so names are over-redacted into placeholder words. SAN-007 moves into M5 (the human, 2026-12-10, through the human's session) and now covers that fix. The aim: false redaction on no-entity text goes down, and recall on the held-out entity draws does not drop. A prompt wording or schema change still comes to the human with the `eval/` numbers before merge (§1.7).
+- **And then (lead, from the human's failed G1 readability check, 2026-12-10):** M5's readability spot-check failed (2026-12-09). The main mechanism is over-redaction: the entity check tags words that are not entities as PERSON, ORG or LOCATION, so names are over-redacted into placeholder words. SAN-007 moves into M5 (the human, 2026-12-10, through the human's session) and now covers that fix. The aim: false redaction on no-entity text goes down, and recall on the held-out entity draws does not drop. A prompt wording or schema change still comes to the human with the `eval/` numbers before merge (§1.7).
 
 ## SAN-007 — Confirmed reading
 
 - **SAN-007.D1 — diagnose first** (lead, 2026-12-05): the ML desk finds the cause (model, Ollama, client or eval drift) and proposes on #316 before changing anything.
 - **SAN-007.D2 — into M5, with the over-redaction fix** (the human, 2026-12-10, through the human's session): #316 gets the `m5` label and blocks the next readability check. The desk adds synthetic no-entity cases, with no text from the human's names. Its `eval/` run reports held-out recall and no-entity false redaction for the current prompt and the candidate. Recall must not drop.
 - **SAN-007.D3 — where the line is drawn** (lead, 2026-12-10, a proposal; **the human decides**, with the `eval/` numbers, before anything merges; a general question, not a description of the human's data): which proper names that are not a person, an organization a person belongs to, or a place a person is in should stay out of the entity rule. A real person's name stays an entity. The desk proposes the line on #316, with the eval numbers, for the human. R-SAN-3 names only the classes (PERSON, ORG, LOCATION); what each class covers is the entity prompt's wording, which is hand-tuned (CLAUDE.md §1.7). So the desk may build and measure a candidate, but it merges only on the human's word. If the human wants the classes themselves changed, that is a human-side DESIGN PR.
+  - **Decided: option 1, a local keep list, by the human** (2026-12-12: "Local allow-list", relayed by the human's session), after SAN-007.1 showed that prompt wording on this model buys this only at a recall cost. DESIGN gained R-SAN-9 through DOC-025 (PR #327). The build is SAN-008 (#330). The prompt and the entity classes stay as they are.
 
 ## SAN-007 — Tasks
 
@@ -643,3 +644,31 @@ Decisions:
   - Gaps:
     - no shippable fix for the title over-redaction (-3);
     - the blob can't be proven, for lack of the old digest (-1).
+
+---
+
+## SAN-008 — Requirement (lead, from SAN-007.D3 and DOC-025, 2026-12-12)
+
+- **Objective:** build R-SAN-9, the entity keep list. An `entity` rule may carry a `keep` list in `sanitize.yaml`. An entity span whose whole text matches an entry is dropped before replacement.
+- **Details:** the human chose option 1 for SAN-007.D3 (2026-12-12: "Local allow-list"), and DESIGN gained R-SAN-9 through DOC-025 (PR #327). The list works with either entity backend (`local` or `claude`). The R-SAN-7 re-check of the rendered name applies the same list. `literal` and `regex` rules still run first (R-SAN-4). `sanitize.example.yaml` gains the key with placeholders.
+- **Constraint:**
+  - The real entries are the human's, in the git-ignored `sanitize.yaml` on the box only. The desk never reads `sanitize.yaml` and tests with synthetic entries only.
+  - Entries are rule values: never logged, committed, printed in an error or sent anywhere (R-SAN-6, R-CFG-1).
+  - No prompt, model tag, threshold or gate change.
+- **Implements:** R-SAN-9, R-SAN-3, R-SAN-4, R-SAN-6, R-SAN-7.
+
+## SAN-008 — Confirmed reading
+
+- **SAN-008.D1 — the match** (lead, 2026-12-12, provisional, listed for the human; DOC-025.D3):
+  - Both the span text and each entry are folded with the names' own `normalize()` (R-NAME-5): ASCII-fold, lowercase, every run of characters outside `[a-z0-9]` becomes one `_`, the ends trimmed. That is DOC-025.D3's "casefold and whitespace collapse", made exact.
+  - A span is dropped when its folded text equals a folded entry. Only a whole-span match counts: an entry inside a longer span doesn't drop it.
+  - An entry that folds to empty is invalid, and the config fails to load with a fixed message that names no entry.
+- **SAN-008.D2 — a span made only of entries** (lead, provisional, listed for the human): it isn't dropped unless the whole span is itself an entry. For example, with entries A and B, a span "A B" stays redacted. This fails closed; the human can add "A B" as its own entry.
+- **SAN-008.D3 — where the key sits** (lead, provisional; DOC-025.D3): `keep` on the `entity` rule in `sanitize.yaml`, a list of strings that defaults to empty. It is distinct from the EXIF `keep` list.
+- **SAN-008.D4 — where it applies:** inside the entity rule, after the model's spans come back and before replacement, so every caller gets the list with either backend: the sanitize node, the caption sanitize-on-write and the name node's render. The count of dropped spans is never logged per value. The run's existing counters may count it, if the desk proposes that on the issue.
+
+## SAN-008 — Tasks
+
+- [ ] SAN-008.1 — The entity keep list (R-SAN-9; SAN-008.D1 to D4) and its placeholder in `sanitize.example.yaml` · #330 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`
+
+## SAN-008 — Results
