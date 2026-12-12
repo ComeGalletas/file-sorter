@@ -702,6 +702,20 @@ def test_placeholder_names_keep_their_seq_when_the_model_would_eat_it(
     assert fake.stems == [PLACEHOLDER_STEM, PLACEHOLDER_STEM]  # never a generated number
 
 
+def test_a_name_split_by_a_middle_seq_reaches_the_entity_model_whole(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # PR #329's privacy review: a {seq} before file-derived text takes the full path, so the
+    # model sees the whole stem and a name cut in two by the number is still redacted.
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    _assign_template(db, "{subject}{seq:3}{detail}")
+    h = _add(db, 63, caption=_caption("Qorvex", "Zhyndel"))
+    fake = FakeEntityOllama({"qorvex001zhyndel": "qorvex001zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/person.png")
+    assert fake.stems == ["qorvex001zhyndel"]
+
+
 def test_a_literal_rule_still_applies_to_a_rendered_seq(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:

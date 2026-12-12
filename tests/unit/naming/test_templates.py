@@ -405,12 +405,35 @@ def test_a_full_rule_that_would_eat_the_digits_cannot_drop_the_seq() -> None:
     assert out.endswith("_001")
 
 
-def test_a_seq_in_the_middle_splits_the_text_into_two_runs() -> None:
+@pytest.mark.parametrize(
+    ("template", "stem"),
+    [
+        ("{subject}_{seq:2}-{detail}", "zhyndel_vorp_03_a_plimmer_beside_the_krandle"),
+        ("{seq:2}_{subject}", "03_zhyndel_vorp"),
+        ("{subject}_{seq:2}_plonk", "zhyndel_vorp_03_plonk"),  # literal text after it too
+    ],
+)
+def test_a_seq_before_file_derived_text_takes_the_full_path(template: str, stem: str) -> None:
+    # PR #329's privacy review: the model must see all the file-derived text whole, so a
+    # number that isn't trailing goes through every rule with the rest (fails closed).
     full, deterministic = Recorder(), Recorder()
-    out = split("{subject}_{seq:2}-{detail}", tokens(seq=3), full, deterministic)
-    assert out == "zhyndel_vorp_03_a_plimmer_beside_the_krandle"
-    assert full.seen == ["zhyndel_vorp", "a_plimmer_beside_the_krandle"]
-    assert not any("03" in text for text in full.seen)
+    assert split(template, tokens(seq=3), full, deterministic) == stem
+    assert full.seen == [stem]
+    assert deterministic.seen == []
+
+
+def test_a_name_split_by_a_middle_seq_reaches_the_model_whole() -> None:
+    # The scripted model only knows the whole stem, as a name it would redact.
+    full = Recorder({"qorvex001zhyndel": "[PERSON]"})
+    row = tokens(subject="Qorvex", detail="Zhyndel")
+    assert split("{subject}{seq:3}{detail}", row, full, Recorder()) == "person"
+    assert full.seen == ["qorvex001zhyndel"]
+
+
+def test_an_empty_file_derived_run_skips_the_full_rules() -> None:
+    full = Recorder()
+    assert split("{reference}_{seq:3}", tokens(reference=""), full, Recorder()) == "001"
+    assert full.seen == []  # no entity call for text that normalizes to nothing
 
 
 def test_a_seq_with_no_separator_stays_joined() -> None:

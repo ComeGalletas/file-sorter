@@ -325,31 +325,43 @@ def _runs(parsed: Template, tokens: Tokens) -> list[tuple[str, bool]]:
     return runs
 
 
-def _edges(text: str) -> tuple[bool, bool]:
-    """Whether `normalize()` would see a separator at the start and at the end of `text`."""
+def _ends_in_separator(text: str) -> bool:
+    """Whether `normalize()` would see a separator at the end of `text`."""
     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    squashed = _NON_NAME.sub("_", folded.lower())
-    return squashed.startswith("_"), squashed.endswith("_")
+    return _NON_NAME.sub("_", folded.lower()).endswith("_")
+
+
+def _trailing_split(runs: list[tuple[str, bool]]) -> tuple[str, str] | None:
+    """`(head, tail)` when every generated number comes after all the file-derived text, or
+    None. The head is all of that text, the tail the numbers and separators after it.
+
+    PR #329's privacy review (lead, provisional, for the human): only a trailing number is
+    kept out of the entity model, so the model still sees all the file-derived text whole,
+    in one call. A number before file-derived text (a `{seq}` in the middle of a user
+    template) would cut a name in two, so that rendering takes the full path and fails
+    closed. Text that normalizes to nothing (a separator) doesn't count as file-derived.
+    """
+    first = next(i for i, (_, generated) in enumerate(runs) if generated)
+    tail = runs[first:]
+    if any(not generated and normalize(text) for text, generated in tail):
+        return None
+    return "".join(text for text, _ in runs[:first]), "".join(text for text, _ in tail)
 
 
 def _sanitized_stem(
-    runs: list[tuple[str, bool]],
+    head: str,
+    tail: str,
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str],
 ) -> str:
-    """R-SAN-7 with DOC-024: file-derived text gets every rule, the generated numbers none of
-    the entity model. Each text run is sanitized alone, the numbers are put back in place
-    with the separators the text had at that edge, and the whole stem is re-checked with the
+    """R-SAN-7 with DOC-024 (NAME-005.D2): all the file-derived text gets every rule, in one
+    call, skipped when it normalizes to nothing. The trailing numbers are put back after it,
+    with the separator the text had there, and the whole stem is re-checked with the
     deterministic rules, so a literal or regex value spanning text and number still goes."""
-    pieces: list[str] = []
-    for text, generated in runs:
-        if generated:
-            pieces.append(normalize(text))
-            continue
-        left, right = _edges(text)
-        core = normalize(sanitize(normalize(text)))
-        pieces.append(("_" if left else "") + core + ("_" if right else ""))
-    return normalize(sanitize_generated("".join(pieces)))
+    text = normalize(head)
+    core = normalize(sanitize(text)) if text else ""
+    joined = core + ("_" if _ends_in_separator(head) else "") + tail
+    return normalize(sanitize_generated(normalize(joined)))
 
 
 def render(
@@ -366,18 +378,21 @@ def render(
     2. normalize (R-NAME-5);
     3. re-run the sanitize rules (R-SAN-7), injected so the engine stays pure, and
        normalize again, since a rule's replacement may hold `[` or capitals.
-       With `sanitize_generated` (the literal and regex rules only, DOC-024), a template
-       whose rendering holds a generated `{seq}` keeps that number out of `sanitize`
-       (NAME-005.D2): see `_sanitized_stem`. Without it, or with no `{seq}` rendered,
-       `sanitize` runs over the whole stem, as before;
+       With `sanitize_generated` (the literal and regex rules only, DOC-024), a generated
+       `{seq}` that trails all the file-derived text is kept out of `sanitize`
+       (NAME-005.D2; every built-in): see `_trailing_split` and `_sanitized_stem`. Without
+       it, with no `{seq}` rendered, or with a `{seq}` before file-derived text (PR #329's
+       privacy review), `sanitize` runs over the whole stem, numbers included, as before;
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
     """
     parsed = template if isinstance(template, Template) else parse(template)
     runs = _runs(parsed, tokens)
-    if sanitize_generated is not None and any(generated for _, generated in runs):
-        stem = _sanitized_stem(runs, sanitize, sanitize_generated)
+    has_number = any(generated for _, generated in runs)
+    split = _trailing_split(runs) if has_number and sanitize_generated is not None else None
+    if split is not None and sanitize_generated is not None:
+        stem = _sanitized_stem(*split, sanitize, sanitize_generated)
     else:
         stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
     if not stem:
