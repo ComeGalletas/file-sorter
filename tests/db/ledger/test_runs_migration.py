@@ -5,6 +5,7 @@ Isolated like test_sanitize_log_migration.py: a throwaway schema per test, dropp
 """
 
 import json
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import CheckConstraint, Engine, create_engine, select
+from sqlalchemy import CheckConstraint, Connection, Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -374,12 +375,41 @@ def test_the_lock_survives_a_commit(engine: Engine) -> None:
         release_run_lock(other)
 
 
+SESSION_END_TIMEOUT = 5.0  # seconds; TST-019.D1: bounded, never a skip
+SESSION_END_POLL = 0.05
+
+
+def _wait_for_session_end(conn: Connection, pid: int) -> None:
+    """Wait until backend `pid` has left `pg_stat_activity`, or fail with fixed text.
+
+    Closing a connection ends the client side at once; Postgres frees the session's
+    advisory locks only when the backend process exits, a moment later (TST-019.D1).
+    `pg_stat_activity` is cached for the rest of a transaction, and `conn` is in one, so the
+    cache is cleared before every look: else a first look taken before the exit never changes.
+    """
+    deadline = time.monotonic() + SESSION_END_TIMEOUT
+    while True:
+        conn.execute(text("select pg_stat_clear_snapshot()"))
+        alive = conn.execute(
+            text("select exists (select 1 from pg_stat_activity where pid = :pid)"),
+            {"pid": pid},
+        ).scalar_one()
+        if not alive:
+            return
+        if time.monotonic() >= deadline:
+            pytest.fail(f"the holder's session did not end within {SESSION_END_TIMEOUT:g} s")
+        time.sleep(SESSION_END_POLL)
+
+
 def test_the_lock_drops_when_the_holder_closes(engine: Engine) -> None:
     with engine.connect() as other:
         holder = engine.connect()
         assert try_run_lock(holder) is True
         assert try_run_lock(other) is False
+        pid = holder.execute(text("select pg_backend_pid()")).scalar_one()
         holder.invalidate()  # the session ends, as when the process dies
         holder.close()
+        _wait_for_session_end(other, pid)
+        # One try, no retry: a lock that outlived its session fails here (TST-019.D1).
         assert try_run_lock(other) is True
         release_run_lock(other)
