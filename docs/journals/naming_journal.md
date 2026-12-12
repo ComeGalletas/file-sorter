@@ -292,7 +292,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-005 — Tasks
 
-- [x] NAME-005.1 — Find the path that renders a `{seq}` template without its number, and fix it (NAME-005.D1, D2) · #319 · Pipeline · acceptance: `tests/db/graph/test_name_node.py` · NAME-005.1.1 `f71576c`, NAME-005.1.2 (the privacy fix from PR #329's review), PR #329, branch `name-005.1-missing-seq`
+- [x] NAME-005.1 — Find the path that renders a `{seq}` template without its number, and fix it (NAME-005.D1, D2) · #319 · Pipeline · acceptance: `tests/db/graph/test_name_node.py` · NAME-005.1.1 `f71576c`, NAME-005.1.2 `de008e3` (the privacy fix from PR #329's review), PR #329, branch `name-005.1-missing-seq`
 
 ## NAME-005 — Results
 
@@ -318,7 +318,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **Plan deviation (reported on #319 and in the PR):** `sanitize_generated` is optional, not required as planned. `scripts/gate_5.py` and `tests/unit/gate/test_gate_5_checks.py` (QA's) call `render()` with `sanitize` only, so a required argument would break them. Left out, they keep the old behavior: every rule over the whole stem, which is stricter for gate 5's leak checks.
 - **Review of NAME-005.1.1** (PR #329, at `f71576c`): Reviewer: APPROVE (full `reviewer`, four minor findings). Privacy auditor: **FAIL** (one medium finding).
   - The finding: `f71576c` sent each file-derived run to the entity model alone, so with `{seq}` between two file-derived fields a name split across them was never seen whole, and only the deterministic rules checked the final stem. That fails open.
-  - Fixed in NAME-005.1.2: only a trailing number is kept out of the model, and anything else takes the full path.
+  - Fixed in NAME-005.1.2 (`de008e3`): only a trailing number is kept out of the model, and anything else takes the full path.
   - Reviewer minor 1 (skip the entity call for text that normalizes to nothing): fixed, with a test.
   - Reviewer minor 4 (the hash in the tick and Results): fixed.
   - Reviewer minor 3 (`sanitize_generated` is optional, so a caller that omits it fails closed): noted. The lead may open a QA follow-up for `scripts/gate_5.py`.
