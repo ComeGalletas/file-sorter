@@ -294,17 +294,62 @@ def _value(ref: Ref, tokens: Tokens) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _field(part: Field, tokens: Tokens) -> str:
+def _field(part: Field, tokens: Tokens) -> tuple[str, bool]:
+    """The field's value, and whether the node generated it: a `{seq}`, used directly or as
+    the `or=` fallback that was taken (DOC-024). Every other value is file-derived."""
     value = _value(part.ref, tokens)
+    generated = part.ref.name == "seq"
     for f in part.filters:  # left to right
         if f.kind == "or":
             if not value.strip():
-                value = _value(f.arg, tokens) if isinstance(f.arg, Ref) else str(f.arg)
+                if isinstance(f.arg, Ref):
+                    value, generated = _value(f.arg, tokens), f.arg.name == "seq"
+                else:
+                    value, generated = str(f.arg), False
         elif f.kind == "max":
             value = _cut(value, int(f.arg))  # type: ignore[arg-type]  # NAME-004.D1
         else:  # title
             value = value.title()
-    return value
+    return value, generated
+
+
+def _runs(parsed: Template, tokens: Tokens) -> list[tuple[str, bool]]:
+    """The rendered template as runs of file-derived text and generated numbers, in order."""
+    runs: list[tuple[str, bool]] = []
+    for part in parsed.parts:
+        value, generated = (part, False) if isinstance(part, str) else _field(part, tokens)
+        if runs and runs[-1][1] == generated:
+            runs[-1] = (runs[-1][0] + value, generated)
+        else:
+            runs.append((value, generated))
+    return runs
+
+
+def _edges(text: str) -> tuple[bool, bool]:
+    """Whether `normalize()` would see a separator at the start and at the end of `text`."""
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    squashed = _NON_NAME.sub("_", folded.lower())
+    return squashed.startswith("_"), squashed.endswith("_")
+
+
+def _sanitized_stem(
+    runs: list[tuple[str, bool]],
+    sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str],
+) -> str:
+    """R-SAN-7 with DOC-024: file-derived text gets every rule, the generated numbers none of
+    the entity model. Each text run is sanitized alone, the numbers are put back in place
+    with the separators the text had at that edge, and the whole stem is re-checked with the
+    deterministic rules, so a literal or regex value spanning text and number still goes."""
+    pieces: list[str] = []
+    for text, generated in runs:
+        if generated:
+            pieces.append(normalize(text))
+            continue
+        left, right = _edges(text)
+        core = normalize(sanitize(normalize(text)))
+        pieces.append(("_" if left else "") + core + ("_" if right else ""))
+    return normalize(sanitize_generated("".join(pieces)))
 
 
 def render(
@@ -313,20 +358,28 @@ def render(
     *,
     config: NamingConfig,
     sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str] | None = None,
 ) -> str:
     """The normalized stem: prefix and cap applied, before collisions (NAME-001.2).
 
     1. substitute the tokens and filters;
     2. normalize (R-NAME-5);
     3. re-run the sanitize rules (R-SAN-7), injected so the engine stays pure, and
-       normalize again, since a rule's replacement may hold `[` or capitals;
+       normalize again, since a rule's replacement may hold `[` or capitals.
+       With `sanitize_generated` (the literal and regex rules only, DOC-024), a template
+       whose rendering holds a generated `{seq}` keeps that number out of `sanitize`
+       (NAME-005.D2): see `_sanitized_stem`. Without it, or with no `{seq}` rendered,
+       `sanitize` runs over the whole stem, as before;
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
     """
     parsed = template if isinstance(template, Template) else parse(template)
-    raw = "".join(part if isinstance(part, str) else _field(part, tokens) for part in parsed.parts)
-    stem = normalize(sanitize(normalize(raw)))
+    runs = _runs(parsed, tokens)
+    if sanitize_generated is not None and any(generated for _, generated in runs):
+        stem = _sanitized_stem(runs, sanitize, sanitize_generated)
+    else:
+        stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
     if not stem:
         stem = normalize(tokens.short_hash)  # NAME-001.D4
     prefix = config.nsfw_prefix if tokens.branch == "nsfw" else ""

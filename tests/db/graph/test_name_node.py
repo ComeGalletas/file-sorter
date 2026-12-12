@@ -447,12 +447,14 @@ def test_the_render_runs_the_entity_rule_on_the_stem_only(
 ) -> None:
     config = _with_rules(config, tmp_path, entity=True, keep=["Orientation"])
     h = _add(db, 30)
-    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_001": "zhyndel"})
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
     result = name(db, _entity_ctx(folders, config, fake))
     assert result == NameResult(proposed=1)
     assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish_001.png"
     # DOC-007.D1: the model got the normalized stem, never a path, a folder or an extension.
-    assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
+    # DOC-024 (NAME-005.D2): and never the rendered {seq}, which only the deterministic rules
+    # check. Before DOC-024 the model was asked about "..._quarbish_001".
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
@@ -673,3 +675,46 @@ def test_a_missing_working_copy_falls_back_to_the_mtime(
     h = _add(db, 44, ext="jpg")  # no working copy on disk
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
     assert "2030_03_04" in _row(db, h)["proposed_path"]
+
+
+# --- NAME-005 / DOC-024: a rendered {seq} keeps its number ------------------------------------
+
+PLACEHOLDERS = _caption("[PERSON]", "[PERSON] at [LOCATION]")  # placeholder words only
+PLACEHOLDER_STEM = "person_person_at_location"
+
+
+@pytest.mark.parametrize("span", ["location_001", "001"])
+def test_placeholder_names_keep_their_seq_when_the_model_would_eat_it(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    tmp_path: Path,
+    span: str,
+) -> None:
+    # NAME-005.D1's reproduction: the model calls the digits after label words one more
+    # entity. Before DOC-024 the first row's name lost its number and the second got "_001".
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    first, second = _add(db, 60, caption=PLACEHOLDERS), _add(db, 61, caption=PLACEHOLDERS)
+    fake = FakeEntityOllama({f"{PLACEHOLDER_STEM}_001": span})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=2)
+    assert _row(db, first)["proposed_path"].endswith(f"/{PLACEHOLDER_STEM}_001.png")
+    assert _row(db, second)["proposed_path"].endswith(f"/{PLACEHOLDER_STEM}_002.png")
+    assert fake.stems == [PLACEHOLDER_STEM, PLACEHOLDER_STEM]  # never a generated number
+
+
+def test_a_literal_rule_still_applies_to_a_rendered_seq(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-SAN-7 / DOC-024: the deterministic rules re-check the whole stem, number included.
+    path = tmp_path / "rules-seq.yaml"
+    rule = {"id": "hushed", "type": "literal", "values": ["glorm_001"], "replace": "[HUSHED]"}
+    path.write_text(
+        yaml.safe_dump({"exif": {"mode": "strip_all", "keep": []}, "rules": [rule]}),
+        encoding="utf-8",
+    )
+    sanitizer = config.sanitizer.model_copy(update=dict(rules_file=str(path)))
+    config = config.model_copy(update=dict(sanitizer=sanitizer))
+    _assign_template(db, "{subject}_{seq:3}")
+    h = _add(db, 62, caption=_caption("glorm", ""))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/hushed.png")
