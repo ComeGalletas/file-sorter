@@ -979,3 +979,25 @@ references or host paths here. Use hashes.
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap: the live run's own residues are not re-judged here (that needs the GPU), so the fix is proven on the stand-in run and the unit tests only.
 - **Lead, at merge (PR #315, 2026-12-05):** pre-push default tiers 3450, acceptance 63. Reviewer / Privacy auditor: APPROVE (full `reviewer`, plus journal-only re-reviews) / PASS at `ae06757` (after FAILs at `b3f4df4` and `01bfd5d` on wording that described box-only values; the Cause line now describes the code path only). The G1 `make gate-5` that followed passed. TST-018 is done.
+
+---
+
+## TST-019 — Requirement (lead, from two pre-push failures, 2026-12-12)
+
+- **Objective:** `tests/db/ledger/test_runs_migration.py::test_the_lock_drops_when_the_holder_closes` passes reliably under load.
+- **Details:**
+  - It failed once in the lead's docs pre-push (2026-12-10) and once in the human's session's pre-push (2026-12-12), and passed on the retry both times. Both pushes were docs-only.
+  - The test closes and invalidates the holder's connection, then asserts at once that another connection gets the advisory run lock.
+  - Under load, Postgres may not have ended the holder's backend yet, so the lock is still held for a moment.
+- **Constraint:** don't skip the test or weaken what it proves (the lock drops when the holder's session ends). No change to the run-lock code unless the desk finds a real bug.
+- **Implements:** the run lock's test (DB-007), CLAUDE.md §3 (no skip to green).
+
+## TST-019 — Confirmed reading
+
+- **TST-019.D1 — wait, bounded** (lead, 2026-12-12, provisional): the test retries `try_run_lock(other)` for a short, bounded time (a few seconds, polling), and fails with a fixed message if the lock never drops. It never skips. If the desk finds a cause other than backend teardown lag, it reports it on the issue first.
+
+## TST-019 — Tasks
+
+- [ ] TST-019.1 — Make the lock-drop test wait, bounded, for the holder's session to end (TST-019.D1) · #331 · QA · acceptance: `tests/db/ledger/test_runs_migration.py`
+
+## TST-019 — Results
