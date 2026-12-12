@@ -237,7 +237,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 ## NAME-004 — Requirement (lead, from the human's failed G1 readability check, 2026-12-10)
 
 - **Objective:** a `|max=N` filter never cuts a word in half.
-- **Details:** the human failed M5's readability spot-check (2026-12-09) on a fresh dry run of the real folder, judged on the box. One mechanism: `{detail|max=40}` in the `descriptive` template cuts inside a word, because `_field()` in `classifier/naming/templates.py` slices the value at N characters.
+- **Details:** M5's readability spot-check failed (2026-12-09). One mechanism behind it: `{detail|max=40}` in the `descriptive` template cuts inside a word, because `_field()` in `classifier/naming/templates.py` slices the value at N characters.
 - **Constraint:** no change to the built-in templates' text, to `naming.max_len` or to any threshold. Synthetic strings only in tests.
 - **Implements:** R-NAME-1, R-NAME-5.
 
@@ -276,7 +276,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 ## NAME-005 — Requirement (lead, from the human's failed G1 readability check, 2026-12-10)
 
 - **Objective:** every name rendered from a template that has `{seq}` carries its sequence number.
-- **Details:** in the human's real dry run (2026-12-09), some names have no sequence number, although `descriptive` ends in `{seq:3}`. Some path renders them without it.
+- **Details:** a name rendered from a `{seq}` template can lack its number, although `descriptive` ends in `{seq:3}`: one mechanism behind the failed readability spot-check (2026-12-09). Some path renders it without the number.
 - **Constraint:** synthetic strings and the scripted text model only. No change to a sanitize rule for file-derived text, a threshold, a prompt or a gate. A change to what the entity rule sees changes R-SAN-7 / R-NAME-5, which is the human's call (DESIGN.md, CLAUDE.md "Sources of truth" 4).
 - **Implements:** R-NAME-5, R-NAME-6, R-SAN-7.
 
