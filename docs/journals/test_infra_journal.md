@@ -998,6 +998,15 @@ references or host paths here. Use hashes.
 
 ## TST-019 — Tasks
 
-- [ ] TST-019.1 — Make the lock-drop test wait, bounded, for the holder's session to end (TST-019.D1) · #331 · QA · acceptance: `tests/db/ledger/test_runs_migration.py`
+- [x] TST-019.1 (7406691) — Make the lock-drop test wait, bounded, for the holder's session to end (TST-019.D1) · #331 · QA · acceptance: `tests/db/ledger/test_runs_migration.py`
 
 ## TST-019 — Results
+
+### TST-019.1 (QA, 2026-12-12; #331)
+
+- **Cause (as the issue said):** `holder.invalidate()` ends the client side at once, but Postgres frees a session's advisory locks only when its backend process exits, a moment later. The immediate `try_run_lock(other)` raced that exit. No run-lock bug; `classifier/db/` is unchanged.
+- **TST-019.D1, refined (lead's go on #331):** the test reads the holder's `pg_backend_pid()` before closing it, waits until that pid leaves `pg_stat_activity` (polled every 50 ms, up to 5 s, then a fixed failure message), and then asserts `try_run_lock(other)` **once, with no retry**. So a lock that outlives its session still fails the test, which a retried lock call could not tell apart from teardown lag.
+- **Found while building:** `pg_stat_activity` is cached for the rest of a transaction, and `other` is in one, so a first look taken before the exit never changed and the first version of the wait timed out (2 of 1000 in the repeat runs). The wait now runs `pg_stat_clear_snapshot()` before every look.
+- **Tests:** the one test repeated 200 times per pytest run (a scratch parametrize plugin, not committed): the old test failed 3 of 600 on an otherwise idle box, always on the final lock check; the new test passed 1000 of 1000. The acceptance module 64 passed; the pre-push default tiers 3491 passed, 69 deselected; `make lint` clean. No skip, no retry plugin, no gpu run.
+- **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
+- **Self-rating:** 9/10, proud: yes. The gap: the flake was reproduced on an idle box, not under the pre-push load that showed it, so the 5 s bound is a judgment, not a measurement under load.
