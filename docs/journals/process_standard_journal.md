@@ -695,5 +695,6 @@ Rule text in DESIGN.md (§3, §4.4, §4.6, §5, §6, §11, §13 C-33, §14 Q-9 t
 
 ## DOC-026 — Results
 
-- **Status:** in progress.
+- **Status:** done (merged in PR #337).
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
+- **Lead, at merge (PR #337, 2026-12-14):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, a re-review of `3087afe..1461316`) / PASS at `1461316`, after REQUEST CHANGES (two major, six minor) and a privacy FAIL (a name-like example; free model text in `check_log`) at `3087afe`, all fixed in DOC-026.3 and DOC-026.4. Two minor spec points and one advisory are carried to M6 G0 in `docs/plans/m5.md`. Merged at `2cdcfd7`. The lead recorded the DOC-026 row and Next free DOC-027, and allocated NAME-006 (#338, #339), NAME-007 (#340) and CAP-004 (#341), unassigned until the human confirms them. DOC-026 is done.

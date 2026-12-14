@@ -698,3 +698,26 @@ Decisions:
 - **Status:** DONE.
 - **Self-rating:** pass 1 was 9/10 (no name-node test). Pass 2, after the reviewer's findings: 9/10, proud: yes. Both gaps are closed: the fail-open is fixed, and SAN-008.1.4 adds the name-node test. Remaining gap: the alphanumeric check uses Python's `str.isalnum`. A letter-like mark it doesn't count (a few combining or format characters) may still fold away silently. Those carry no letter of a name on their own.
 - **Reviewer / Privacy auditor:** at `9c1c5b8`, APPROVE (full `reviewer`, three minor findings) / PASS. The re-check of SAN-008.1.3 and later is pending (lead).
+- **Lead, at merge (PR #333, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `9c1c5b8`, then a re-review of the commits to `ee9f2bf`) / PASS at `9c1c5b8` and `ee9f2bf`. Merged. SAN-008 is done.
+- **Follow-up:** SAN-008's name-node test expected the rendered `{seq}`, which NAME-005 (PR #329, merged separately) keeps out of the entity model, so `main` went red. Fixed in SAN-009.
+
+## SAN-009 — Requirement (lead, from the human's session, 2026-12-14)
+
+- **Objective:** `main` is green again: the stale SAN-008 name-node test follows DOC-024.
+- **Details:** at `5334195`, `tests/db/graph/test_name_node.py::test_the_render_keeps_a_span_the_entity_keep_list_names` failed. SAN-008 (PR #333) and NAME-005 (PR #329) merged separately, and the SAN-008 test still scripted the fake on the stem with `_001` and expected the model to be asked about it. The behaviour was right. The test was also vacuous: keyed on a stem the model is never asked about, the fake found no span, so its `proposed_path` check passed with or without the keep list.
+- **Constraint:** test-only; db tier; synthetic coinages; no GPU work.
+- **Implements:** R-SAN-9, R-SAN-7, R-NAME-5.
+
+## SAN-009 — Tasks
+
+- [x] SAN-009.1 — Key the fake and the `fake.stems` expectation on the stem without the generated number · #335 · Pipeline · acceptance: `tests/db/graph/test_name_node.py` · `2aa18fb`, PR #336, branch `san-009.1-keep-test-stem`
+
+## SAN-009 — Results
+
+### SAN-009.1 (Pipeline desk, PR #336)
+
+- **Change:** the fake's key and the `fake.stems` expectation are the stem without `_001`, as in the test above it; the comment cites DOC-024.
+- **Proof the test uses the keep list:** with the entry emptied, the test fails, with the span replaced by its placeholder. The probe was not committed.
+- **Tests:** acceptance 36 passed; pre-push default tiers 3547 passed (69 deselected: gpu, gate). `make lint` clean. No gpu, gate or eval.
+- **Status:** DONE. **Self-rating:** 10/10, proud: yes.
+- **Lead, at merge (PR #336, 2026-12-14):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, no findings) / PASS at `2aa18fb`. Merged at `b30ed1a`; `main` is green. SAN-009 is done.
