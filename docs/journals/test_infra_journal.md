@@ -1010,3 +1010,4 @@ references or host paths here. Use hashes.
 - **Tests:** the one test repeated 200 times per pytest run (a scratch parametrize plugin, not committed): the old test failed 3 of 600 on an otherwise idle box, always on the final lock check; the new test passed 1000 of 1000. The acceptance module 64 passed; the pre-push default tiers 3491 passed, 69 deselected; `make lint` clean. No skip, no retry plugin, no gpu run.
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap: the flake was reproduced on an idle box, not under the pre-push load that showed it, so the 5 s bound is a judgment, not a measurement under load.
+- **Lead, at merge (PR #334, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged. TST-019 is done.

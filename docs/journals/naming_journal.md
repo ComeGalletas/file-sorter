@@ -344,3 +344,46 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - the gate-5 mirror above (−1);
   - checked against a scripted model only; the live model is gate 5's to check (−1).
   - Re-rated after NAME-005.1.2: the privacy failure is fixed. The middle-`{seq}` limit is a chosen trade-off (fail closed), not a gap in the acceptance test. Still 8/10, proud: yes.
+- **Superseded in part (lead, 2026-12-14):** DOC-026.D2 (R-NAME-1, R-NAME-6) drops `{seq}` from `descriptive`, `reference` and `dated`, so those three no longer number every file; the build is NAME-006. DOC-024's rule that a generated number never reaches the entity model is unchanged, and so is NAME-005.1's code for templates that keep `{seq}`.
+- **Lead, at merge (PR #329, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `f71576c`, then re-reviews to `9a7671c`) / PASS at `9a7671c` (after a FAIL at `f71576c` on the fail-open path, fixed in `de008e3`, and a FAIL at `91e3836` on journal wording, cleared by PR #332). Merged. NAME-005 is done.
+
+## NAME-006 — Requirement (lead, from DOC-026, 2026-12-14)
+
+- **Objective:** a name carries no number unless it is taken (R-NAME-1, R-NAME-6). The first file keeps the bare name, and the next ones get `_002`, `_003`, … in arrival order.
+- **Details:** the human's naming rules after the second failed readability check (DOC-026.D2, PR #337). `descriptive`, `reference` and `dated` lose their `{seq}`; `category-seq` keeps it, and so does any user template that writes `{seq}`, which increments as before. Collisions are still checked against the names already in `results/` plus the run's earlier proposals, casefolded (NAME-001.D3). The built-in seeds live in two places: `BUILTINS` in `classifier/naming/templates.py` and the seeded `naming_templates` rows (migration `0008`).
+- **Constraint:** synthetic strings and the scripted text model only. A generated number never reaches the entity model (R-SAN-7, DOC-024), and an appended `_002` is checked by the deterministic rules only, as a collision suffix is today (NAME-003.D2). A migration never edits `0008`; it adds a new revision. No prompt, model tag, threshold or gate change.
+- **Implements:** R-NAME-1, R-NAME-6, R-NAME-5, R-SAN-7.
+
+## NAME-006 — Confirmed reading
+
+- **NAME-006.D1 — the appended suffix starts at `_002`** (DOC-026.D2): `unique()`'s appended suffix (no `{seq}` in the template, or a `{seq}` the cap cut) starts at `_002`, three digits, so the first taken name keeps the bare stem and the second is `name_002`. A template's own `{seq}` increments from its rendered value as before (NAME-001.D6).
+- **NAME-006.D2 — the seeded rows** (lead, provisional, listed for the human): a new migration sets the three built-in rows' `template` to the new text, matched by `name` and `builtin = true`. Its downgrade restores the `0008` text. A built-in row can't be edited from the CLI (DB-009.D2), so no human edit is overwritten. Assignments are untouched.
+- **NAME-006.D3 — a re-run doesn't collide with itself** (from the #337 review, lead, provisional): the run's earlier proposals don't include the file's own earlier `proposed_path`. Re-proposing a file whose earlier proposal is the bare name keeps the bare name. The desk confirms how `taken` is built today and pins it with a test.
+- **NAME-006.D4 — what doesn't change:** `keep-original` and `hash` render as before and take `_002` on a collision. `category-seq` still numbers from `0001`. The `nsfw_` prefix and the 120-character cap apply as before (R-NAME-8, NAME-001.D7).
+
+## NAME-006 — Tasks
+
+- [ ] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #ISSUE_N61 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
+- [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #ISSUE_N62 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
+
+## NAME-006 — Results
+
+## NAME-007 — Requirement (lead, from DOC-026, 2026-12-14)
+
+- **Objective:** a generic word appears at most once per name (R-NAME-9).
+- **Details:** DOC-026.D1. Generic words are the placeholder words the sanitize rules write in place of a redaction, read from the loaded rules, plus the human's `naming.generic_words` in `config.yaml` (empty by default). After the R-NAME-5 re-check, every later occurrence is dropped and the first kept, and the separators collapse again. Only whole `_`-separated words match. Dropping removes text and adds none, so no new sanitize pass is needed; the collision check (R-NAME-6) runs on the deduplicated name.
+- **Constraint:** synthetic coinages only; the desk never reads `sanitize.yaml`. The list's entries are the human's (`config.yaml` is committed, so the default stays empty there). No prompt, model tag, threshold or gate change.
+- **Implements:** R-NAME-9, R-NAME-5, R-NAME-6, R-CFG.
+
+## NAME-007 — Confirmed reading
+
+- **NAME-007.D1 — the placeholder words** (lead, provisional, listed for the human): the words a rule's `replace` value writes, after `normalize()`: for the entity rule, `{label}` expanded over each label it can write (PERSON, ORG, LOCATION, …, so `person`, `org`, `location`); for a `literal` or `regex` rule, its replacement's own words. A replacement that normalizes to nothing adds no word.
+- **NAME-007.D2 — what is deduplicated** (lead, provisional): the file-derived words of the stem only. The `nsfw_` prefix and a generated number (`{seq}` or a collision suffix) are never dropped or counted. The first occurrence is kept wherever it falls.
+- **NAME-007.D3 — the key:** `naming.generic_words: list[str]` in `classifier/config.py`, empty by default. Each entry is folded with `normalize()`, and an entry that folds to empty or to more than one word fails the load with a fixed message that names no entry.
+- **NAME-007.D4 — an all-generic name:** if dropping repeats leaves only generic words, the name keeps them once (for example `person`), and the empty-stem fallback (NAME-001.D4) still applies only to an empty stem.
+
+## NAME-007 — Tasks
+
+- [ ] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #ISSUE_N71 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
+
+## NAME-007 — Results

@@ -216,3 +216,29 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - Gaps:
     - the cause is unconfirmed on real rows (-2);
     - the synthetic set can't stand in for real rows (-1).
+- **Lead, at merge (PR #325, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged. CAP-003 is done.
+
+---
+
+## CAP-004 — Requirement (lead, from DOC-026, 2026-12-14)
+
+- **Objective:** both caption prompts describe a person or human-looking character by visible physical traits (R-CAP-4).
+- **Details:** DOC-026.D4. When the main subject is a person, an anime or cartoon character, or any human-looking figure, `{subject}` and `{detail}` are built from what the picture shows: hair colour and style, eye colour, clothing, distinctive features, never a generic word such as "person", "character" or "woman" on its own. A recognized character or franchise name may go in `{caption}` and `{tags}`, never alone as the subject: the entity rule would turn it into a placeholder (R-SAN-3), and identifying it is the M6 final check's job (R-NAME-10).
+- **Constraint:**
+  - The committed prompts carry generic wording; the human's own wording goes in `prompts/local/` on the box (R-CLS-8, answer 5). The desk never reads or writes the human's local prompt files; it updates the committed prompts and the `*.example.md` counterparts only.
+  - A prompt change is hand-tuned (CLAUDE.md §1.7) and ships with an `eval/` run and the `gpu` tier, with synthetic images only.
+  - **No GPU work until the human says so** (the human, 2026-12-14). The task is planned, not started.
+  - No model tag, threshold or gate change.
+- **Implements:** R-CAP-4, R-CAP-1, R-CAP-2, R-CAP-3.
+
+## CAP-004 — Confirmed reading
+
+- **CAP-004.D1 — a new prompt version** (lead, provisional, listed for the human): `caption_safe_v2` and `caption_nsfw_v2`, so rows captioned before the change stay traceable through `files.caption.prompt_version` (R-CAP-3, CAP-001.D3). The `v1` files stay in the repo.
+- **CAP-004.D2 — the local override:** the human's `prompts/local/caption_*_v1.md` files keep overriding `v1` only. Until the human writes a `v2` local file, the committed generic `v2` wording runs on the box. The desk says so on the issue and in the PR, so the human can update the local wording before the readability re-check.
+- **CAP-004.D3 — the measurement:** synthetic images only (drawn figures with distinct hair, eye and clothing colours). The eval reports, per prompt version, how many answers use a trait word in the subject and how many fall back to a generic word alone. The human reads real captions on the box at the readability re-check.
+
+## CAP-004 — Tasks
+
+- [ ] CAP-004.1 — Physical traits in both caption prompts (R-CAP-4; CAP-004.D1 to D3), with an `eval/` run and the `gpu` tier · #ISSUE_C41 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` plus the `gpu` tier · **waits for the human's GPU go**
+
+## CAP-004 — Results
