@@ -470,12 +470,13 @@ def test_the_render_keeps_a_span_the_entity_keep_list_names(
 ) -> None:
     # R-SAN-9, SAN-008.D4: the R-SAN-7 re-check of the rendered name applies the keep list. The
     # model calls the made-up word a PERSON in its `_`-joined rendered form; the entry matches.
+    # DOC-024 (NAME-005.D2): the model sees the stem without the rendered {seq} (SAN-009.1).
     config = _with_rules(config, tmp_path, entity=True, keep=[], entity_keep=["ZHYNDEL"])
     h = _add(db, 33)
-    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_001": "zhyndel"})
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
     assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
-    assert fake.stems == ["zhyndel_beside_a_quarbish_001"]
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
