@@ -213,13 +213,14 @@ Rate the work before the final commit, from a fresh read of the diff and the run
 | `integration` | `tests/integration/` | the full graph on `fixtures/`, with recorded model responses | default |
 | `gpu` | `tests/gpu/` | real Ollama (the VLM and text model), SigLIP and NSFW on the box | `make test-gpu`; at pre-push when `models/` or `prompts/` changed |
 | `gate` | `scripts/gate_N.py` | the real labelled fixtures, milestone metrics | `make gate-N`, as an acceptance test, and at G1 |
+| `remote` | `tests/remote/` | the live Claude API (from M6), through the egress override, with `ANTHROPIC_API_KEY` from `.env`; **synthetic strings only**, never fixtures or the human's data; each run caps its own spend and counts toward the app's $100 cap (DOC-026.D9) | `make test-remote`, opt-in; never at pre-push and never in the default run |
 
 - **Default invocation.** `make test` runs `unit + db + integration` (`addopts = -m "not gpu and not gate"`).
 - **Tier audit.** A module that lands unlisted is `unit`. `tests/devtools/test_tier_audit.py` fails if a `unit` test opens a db connection, loads a model or calls Ollama, and names the conftest line to add.
 - **Never skip to green.** No `skip` or `skipif` for a missing GPU, db or fixture. Deselect by marker instead. A test whose prerequisites are missing fails with a message naming them.
 - **Determinism.**
   - Anything random (sampling, `templates preview --sample`, shuffles) takes a pinned seed.
-  - Outside the `gpu` tier, model and LLM calls replay recorded responses from `tests/recordings/`. They never call live Ollama.
+  - Outside the `gpu` tier, model and LLM calls replay recorded responses from `tests/recordings/`. They never call live Ollama. Outside the `remote` tier, they never call the live Claude API.
   - **The worker whose task makes a recording commits it**, under `tests/recordings/<package>/`, made from synthetic strings only. QA owns the recording format and the replay fixture (TST-005.D1, DOC-007.D5).
   - `gpu` tests call Ollama with temperature 0 and a fixed seed.
 - **Share expensive setup.** Load models once per session (a session-scoped fixture). Use one migrated test database per session, with each test in a transaction that is rolled back.
