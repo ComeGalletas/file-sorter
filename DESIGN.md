@@ -44,7 +44,7 @@ The source folder is **read-only**: the bot never moves, modifies or deletes an 
 The plan numbers stages by topic. **Execution order differs:** naming consumes `{reference}`, so retrieval runs before naming.
 
 ```
-ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Falconsai cross-check) → caption → retrieve → name → fileops
+ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Falconsai cross-check) → caption → retrieve → name → final check (M6) → fileops
 ```
 
 | Node | Plan stage | Writes |
@@ -55,6 +55,7 @@ ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Fa
 | `caption` | 3 (input) | subject, detail, caption, tags (safe or adult VLM by branch) |
 | `retrieve` | 4 | reference id / name, verdict, `retrieval_log` |
 | `name` | 3 | rendered filename |
+| `final_check` | — | from M6: a checked (and possibly improved) filename, `check_log` (R-NAME-10 to R-NAME-13) |
 | `fileops` | 5 | result file in `results_root`, final status |
 
 **Batching (R-PIPE-1).** Nodes run as **per-stage batches**, not per-file: embed and gate the whole batch, then caption the safe batch, then the adult batch (`vlm_safe` and `vlm_nsfw` are the same model since Q-1, so only the prompt changes and nothing reloads), then judge with the text LLM. The ledger `status` after each node is the checkpoint, and a resumed run selects files by status. Only `fileops` is a per-file transaction.
@@ -148,8 +149,9 @@ ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Fa
 ### 4.4 Caption
 
 - **R-CAP-1** Safe branch → `models.vlm_safe`. Adult branch → `models.vlm_nsfw`. Both produce `{subject}` (1–3 words), `{detail}`, `{caption}` and `{tags}`.
-- **R-CAP-2** The adult caption prompt requires **neutral, non-graphic** descriptors and includes a character or franchise if recognizable.
+- **R-CAP-2** The adult caption prompt requires **neutral, non-graphic** descriptors and includes a character or franchise if recognizable (in `{caption}` and `{tags}`; R-CAP-4 sets the subject).
 - **R-CAP-3** Prompts live in `prompts/` as versioned files. The prompt version is recorded on the ledger row.
+- **R-CAP-4** **People and characters are described by how they look (DOC-026.D4).** When the main subject is a person, an anime or cartoon character, or any human-looking figure, both caption prompts (safe and adult) must build `{subject}` and `{detail}` from visible physical traits: hair colour and style, eye colour, clothing, distinctive features (e.g. `pink_hair_blue_eyes`), never a generic word such as "person", "character" or "woman" on its own. A recognized character or franchise name may go in `{caption}` and `{tags}`, but never stands alone as the subject: the entity rule would turn it into a placeholder (R-SAN-3), and identifying it is the final check's job (R-NAME-10). The committed prompts carry generic wording for this; the human's own wording goes in `prompts/local/` (R-CLS-8). Like every prompt change, it ships with an `eval/` run and the `gpu` tier.
 
 ### 4.5 Retrieve (RAG before web)
 
@@ -164,17 +166,29 @@ ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Fa
 
 ### 4.6 Name
 
-- **R-NAME-1** Built-in templates: `descriptive` (default), `reference`, `dated`, `category-seq`, `keep-original`, `hash`. User templates come from the CLI, assignable globally or per category, with `preview --sample N`.
+- **R-NAME-1** Built-in templates: `descriptive` (default, `{subject}_{detail|max=40}`), `reference` (`{reference|or={subject}}`), `dated` (`{date}_{subject}`), `category-seq` (`{category}_{seq:4}`), `keep-original`, `hash`. User templates come from the CLI, assignable globally or per category, with `preview --sample N`. **Only `category-seq` numbers every file**, because the number is its point; the other built-ins carry no `{seq}` (DOC-026.D2, superseding NAME-005's always-kept number for them).
 - **R-NAME-2** Tokens: `{subject} {detail} {caption} {tags} {reference} {date} {time} {year} {format} {topic} {category} {animated} {branch} {ext} {original_sanitized} {short_hash} {seq[:width]}`.
   - `{category}` = `{topic}_{format}`, or `{format}` when there is no topic.
   - `{animated}` renders `animated` or nothing.
   - Filters: `|title`, `|max=N`, `|or=<fallback>`.
 - **R-NAME-3** `{date}`/`{time}`/`{year}` come from EXIF `DateTimeOriginal` if kept, else the source mtime captured at ingest.
 - **R-NAME-4** Adult files use **the category's own template**, the same as safe files. `naming.nsfw_template` is an optional override and is **unset by default**.
-- **R-NAME-5** Normalize: lowercase, ASCII-fold, replace non-`[a-z0-9]` with `_`, collapse repeats, cap the stem at 120 chars. Then re-run the sanitize rules on the result: all of them on everything except the numbers the node generates (`{seq}` and a collision suffix), which only the deterministic rules check (R-SAN-7).
-- **R-NAME-6** Collisions in the target folder: increment `{seq}`. If the template has no `{seq}`, append `_NNN`. Never overwrite.
-- **R-NAME-8** Adult files get `naming.nsfw_prefix` (default `nsfw_`) prepended to the rendered stem, e.g. `nsfw_zelda_link_horseback_003.png`. It is configurable, and an empty string disables it. It is applied before the 120-char cap and counts toward it.
+- **R-NAME-5** Normalize: lowercase, ASCII-fold, replace non-`[a-z0-9]` with `_`, collapse repeats, cap the stem at 120 chars. Then re-run the sanitize rules on the result: all of them on everything except the numbers the node generates (`{seq}` and a collision suffix), which only the deterministic rules check (R-SAN-7). Then drop repeated generic words (R-NAME-9).
+- **R-NAME-6** **No number unless the name is taken (DOC-026.D2).** Collisions are checked in the target folder: the names already there in `results/` plus the run's earlier proposals, compared case-insensitively (NTFS). The first file keeps the bare name; the next ones get `_002`, `_003`, … in arrival order, so `name`, `name_002`, `name_003`. A template that carries its own `{seq}` (`category-seq`, or a user template) increments that number instead, as before. Never overwrite.
+- **R-NAME-9** **A generic word appears at most once per name (DOC-026.D1).** After the R-NAME-5 re-check, every later occurrence of a generic word is dropped and the first kept, and the separators collapse again (`location_cat_location_beach` → `location_cat_beach`). Generic words are (a) the placeholder words the sanitize rules write in place of a redaction (e.g. the entity rule's `person`, `location`, `org`), read from the loaded rules, and (b) the human's list `naming.generic_words` in `config.yaml` (empty by default). Only whole `_`-separated words match. Dropping words removes text and adds none, so the name needs no new sanitize pass; the collision check (R-NAME-6) runs on the deduplicated name.
+- **R-NAME-8** Adult files get `naming.nsfw_prefix` (default `nsfw_`) prepended to the rendered stem, e.g. `nsfw_zelda_link_horseback.png`. It is configurable, and an empty string disables it. It is applied before the 120-char cap and counts toward it.
 - **R-NAME-7** Until M6 lands, `{reference}` is empty. Built-in templates that use it must declare an `|or=` fallback.
+
+**Final check (M6; DOC-026.D3).** A last pass reviews each proposed name and tries to make it more accurate, using a model other than the caption VLM and, where it helps, a web search.
+
+- **R-NAME-10** **What it does.** The `final_check` node runs after `name` on every eligible file (R-NAME-11). It reads the caption, the tags and the proposed name, and may look at the sanitized working copy when its model runs locally. When the name is **too generic** (fewer than 2 informative words once placeholders and generic words are set aside, R-NAME-9) or the image shows a character, franchise, product or artwork, it searches the web for the character or element and proposes a better `{subject}`/`{detail}` or a `{reference}`. The new name is rendered through the whole naming path again (R-NAME-5, R-NAME-9, R-NAME-6), so it passes the same sanitize re-check; whether a confirmed character or franchise name may pass the `entity` rule is Q-11. It returns `KEEP` or `RENAME` with a one-line reason, written to `check_log`. A failed or unparsable answer keeps the proposed name and logs the failure: the check never blocks a file.
+- **R-NAME-11** **What it never sees.**
+  - **Adult files are skipped** (`branch = nsfw`) for now, because the search sends text outside the box (C-14). `final_check.nsfw: skip` is the only value built; `local_only` (the check runs on a local model with no web search) is reserved and fails fast with a message naming the key until a milestone specifies it, likely with the M8 UI.
+  - **Files flagged with personal data are skipped**: `has_sensitive_text = true` (R-SAN-5), or a `literal` or `regex` rule (the human's own list of personal values) redacted something in the file's name or path, per `sanitize_log`. An `entity` hit alone doesn't skip a file, because it mostly catches character and franchise names, the case the check is for (Q-10).
+  - **Real people are skipped** (topic `people`): the check identifies characters and things, never a person (DOC-026.D6).
+  - **No pixels leave the box, ever** (P-3, R-SAN-4). The web search is a text query through the web branch's backends (R-RAG-4: `searxng` by default; `brave`/`claude` only through the egress override, R-RUN-2). The query text is built only from the caption, the tags and the proposed name, and it passes the `literal`, `regex` and `entity` rules again before it leaves. Reverse image search stays out of scope (§1).
+- **R-NAME-12** **The model.** `models.final_check` names the model; it must differ from the caption VLM, and **the human picks the tag** (Q-9). Unset, the check is off and names stay as proposed. A local model runs through Ollama as its own per-stage batch, so R-MOD-1's single resident model holds. A remote model (`final_check.backend: claude`) receives text only, never pixels, and needs the egress override.
+- **R-NAME-13** **Write-back.** A confirmed identification goes through the judge (R-RAG-2) and is written back as a `references` row like a web `MATCH` (R-RAG-6), so the next image of the same character resolves locally (R-RAG-8).
 
 ### 4.7 File operations
 
@@ -211,11 +225,11 @@ ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Fa
 
 ## 5. Data model (Postgres 16 + pgvector)
 
-**Tables:** `categories` (with `axis ∈ {format, topic}`, `folder`, `min_score`, `branch`, `parent_id`, `description`: one line of at most 200 characters, seeded for the defaults, null for a user category added before DB-006; R-CLS-7), `category_prompts`, `naming_templates`, `template_assignments`, `files` (ledger), `sanitize_log`, `references`, `reference_embeddings`, `retrieval_log`, `deletions`, `runs`, `schema_version` (Alembic).
+**Tables:** `categories` (with `axis ∈ {format, topic}`, `folder`, `min_score`, `branch`, `parent_id`, `description`: one line of at most 200 characters, seeded for the defaults, null for a user category added before DB-006; R-CLS-7), `category_prompts`, `naming_templates`, `template_assignments`, `files` (ledger), `sanitize_log`, `references`, `reference_embeddings`, `retrieval_log`, `check_log` (M6: one row per final check, `source_hash, verdict ∈ {KEEP, RENAME, SKIPPED, FAILED}, reason, web_called, model_id`, hashes only; R-NAME-10), `deletions`, `runs`, `schema_version` (Alembic).
 
 **`files` key columns:** `source_hash` (PK), `short_hash`, `source_path`, `duplicate_paths[]`, `source_mtime`, `ext`, `image_vec vector(1152)` (the SigLIP image embedding of the sanitized copy, written by classify and reused by `reclassify` and M6; CLS-002.D10), `status`, `branch`, `nsfw_level` (`safe | suggestive | nudity | explicit`, the VLM's raw scale-A level; R-CLS-1, DB-004), `nsfw_traces` (boolean, the NSFW call's `traces` answer; null when not rated; R-CLS-1, DB-006), `nsfw_score` (Falconsai's score, now the cross-check; CLS-004.D5), `animated`, `format`, `topic`, `format_scores`, `topic_scores` (jsonb, top-k each; SigLIP-era, and not written on the VLM path, which has no scores), `caption` (jsonb), `prompt_version`, `reference_id`, `template`, `proposed_path`, `output_path`, `output_hash`, `needs_review`, `review_reason`, `has_sensitive_text`, `error`, timestamps. `source_path` and `duplicate_paths` hold the container path (`/source/...`) for good, because every later step finds the original through them; no model receives them, and the API and UI (M4) never show them, only the sanitized name and hashes (ING-001.D2).
 
-**`files.status` enum:** `queued → sanitized → classified → captioned → resolved → named → proposed | filed`, plus `skipped`, `error` and `deleted`. "Unsorted" is the fallback **format**, not a status. A missing topic is `topic = null`. Review is the `needs_review` flag with a `review_reason ∈ {unsorted, ambiguous_reference, nsfw_disagreement}` (`nsfw_disagreement`: R-CLS-1's Falconsai cross-check).
+**`files.status` enum:** `queued → sanitized → classified → captioned → resolved → named → checked (M6) → proposed | filed`, plus `skipped`, `error` and `deleted`. "Unsorted" is the fallback **format**, not a status. A missing topic is `topic = null`. Review is the `needs_review` flag with a `review_reason ∈ {unsorted, ambiguous_reference, nsfw_disagreement}` (`nsfw_disagreement`: R-CLS-1's Falconsai cross-check).
 
 **`references`:** `id, name, kind ∈ {character, franchise, product, artwork, place, person-public}, aliases[], summary, source_url, confidence, created_from ∈ {seed, web, manual}, hit_count`.
 
@@ -239,6 +253,7 @@ models:
   vlm_nsfw: qwen3-vl:8b-instruct    # adult captions; the classifier model, with its own caption prompt (Q-1, the human, 2026-11-15)
   text_llm: qwen3-vl:8b              # sanitizer, judge; moves to qwen3-vl:8b-instruct once gate 2 passes on it (SAN-004)
   text_embed: bge-m3
+  final_check: null                  # M6: the final-check model, not the caption VLM; the human picks the tag (R-NAME-12, Q-9); null = check off
 classify:                            # SigLIP-era scoring keys: ignored on the VLM path (CLS-004.D7)
   score: sigmoid                     # sigmoid | cosine
   format:                            # required axis (R-CLS-3)
@@ -261,6 +276,11 @@ naming:
   nsfw_template: null                # optional override; null = same as category
   nsfw_prefix: "nsfw_"                # prepended to every adult name; "" disables
   max_len: 120
+  generic_words: []                  # appear at most once per name, with the sanitizer's placeholder words (R-NAME-9)
+final_check:                         # M6 (R-NAME-10 to R-NAME-13)
+  backend: local                     # local (Ollama; may see the sanitized copy) | claude (text only, egress override)
+  web: true                          # search through rag.web_backend; text queries only
+  nsfw: skip                         # skip | local_only (reserved; fails fast until specified)
 rag:
   top_k: 5
   min_similarity: { image: 0.80, text: 0.75 }
@@ -404,8 +424,8 @@ Each gate is measured by `scripts/gate_N.py` via `make gate-N`. Nothing from N+1
 | 2 | Sanitize: EXIF strip, literal/regex, `sanitize_log`, entity rule via local LLM | 50 seeded names come out with 0 residual sensitive values. EXIF on outputs contains only the allow-list. |
 | 3 | Classify: a local VLM classifies format and topic and rates the NSFW level (CLS-004; SigLIP keeps `image_vec`, Falconsai is the cross-check), default formats and topics, `<Topic>/<Format>` folders, mirror, unsorted, category CLI; **the prompts measured on the labelled fixtures** | Measured on **every real image labelled in `fixtures/labels.csv`**. A blank format or topic means the human was **undecided**: the row still runs, but isn't scored on that axis (CLS-001.D11). Targets: ≥ 80% **format** agreement on rows with a format (CLS-004.D12, amended 2026-10-18: lowered from 90%, then 85%); ≥ 80% **topic** agreement on rows with a topic (CLS-001.D5, amended); every row tagged `suggestive-negative` must stay `safe`; **every** labelled adult image is flagged and **0** safe ones, judged by NSFW level at `nsfw.min_level` (R-CLS-1); unrecognized < 10%. Rows tagged `calibration-only` in `fixtures/labels.csv` may be used for tuning but don't count toward the gate (TST-008.D2). Each criterion is judged on a single run: repeated runs of one setup give the same answers. `make gate-3` from the main checkout measures the human's own configuration: the local prompt files (R-CLS-8) and the local app database's category descriptions (R-CLS-7; TST-013.D1). **Published results (TST-008.D1):** in public, a verdict per criterion, with a percentage rounded down to a whole percent for the format, topic and unrecognized criteria only. The adult and `suggestive-negative` criteria publish a **verdict only**. No breakdown, confusion matrix or count anywhere public; per-category detail stays on the box console. |
 | 4 | Status UI read-only: `/api/status`, `/api/files`, dashboard, `report` | A dry run of the whole real folder is reviewable end to end without a terminal. |
-| 5 | Name: built-in and user templates, captions from both VLMs, collisions | 0 sensitive values in 500 names. A readability spot-check of names passes human review at G1. |
-| 6 | RAG + web: pgvector, judge, SearXNG, write-back, `refs` CLI | A franchise searched once resolves locally on the second image (`web_called = false`). |
+| 5 | Name: built-in and user templates, captions from both VLMs (people and characters by physical traits, R-CAP-4), collisions (no number unless taken, R-NAME-6), generic words once (R-NAME-9) | 0 sensitive values in 500 names. A readability spot-check of names passes human review at G1. |
+| 6 | RAG + web: pgvector, judge, SearXNG, write-back, `refs` CLI, the final check (R-NAME-10 to R-NAME-13) | A franchise searched once resolves locally on the second image (`web_called = false`). |
 | 7 | File ops + watch: copy → results transaction, `watch`, `purge-sources` and `delete` (disabled by default) | Kill mid-run and restart: 0 duplicates, 0 lost files, ledger == results on disk. The source tree's checksum manifest is **byte-identical before and after** the run. With the default config, `purge-sources` and `delete` refuse. |
 | 8 | UI write actions: assign, rerun, pause/resume | Every unsorted file from the real folder is fileable from the browser, and ledger == disk. |
 
@@ -482,6 +502,7 @@ Each gate is measured by `scripts/gate_N.py` via `make gate-N`. Nothing from N+1
 | C-30 | R-API-1: `serve` on `127.0.0.1:8000` only | **Reachable from the host only on `127.0.0.1:8000`, through the localhost-only `ui-proxy`.** Inside its container, `serve` binds `0.0.0.0` on the internal network, and the proxy alone also joins the `ui` bridge, so it can publish (R-API-1, §9; RUN-019.D1, D2) | Docker can't publish a port from an internal-only network (RUN-001.D5), and `app` must stay off any network with a route out. | **changed** (human, 2026-11-10, M4 G0 answer 5) |
 | C-31 | R-API-5: htmx or Alpine; the last 20 filed files; errors with retry; the top-3 scores and the judge's reason | **Plain JavaScript in `ui/app.js`, no third-party library** (answer 4, changed by the human on 2026-11-12 from vendored htmx; DOC-016); in a dry run, **the latest 20 rows** and **errors without retry** until M7/M8 (API-001.D1, D2); the review queue shows **the VLM's answers and the review reason** (answer 2); **thumbnails from the sanitized copy, blurred for adult, none in the report** (answer 3) | Nothing is filed before M7, and retry is a write (M8). The VLM path has no scores, and the judge is M6. A self-contained report is easy to share by accident. No library means nothing to download: npm and CDNs aren't on RUN-007.D1's list, and the page loads only the repo's own script. | **changed** (human, 2026-11-10, M4 G0; the UI library, 2026-11-12) |
 | C-32 | R-API-6: the run lock is held by `sort`, `watch` and `reclassify` | **`dry-run` also records a run and takes the lock** (PIPE-002.D1) | `dry-run` writes the ledger too, and the run banner needs a run. | **changed** (human, 2026-11-10, M4 G0) |
+| C-33 | Names end in a sequence number (`descriptive` = `{subject}_{detail}_{seq}`); captions name what they see; no step reviews a finished name | **No number unless the name is taken** (first file bare, then `_002`), a generic word at most once per name, people and characters described by physical traits, and from M6 a **final check** by a second model that can search the web (text only) for the character or element; adult files, files flagged with personal data and real people skip it (R-CAP-4, R-NAME-1, R-NAME-6, R-NAME-9 to R-NAME-13; DOC-026) | The human's naming rules after reviewing M5's names (2026-12-14). | **changed** (human, 2026-12-14) |
 
 ## 14. Open questions (human)
 
@@ -495,3 +516,6 @@ Each gate is measured by `scripts/gate_N.py` via `make gate-N`. Nothing from N+1
 | Q-6 | ~~Metadata loss~~ | **Answered:** the source is read-only and never deleted by sorting. Deletion stays as a separate function, disabled by default (P-1, R-FOP-0, R-FOP-8). |
 | Q-7 | ~~Public fixtures~~ | **Answered:** `fixtures/labels.csv` is git-ignored, and a 5-row synthetic `labels.example.csv` is committed. |
 | Q-8 | ~~M3 gate on a small folder~~ | **Answered:** locked in. Every real image is labelled; ≥ 90% category agreement overall (amended by CLS-001: ≥ 90% format, plus ≥ 85% topic on rows with a topic; amended again by CLS-004.D12: ≥ 80% format and ≥ 80% topic); the NSFW gate catches every adult image with 0 false positives, judged by level at `nsfw.min_level` (§11, M3). |
+| Q-9 | Which model runs the final check (`models.final_check`, R-NAME-12), and local or remote? | Unset: the check is off and names stay as proposed. No agent picks the tag. |
+| Q-10 | Which files count as "flagged with personal data" for the final check (R-NAME-11)? | `has_sensitive_text`, or any `literal`/`regex` redaction in the file's name or path. An `entity` hit alone doesn't count. |
+| Q-11 | May a character or franchise name the final check confirms (a `references` row of kind `character`, `franchise` or `artwork`) pass the `entity` rule in the rendered name, as `{seq}` does (R-SAN-7)? | No: it goes through every rule like any other word, so the entity model may still replace it with a placeholder. `person-public` references never pass. |

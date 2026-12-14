@@ -664,3 +664,33 @@ One new rule and one clause in DESIGN.md, human-side; no code. The lead allocate
 - **Status:** done (merged in PR #327). The lead did the follow-ups in PR #332: the DOC-025 row, Next free DOC-026, SAN-007.D3 = option 1, and the build task SAN-008 (#330).
 - **Privacy:** generic wording only; no names, captions, titles or counts from the human's images.
 - **Lead, at merge (PR #327, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, after a re-review) / PASS at `36b08b2` (after a FAIL at `92d3ae7` on two wording points, fixed). Merged. The lead recorded the DOC-025 row, Next free DOC-026 and SAN-007.D3 = option 1, and allocated SAN-008 (#330), in PR #332. DOC-025 is done.
+
+## DOC-026 — Requirement (human, 2026-12-14)
+
+**Objective:** Record the human's new naming rules in DESIGN.md after the human's review of M5's names: (1) a generic word at most once per name; (2) no number unless the name is already taken, the first file bare and the next ones from `_002`; (3) a final check by a second model that can search the web for the character or element in the image, never for adult files (until it can run locally) or files flagged with personal data; (4) people and human-looking characters named by physical traits, not generic words.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No pixels leave the box (P-3). No gate criterion, threshold or model tag changes.
+
+## DOC-026 — Confirmed reading
+
+- **DOC-026.D1: generic words once (R-NAME-9).** Generic words are the placeholder words the sanitize rules write, read from the loaded rules, plus the human's `naming.generic_words` (empty by default). Later repeats are dropped after the R-NAME-5 re-check; whole `_`-separated words only. (human, 2026-12-14: "use your recommendations")
+- **DOC-026.D2: no number unless taken (R-NAME-1, R-NAME-6).** `descriptive`, `reference` and `dated` lose their `{seq}`; `category-seq` keeps it, since the number is its point, and so does any user template that writes `{seq}`. A collision gives the first file the bare name and the next ones `_002`, `_003`, … This supersedes NAME-005's always-kept number for those three built-ins; R-SAN-7's exception for generated numbers is unchanged. (human, 2026-12-14: "use your recommendations")
+- **DOC-026.D3: the final check (R-NAME-10 to R-NAME-13, M6).** It replaces the earlier idea of appending part of the original name to a generic name. A second model (not the caption VLM; the human picks the tag, Q-9) reviews each proposed name, may search the web with a text query through the web branch's backends, and may rename; the new name goes through the whole naming path again. It belongs with M6, because it reuses the web branch, the judge and the reference write-back. (human, 2026-12-14)
+- **DOC-026.D4: physical traits (R-CAP-4).** Both caption prompts build the subject of a person or human-looking character from visible traits; a recognized name may go in the caption and tags but never stands alone as the subject. The human's wording goes in `prompts/local/`; the change ships with an `eval/` run and the `gpu` tier. (human, 2026-12-14: "keep your recommendation")
+- **DOC-026.D5: adult files skip the check (R-NAME-11).** `final_check.nsfw: skip` is the only value built; `local_only` is reserved and fails fast until a milestone specifies it, likely with the M8 UI. (human, 2026-12-14)
+- **DOC-026.D6: what counts as personal data, provisional (R-NAME-11, Q-10).** Skipped: `has_sensitive_text`, any `literal`/`regex` redaction in the file's name or path, and real people (topic `people`). An `entity` hit alone doesn't skip a file. Provisional default, for the human to confirm.
+- **DOC-026.D7: confirmed names and the entity rule (Q-11).** Open. Until the human answers, a name the check confirms goes through every sanitize rule, so the entity model may still replace it with a placeholder.
+- Reverse image search stays out of scope (§1, R-RAG-5): the search is text only.
+
+## DOC-026 — Plan
+
+Rule text in DESIGN.md (§3, §4.4, §4.6, §5, §6, §11, §13 C-33, §14 Q-9 to Q-11), human-side; no code. Once it merges, the lead allocates the build tasks: M5 for D1, D2 and D4 (Pipeline: naming and the template migration; ML: the caption prompts), then a fresh readability check before `m5-approved`; M6 G0 for D3 and D5 to D7.
+
+## DOC-026 — Tasks
+
+- [x] DOC-026.1 — DESIGN.md naming, caption and final-check rules · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-026 — Results
+
+- **Status:** in progress.
+- **Privacy:** generic wording only; no names, captions or counts from the human's images.
