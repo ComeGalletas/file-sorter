@@ -358,13 +358,13 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 - **NAME-006.D1 — the appended suffix starts at `_002`** (DOC-026.D2): `unique()`'s appended suffix (no `{seq}` in the template, or a `{seq}` the cap cut) starts at `_002`, three digits, so the first taken name keeps the bare stem and the second is `name_002`. A template's own `{seq}` increments from its rendered value as before (NAME-001.D6).
 - **NAME-006.D2 — the seeded rows** (lead, provisional, listed for the human): a new migration sets the three built-in rows' `template` to the new text, matched by `name` and `builtin = true`. Its downgrade restores the `0008` text. A built-in row can't be edited from the CLI (DB-009.D2), so no human edit is overwritten. Assignments are untouched.
-- **NAME-006.D3 — a re-run doesn't collide with itself** (from the #337 review, lead, provisional): the run's earlier proposals don't include the file's own earlier `proposed_path`. Re-proposing a file whose earlier proposal is the bare name keeps the bare name. The desk confirms how `taken` is built today and pins it with a test.
+- **NAME-006.D3 — a re-run doesn't collide with itself** (R-NAME-6 as amended in PR #337): a re-run or `reclassify` drops the file's own earlier proposal from the taken names before naming it again, so a file whose earlier proposal is the bare name keeps it. The desk confirms how `taken` is built today, fixes it if needed, and pins it with a test.
 - **NAME-006.D4 — what doesn't change:** `keep-original` and `hash` render as before and take `_002` on a collision. `category-seq` still numbers from `0001`. The `nsfw_` prefix and the 120-character cap apply as before (R-NAME-8, NAME-001.D7).
 
 ## NAME-006 — Tasks
 
-- [ ] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #ISSUE_N61 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
-- [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #ISSUE_N62 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
+- [ ] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
+- [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
 
 ## NAME-006 — Results
 
@@ -384,6 +384,6 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-007 — Tasks
 
-- [ ] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #ISSUE_N71 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
+- [ ] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
 
 ## NAME-007 — Results

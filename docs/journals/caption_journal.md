@@ -239,6 +239,6 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-004 — Tasks
 
-- [ ] CAP-004.1 — Physical traits in both caption prompts (R-CAP-4; CAP-004.D1 to D3), with an `eval/` run and the `gpu` tier · #ISSUE_C41 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` plus the `gpu` tier · **waits for the human's GPU go**
+- [ ] CAP-004.1 — Physical traits in both caption prompts (R-CAP-4; CAP-004.D1 to D3), with an `eval/` run and the `gpu` tier · #341 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` plus the `gpu` tier · **waits for the human's GPU go**
 
 ## CAP-004 — Results
