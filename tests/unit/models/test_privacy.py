@@ -8,12 +8,14 @@ import base64
 import dataclasses
 import io
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import pytest
 from PIL import Image
 
+from classifier.config import load_config
 from classifier.models import privacy as privacy_module
 from classifier.models.ollama import OllamaClient, OllamaUnavailable
 from classifier.models.privacy import (
@@ -25,6 +27,7 @@ from classifier.models.privacy import (
     check_privacy_batch,
 )
 from classifier.models.prompts import Prompt, load_prompt
+from tests.unit.models.vlm_scenario import SCENARIO_LABELS, open_scenario_image
 
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
@@ -324,3 +327,19 @@ def test_the_batch_stops_only_when_ollama_is_down() -> None:
     client, _ = scripted(reply(), httpx.ConnectError)
     with pytest.raises(OllamaUnavailable):
         check_privacy_batch(client, MODEL, [picture(), picture()])
+
+
+# --- the recorded scenario (SAN-010.1.3) ---------------------------------------------------
+
+
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_the_recorded_privacy_scenario_replays(
+    label: str, ollama_transport: Callable[[str], httpx.BaseTransport]
+) -> None:
+    # Recorded by tests/gpu/models/test_privacy.py with the committed prompt. Replay is exact,
+    # so a changed prompt or frame misses its recording and fails here.
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = check_privacy(client, model, open_scenario_image(label))
+    assert not answer.failed_safe
+    assert answer.real_face is RealFace.NONE and answer.prompt_version == "privacy_v1"
