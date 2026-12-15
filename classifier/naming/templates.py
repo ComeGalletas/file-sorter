@@ -20,7 +20,7 @@ from datetime import datetime
 from types import MappingProxyType
 
 from classifier.config import NamingConfig
-from classifier.naming.generic import dedupe_checked  # R-NAME-9
+from classifier.naming.generic import informative, prune_checked  # R-NAME-9, R-NAME-14
 
 # R-NAME-2's tokens.
 TOKENS = frozenset(
@@ -29,6 +29,9 @@ TOKENS = frozenset(
         "detail",
         "caption",
         "tags",
+        "colors",
+        "clothing",
+        "setting",
         "reference",
         "date",
         "time",
@@ -120,6 +123,11 @@ class Tokens:
     detail: str = field(default="", repr=False)
     caption: str = field(default="", repr=False)
     tags: tuple[str, ...] = field(default=(), repr=False)
+    # R-CAP-5's visual fields (empty on a caption from before they existed): tokens, and the
+    # R-NAME-14 fill's first source.
+    colors: str = field(default="", repr=False)
+    clothing: str = field(default="", repr=False)
+    setting: str = field(default="", repr=False)
     reference: str = field(default="", repr=False)  # empty until M6 (R-NAME-7)
     format: str = field(default="", repr=False)
     topic: str | None = field(default=None, repr=False)
@@ -367,7 +375,104 @@ def _sanitized_stem(
     return normalize(sanitize_generated(normalize(joined)))
 
 
-def render(
+def _checked(
+    runs: list[tuple[str, bool]],
+    sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str] | None,
+    drop: frozenset[str],
+    once: frozenset[str],
+) -> str:
+    """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9."""
+    has_number = any(generated for _, generated in runs)
+    split = _trailing_split(runs) if has_number and sanitize_generated is not None else None
+    if split is not None and sanitize_generated is not None:
+        stem = _sanitized_stem(*split, sanitize, sanitize_generated)
+    else:
+        stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
+    # R-NAME-9 (DOC-027.D2): placeholders dropped, generic words once. NAME-007.D6: the
+    # re-check after a drop is deterministic when the caller gave those rules; otherwise the
+    # one sanitizer it gave, which fails closed.
+    return prune_checked(stem, sanitize_generated or sanitize, normalize, drop=drop, once=once)
+
+
+def _original_head(original: str, ext: str, limit: int) -> str:
+    """R-NAME-14 step 2: the first `limit` characters of the original name's normalized stem.
+
+    The extension comes off only when the name ends with the row's own. The count is taken
+    after `normalize()`; the cut moves back to the last whole word, unless the first word alone
+    is longer, which is cut at `limit` (as `|max=N` does, NAME-004.D1).
+    """
+    suffix = "." + ext.lstrip(".")
+    stem = original
+    if ext and original.lower().endswith(suffix.lower()):
+        stem = original[: -len(suffix)]
+    folded = normalize(stem)
+    if len(folded) <= limit:
+        return folded
+    cut = folded[:limit]
+    if folded[limit] == "_":
+        return cut.rstrip("_")
+    head, separator, _ = cut.rpartition("_")
+    return head.rstrip("_") if separator and head.rstrip("_") else cut
+
+
+def _fill_words(
+    stem: str, tokens: Tokens, config: NamingConfig, excluded: frozenset[str]
+) -> list[str]:
+    """R-NAME-14 steps 1 and 2: the words to append to a thin `stem`.
+
+    The visual fields first, `colors`, then `clothing`, then `setting`, each whole minus the
+    words the name already holds, stopping after the field that brings the count to
+    `min_informative_words` (NAME-008.D5). Then, if it is still short, the head of the
+    original name (`_original_head`), minus the words held by then (NAME-008.D5). The count
+    here is on text that has not been re-checked yet: `render_name` re-checks and counts again.
+    """
+    held = {word for word in stem.split("_") if word}
+    words: list[str] = []
+
+    def add(text: str) -> None:
+        for word in text.split("_"):
+            if word and word not in held:
+                held.add(word)
+                words.append(word)
+
+    def short() -> bool:
+        return informative("_".join([stem, *words]), excluded) < config.min_informative_words
+
+    for value in (tokens.colors, tokens.clothing, tokens.setting):
+        if not short():
+            break
+        add(normalize(value))
+    if short() and config.original_fallback_chars:
+        add(_original_head(tokens.original_sanitized, tokens.ext, config.original_fallback_chars))
+    return words
+
+
+def _with_fill(runs: list[tuple[str, bool]], words: list[str]) -> list[tuple[str, bool]]:
+    """`runs` with the fill as file-derived text after the template's own (R-NAME-14 step 3).
+
+    When the generated numbers all trail the file-derived text (DOC-024's split), the fill goes
+    before them, so the number stays last and the split still applies; the separator the text
+    had before the number is kept after the fill. Otherwise it goes at the end.
+    """
+    text = "_".join(words)
+    if any(generated for _, generated in runs) and _trailing_split(runs) is not None:
+        first = next(i for i, (_, generated) in enumerate(runs) if generated)
+        head = "".join(part for part, _ in runs[:first])
+        fill = f"{text}_" if _ends_in_separator(head) else f"_{text}"
+        return [*runs[:first], (fill, False), *runs[first:]]
+    return [*runs, (f"_{text}", False)]
+
+
+@dataclass(frozen=True)
+class Rendered:
+    """`render_name`'s result: the stem, and whether R-NAME-14 left it thin."""
+
+    stem: str = field(repr=False)
+    thin: bool = False
+
+
+def render_name(
     template: str | Template,
     tokens: Tokens,
     *,
@@ -375,7 +480,8 @@ def render(
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str] | None = None,
     placeholder_words: frozenset[str] = frozenset(),
-) -> str:
+    fill: bool = False,
+) -> Rendered:
     """The normalized stem: prefix and cap applied, before collisions (NAME-001.2).
 
     1. substitute the tokens and filters;
@@ -387,26 +493,55 @@ def render(
        (NAME-005.D2; every built-in): see `_trailing_split` and `_sanitized_stem`. Without
        it, with no `{seq}` rendered, or with a `{seq}` before file-derived text (PR #329's
        privacy review), `sanitize` runs over the whole stem, numbers included, as before;
-    3b. a generic word appears at most once (R-NAME-9): `placeholder_words` (the sanitize
-       rules' own, NAME-007.D1) and `config.generic_words`; see `generic.dedupe_checked`.
-       It runs before the prefix and before `unique()`, so neither is dropped or counted;
+    3b. R-NAME-9 (DOC-027.D2): `placeholder_words` (the sanitize rules' own, NAME-007.D1)
+       are dropped, and each of `config.generic_words` is kept once; see
+       `generic.prune_checked`. It runs before the prefix and before `unique()`, so neither
+       is dropped or counted;
+    3c. with `fill` (every template but `category-seq`, `keep-original` and `hash`,
+       NAME-008.D6), R-NAME-14: a stem with fewer than `min_informative_words` informative
+       words gets the words of `_fill_words`, added as file-derived text (`_with_fill`), and
+       steps 2 to 3b run again on the whole: the fill gets every rule, `entity` included,
+       with no exception (DOC-027.D7). One attempt; a stem still short is kept as it is and
+       reported `thin` (`thin_name`);
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
     """
     parsed = template if isinstance(template, Template) else parse(template)
     runs = _runs(parsed, tokens)
-    has_number = any(generated for _, generated in runs)
-    split = _trailing_split(runs) if has_number and sanitize_generated is not None else None
-    if split is not None and sanitize_generated is not None:
-        stem = _sanitized_stem(*split, sanitize, sanitize_generated)
-    else:
-        stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
-    # R-NAME-9, NAME-007.D6: the re-check after a drop is deterministic when the caller gave
-    # those rules; otherwise the one sanitizer it gave, which fails closed.
-    generic = placeholder_words | config.folded_generic_words()
-    stem = dedupe_checked(stem, generic, sanitize_generated or sanitize, normalize)
+    once = config.folded_generic_words()
+    stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once)
+    thin = False
+    least = config.min_informative_words
+    if fill and least:
+        excluded = placeholder_words | once | config.folded_camera_words()
+        if informative(stem, excluded) < least:
+            words = _fill_words(stem, tokens, config, excluded)
+            if words:
+                runs = _with_fill(runs, words)
+                stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once)
+            thin = informative(stem, excluded) < least
     if not stem:
         stem = normalize(tokens.short_hash)  # NAME-001.D4
     prefix = config.nsfw_prefix if tokens.branch == "nsfw" else ""
-    return (prefix + stem)[: config.max_len].rstrip("_")  # NAME-001.D5
+    return Rendered((prefix + stem)[: config.max_len].rstrip("_"), thin)  # NAME-001.D5
+
+
+def render(
+    template: str | Template,
+    tokens: Tokens,
+    *,
+    config: NamingConfig,
+    sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str] | None = None,
+    placeholder_words: frozenset[str] = frozenset(),
+) -> str:
+    """`render_name` without the R-NAME-14 fill: the stem only (the CLI preview's call)."""
+    return render_name(
+        template,
+        tokens,
+        config=config,
+        sanitize=sanitize,
+        sanitize_generated=sanitize_generated,
+        placeholder_words=placeholder_words,
+    ).stem

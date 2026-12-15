@@ -42,7 +42,10 @@ naming:
   nsfw_template: null                # optional override; null = the category's own template (R-NAME-4)
   nsfw_prefix: "nsfw_"               # prepended to every adult name; "" disables (R-NAME-8)
   max_len: 120
-  generic_words: []                  # appear at most once per name, with the sanitizer's placeholder words (R-NAME-9)
+  generic_words: []                  # appear at most once per name; the sanitizer's placeholder words are dropped (R-NAME-9)
+  min_informative_words: 3           # a thinner name is filled from the visual fields, then the original name (R-NAME-14)
+  original_fallback_chars: 15        # how much of the sanitized original name the fill may append (R-NAME-14)
+  camera_words: [img, dsc, dscn, dcim, pxl, mvimg, vid, screenshot, photo, image]   # camera-style stem words, never informative (R-NAME-14)
 
 rag:
   top_k: 5
