@@ -673,12 +673,12 @@ One new rule and one clause in DESIGN.md, human-side; no code. The lead allocate
 
 ## DOC-026 — Confirmed reading
 
-- **DOC-026.D1: generic words once (R-NAME-9).** Generic words are the placeholder words the sanitize rules write, read from the loaded rules, plus the human's `naming.generic_words` (empty by default). Later repeats are dropped after the R-NAME-5 re-check; whole `_`-separated words only. (human, 2026-12-14: "use your recommendations")
+- **DOC-026.D1: generic words once (R-NAME-9).** *(Amended by DOC-027.D2: placeholder words are now dropped entirely.)* Generic words are the placeholder words the sanitize rules write, read from the loaded rules, plus the human's `naming.generic_words` (empty by default). Later repeats are dropped after the R-NAME-5 re-check; whole `_`-separated words only. (human, 2026-12-14: "use your recommendations")
 - **DOC-026.D2: no number unless taken (R-NAME-1, R-NAME-6).** `descriptive`, `reference` and `dated` lose their `{seq}`; `category-seq` keeps it, since the number is its point, and so does any user template that writes `{seq}`. A collision gives the first file the bare name and the next ones `_002`, `_003`, … This supersedes NAME-005's always-kept number for those three built-ins; R-SAN-7's exception for generated numbers is unchanged. (human, 2026-12-14: "use your recommendations")
 - **DOC-026.D3: the final check (R-NAME-10 to R-NAME-13, M6).** It replaces the earlier idea of appending part of the original name to a generic name. A model the human chooses (Claude first, else the local VLM, D8) reviews each proposed name, may search the web with a text query through the web branch's backends, and may rename; the new name goes through the whole naming path again. It belongs with M6, because it reuses the web branch, the judge and the reference write-back. (human, 2026-12-14)
 - **DOC-026.D4: physical traits (R-CAP-4).** Both caption prompts build the subject of a person or human-looking character from visible traits; a recognized name may go in the caption and tags but never stands alone as the subject. The human's wording goes in `prompts/local/`; the change ships with an `eval/` run and the `gpu` tier. (human, 2026-12-14: "keep your recommendation")
 - **DOC-026.D5: adult files skip the check (R-NAME-11).** `final_check.nsfw: skip` is the only value built; `local_only` is reserved and fails fast until a milestone specifies it, likely with the M8 UI. (human, 2026-12-14)
-- **DOC-026.D6: what counts as personal data (R-NAME-11, Q-10).** Skipped: `has_sensitive_text`, any `literal`/`regex` redaction in the file's name or path, and a new conservative VLM flag from a dedicated call with its own prompt, like the NSFW-level call, so the gate-3-measured classify and NSFW prompts don't change (stored in `files.personal_data`): true when the picture shows anything that could be personal data, when unsure true, like the NSFW `traces` floor. Real people (topic `people`) are skipped too. An `entity` hit alone doesn't skip a file. (human, 2026-12-14: "use the provisional info, ... anything that could be considered should be flagged, similar to the nsfw work")
+- **DOC-026.D6: what counts as personal data (R-NAME-11, Q-10).** *(The separate call is folded into M5's privacy check by DOC-027.D5.)* Skipped: `has_sensitive_text`, any `literal`/`regex` redaction in the file's name or path, and a new conservative VLM flag from a dedicated call with its own prompt, like the NSFW-level call, so the gate-3-measured classify and NSFW prompts don't change (stored in `files.personal_data`): true when the picture shows anything that could be personal data, when unsure true, like the NSFW `traces` floor. Real people (topic `people`) are skipped too. An `entity` hit alone doesn't skip a file. (human, 2026-12-14: "use the provisional info, ... anything that could be considered should be flagged, similar to the nsfw work")
 - **DOC-026.D7: confirmed names and the entity rule (R-SAN-7, Q-11).** A confirmed `references` name of kind `character`, `franchise` or `artwork` is kept out of the `entity` model in the rendered name; the deterministic rules still check it; `person-public` never gets the exception. (human, 2026-12-14: "use your recommendation")
 - **DOC-026.D8: the final-check model (R-NAME-12, Q-9).** `final_check.backends: [claude, local]`, first available wins: Claude through the Anthropic API, text only, when the egress override is up and the `.env` holds a key, with the model id set by the human; else the VLM already used (`models.vlm_safe`). Read as the Anthropic API from the app's model client, not the Claude Code CLI. (human, 2026-12-14: "claude code or the same VLM used previously in that order of availability")
 - **DOC-026.D9: the API key, the live tests and the $100 cap (R-NAME-12, CLAUDE.md §3).** The human set `ANTHROPIC_API_KEY` in the main checkout's `.env` (2026-12-14) for the M6 build and its tests. Live calls get their own opt-in `remote` tier (synthetic strings only, never at pre-push). The app caps its own Claude spend at `final_check.max_spend_usd: 100`, tracked per call in `api_usage` from token counts and the human's price setting; with no price set, Claude counts as unavailable. The `remote` tier runs on a throwaway `db-test`, so it isn't counted in `api_usage`; it has its own per-run cap, `final_check.test_max_spend_usd` (default 1), and gets the key only for `make test-remote`. The Console's account spend limit is the human's own backstop. (human, 2026-12-14: "add if possible a limit of $100 for the api calls")
@@ -698,3 +698,64 @@ Rule text in DESIGN.md (§3, §4.4, §4.6, §5, §6, §11, §13 C-33, §14 Q-9 t
 - **Status:** done (merged in PR #337).
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
 - **Lead, at merge (PR #337, 2026-12-14):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, a re-review of `3087afe..1461316`) / PASS at `1461316`, after REQUEST CHANGES (two major, six minor) and a privacy FAIL (a name-like example; free model text in `check_log`) at `3087afe`, all fixed in DOC-026.3 and DOC-026.4. Two minor spec points and one advisory are carried to M6 G0 in `docs/plans/m5.md`. Merged at `2cdcfd7`. The lead recorded the DOC-026 row and Next free DOC-027, and allocated NAME-006 (#338, #339), NAME-007 (#340) and CAP-004 (#341), unassigned until the human confirms them. DOC-026 is done.
+
+## DOC-027 — Requirement (human, 2026-12-15)
+
+**Objective:** Record the human's naming rules after the third readability review of M5's names failed. Names were left as a single placeholder word (`person`, `org`, `location`): over-redaction. The human asked for:
+1. a name that describes something in the picture beyond the obvious: its colour palette, the clothing or the environment;
+2. the original file name used as a reference;
+3. for the privacy side, a check for real human faces and whether they are clear enough to identify, so that fictional characters can be told apart from real people.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No pixels leave the box (P-3). No gate criterion, threshold or model tag changes. Nothing that leaves the box gets the new exception.
+
+## DOC-027 — Confirmed reading
+
+- **DOC-027.D1: the third readability check failed (human, 2026-12-15).** The dry run of `37caf08` (all four DOC-026 build tasks merged, gate 5 PASS) failed the human's spot-check. The lead records the verdict in `docs/plans/m5.md`.
+- **DOC-027.D2: placeholders never carry a name (R-NAME-9, amending DOC-026.D1).** The sanitize rules' placeholder words are dropped from a name entirely, not kept once. The human's `naming.generic_words` still appear at most once. Cause: the caption model names what it recognizes, the `entity` rule replaces those names with placeholders in every caption field, and the once-only rule then left a name of one placeholder word. (human, 2026-12-15: "yes")
+- **DOC-027.D3: at least 3 informative words (R-CAP-5, R-NAME-14).**
+  - Both caption prompts return the visual fields `colors`, `clothing` (or the main object) and `setting`, never names (new `caption_*_v3` prompts, with an `eval/` run and the `gpu` tier).
+  - A name with fewer than 3 informative words is filled from those fields, then from the first 15 characters of `original_sanitized`'s stem, cut at a whole word (a first word longer than 15 is cut at 15). An informative word has at least 2 letters and isn't a placeholder, a generic word, a camera-style word (`naming.camera_words`) or mostly digits. It passes the same re-check, and a name still too thin is flagged `needs_review` (`thin_name`).
+  - Not for `category-seq`, `keep-original` or `hash`.
+  - This brings the human's 2026-12-14 original-name rule back into M5 as a fixed fallback. DOC-026.D3 had left it to the M6 final check.
+  - (human, 2026-12-15: "yes"; the 3-word floor, the order and the review flag are Claude's recommendation, which the human approved)
+- **DOC-027.D4: fictional names on files the privacy check clears (R-SAN-7, R-SAN-10, R-NAME-1, R-NAME-7).**
+  - The caption model puts a recognized fictional character, franchise or artwork name in a new `reference` field, never in `subject` or `detail`.
+  - On a cleared file, `{reference}` is kept out of the `entity` model in the rendered name (the deterministic rules still apply), and `descriptive` becomes `{reference}_{subject}_{detail|max=40}`. An empty reference renders nothing, so the migration only changes the built-in row.
+  - From M6, a confirmed `references` row wins over it.
+  - A file that isn't cleared keeps today's rules.
+  - `naming.fictional_names: false` turns it off.
+  - (human, 2026-12-15: "consider for the privacy check, if the image contains real human faces and if the face is clear enough to identify")
+- **DOC-027.D5: the privacy check (R-SAN-10, R-NAME-11, P-2).**
+  - **The call:** one dedicated local VLM call in the classify node (`prompts/privacy_v1.md`, temperature 0), separate from the classify and NSFW prompts so gate 3 isn't affected. It answers `real_face` (`none | real | identifiable`; unsure or failed → `identifiable`; a cosplay photo is a real face) and `personal_data`. This folds DOC-026.D6's planned separate M6 personal-data call into it.
+  - **Cleared** means: `real_face = none`, `personal_data = false`, topic not `people`, no sensitive text, and no `literal`/`regex` redaction in the name or path.
+  - **The original name:** for a cleared file, the caption node builds the original stem with only the deterministic rules applied, **in memory**, and gives it to the **local** caption model in place of `original_sanitized`. It is never stored, logged, shown or part of a name. This amends P-2 and the matching CLAUDE.md hard rule. (human, 2026-12-15: "Don't store it")
+  - **The call** receives the image only, runs after the topic is decided, records its prompt version (`files.privacy_prompt_version`), and is rerun by `reclassify`. Photorealistic faces, renders and AI images included, count as real; a masked real person is `real`.
+  - On a file that isn't cleared, the caption's `reference` is discarded before storage.
+  - **Fail-open risk:** the one path is `reference`: a real name the caption model wrongly puts there on a cleared file would pass into the local name, like the entity keep list (R-SAN-9). That is why the face answer errs towards `identifiable`.
+  - **The risk is accepted (human, 2026-12-15: "Accept the risk").** A drawing whose original name holds a real person's name that no `literal` rule lists can put that name in the local output name and UI through `reference`. It never leaves the box, and adding the name to a `literal` rule blocks it. The lead offered two alternatives: running the entity check on `reference`, which would also tag character names as people, and dropping the file-name hint. The human kept the hint.
+  - (the human's face-check idea; the call's shape and the clearing conditions were Claude's recommendation, now confirmed by the human's acceptance of the risk)
+- **DOC-027.D6: Q-12 is open.** Does a real face that isn't identifiable block fictional names? Provisional: yes, in the spirit of Q-10's "anything that could be considered should be flagged".
+- **DOC-027.D7: the original-name fill gets the full check (R-NAME-14).** The fill always uses `original_sanitized` and passes the full `entity` re-check, with no exception; only the caption's `reference` keeps one. (human, 2026-12-15: "Fill gets full check")
+- **DOC-027.D8: exempt words never leave the box (R-NAME-11, R-NAME-12).** The M6 final check withholds a cleared file's `reference` words from the web query and from every `claude` call, which see only fully checked text. (human, 2026-12-15: "Withhold those words")
+- **What doesn't change:** the M6 final check still runs on top (R-NAME-10); it now counts as "too generic" any name that R-NAME-14 had to fill. Gate criteria, thresholds and model tags are unchanged.
+
+## DOC-027 — Plan
+
+Rule text in DESIGN.md (P-2, §3, §4.2 R-SAN-7 and R-SAN-10, §4.4 R-CAP-1, R-CAP-2, R-CAP-4 and R-CAP-5, §4.6 R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-7, R-NAME-9, R-NAME-10, R-NAME-11 and R-NAME-14, §5, §6, §11, §13 C-34, §14 Q-12), human-side; no code.
+
+Once it merges, the lead allocates the M5 build tasks:
+- **ML:** the privacy prompt and call, and the v3 caption prompts with the visual and reference fields, each with an `eval/` run on synthetic and labelled fixtures and the `gpu` tier.
+- **Pipeline:** the ledger columns and the migration for `descriptive`; the placeholder drop, the fill and the entity exception in naming; the in-memory original-name hint in the caption node.
+
+Then a fresh readability check before `m5-approved`.
+
+## DOC-027 — Tasks
+
+- [x] DOC-027.1 — DESIGN.md rules for placeholders, thin names, visual fields, the privacy check and fictional names (dc6fc2e) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+- [x] DOC-027.2 — the review fixes (7a6596b): the original name held in memory only, the fill's full check, exempt words withheld off the box, `thin_name`, the minor points, generic public wording, and the CLAUDE.md hard rule (D5, D7, D8)
+- [x] DOC-027.3 — the last privacy wording (R-SAN-10, C-34) and the human's acceptance of the `reference` fail-open risk (D5)
+
+## DOC-027 — Results
+
+- **Status:** in review.
+- **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
