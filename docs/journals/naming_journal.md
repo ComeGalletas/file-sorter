@@ -384,6 +384,30 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-007 — Tasks
 
-- [ ] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
+- [x] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `b7974fd` (NAME-007.1.1 config key), `5fb94f4` (NAME-007.1.2 placeholder words), `ea42693` (NAME-007.1.3 dedupe in `render`), `4df2a11` (NAME-007.1.4 name node)
 
 ## NAME-007 — Results
+
+### NAME-007.1 (Pipeline desk, Widget)
+
+- **Built:**
+  - `naming.generic_words` (`classifier/config.py`, empty in `config.yaml`, `repr=False`). An entry that folds to empty, to more than one word or to all digits fails the load. The loader names the key and type only, nothing chained (D3, D5).
+  - `Rules.placeholder_words()`: the entity rule's `replace` over its labels, plus each literal or regex `replace`, folded and split into words. A replacement of nothing or of digits adds no word (D1, D5).
+  - The new pure module `classifier/naming/generic.py`:
+    - `dedupe` keeps the first occurrence of each generic word and collapses the separators. An all-digit word is never generic (D2, D5). An all-generic stem keeps each word once (D4).
+    - `dedupe_checked` runs the deterministic rules once after a drop, then `dedupe` again (D6).
+  - `render()` runs it after the R-SAN-7 step, in both paths, before the empty-stem fallback, the `nsfw_` prefix and `unique()`.
+  - The name node passes the rules' placeholder words once per batch. The CLI preview gets the config list through `config.naming`.
+  - #338's `BUILTINS` and `unique()` are untouched.
+- **Decisions the lead recorded on #340** (provisional, for the human):
+  - **NAME-007.D5:** an all-digit word is never generic, in any path. An all-digit entry fails the load.
+  - **NAME-007.D6:** one deterministic re-check (literal and regex, no model call) after a drop, then `dedupe` once more.
+- **Tests (synthetic coinages only):**
+  - Acceptance `tests/unit/naming/test_templates.py`: 20 new. They include the issue's example, the D6 `zorp quib` adjacency regression and a collision suffix added after the dedupe.
+  - 9 new in `tests/unit/config`, 9 in `tests/unit/sanitize/test_rules.py`, and 2 new name-node db tests.
+  - The NAME-005 placeholder test now expects the proposed stem with `person` once. The entity model still sees the full stem.
+  - Unit (naming, config, sanitize, cli): 573 passed. `tests/db` with `tests/integration`: 803 passed. Lint: clean.
+  - No gpu, gate or eval: no model, prompt or threshold changed.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. Remaining gap: D6 re-checks once. If the rules' own placeholder, written by that re-check, repeats an earlier one, the second `dedupe` drops it, and that could in theory join two more words that another literal value spans, without a further check. That needs two of the human's literal values chained around a placeholder. It fails closed toward fewer words, never more text, and follows D6 as approved.
+- **Reviewer / Privacy auditor:** pending (lead).
