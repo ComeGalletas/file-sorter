@@ -53,7 +53,9 @@ class FileStatus(enum.Enum):
 
 
 # "Unsorted" is a format, not a status: review is needs_review + review_reason (§5).
-REVIEW_REASONS = ("unsorted", "ambiguous_reference", "nsfw_disagreement")
+REVIEW_REASONS = ("unsorted", "ambiguous_reference", "nsfw_disagreement", "thin_name")
+# R-SAN-10: the privacy check's face answer (SAN-010.2).
+REAL_FACE_VALUES = ("none", "real", "identifiable")
 
 
 class File(Base):
@@ -62,9 +64,11 @@ class File(Base):
     __tablename__ = "files"
     __table_args__ = (
         CheckConstraint(
-            "review_reason in ('unsorted', 'ambiguous_reference', 'nsfw_disagreement')",
+            "review_reason in ('unsorted', 'ambiguous_reference', 'nsfw_disagreement', "
+            "'thin_name')",
             name="files_review_reason",
         ),
+        CheckConstraint("real_face in ('none', 'real', 'identifiable')", name="files_real_face"),
         CheckConstraint(
             "nsfw_level in ('safe', 'suggestive', 'nudity', 'explicit')", name="files_nsfw_level"
         ),
@@ -119,6 +123,11 @@ class File(Base):
     nsfw_level: Mapped[str | None] = mapped_column(Text)
     # DB-006.1: null = not rated (an older row); CLS-007.2 writes it.
     nsfw_traces: Mapped[bool | None] = mapped_column(Boolean)
+    # SAN-010.2 (R-SAN-10): the privacy check's answers and prompt version; null until it runs.
+    # No column holds the original reference: the original stem is never stored (DOC-027.D5).
+    real_face: Mapped[str | None] = mapped_column(Text)
+    personal_data: Mapped[bool | None] = mapped_column(Boolean)
+    privacy_prompt_version: Mapped[str | None] = mapped_column(Text)
 
 
 class SanitizeLog(Base):
@@ -131,7 +140,8 @@ class SanitizeLog(Base):
         # DB-002.D1; the tag part mirrors SAN-001.1's TagName.
         CheckConstraint(
             "field in ('filename', 'path_segment', 'caption:subject', 'caption:detail', "
-            "'caption:caption', 'caption:tag') "
+            "'caption:caption', 'caption:tag', 'caption:colors', 'caption:clothing', "
+            "'caption:setting', 'caption:reference') "
             "or field ~ '^exif:[A-Za-z][A-Za-z0-9_:-]{0,63}$'",
             name="sanitize_log_field",
         ),
