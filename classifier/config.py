@@ -17,7 +17,15 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 CONFIG_ENV = "CLASSIFIER_CONFIG"
 DSN_ENV = "DB_DSN"
@@ -138,6 +146,10 @@ class NamingConfig(_Section):
     # sanitized original name. 0 turns the fill off.
     min_informative_words: int = 3
     original_fallback_chars: int = 15
+    # R-SAN-10 (DOC-027): a file the privacy check clears keeps its fictional {reference}, and
+    # the caption model gets its deterministic-only original stem; false turns both off.
+    # Strict: only a real true/false, never a coerced string or number (CAP-005.2).
+    fictional_names: StrictBool = True
     # Camera-style stem words, never informative (R-NAME-14). DESIGN §6's default list.
     camera_words: list[str] = Field(
         default_factory=lambda: [
