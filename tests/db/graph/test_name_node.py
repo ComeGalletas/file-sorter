@@ -284,6 +284,20 @@ def test_the_final_name_is_sanitized_again_after_a_suffix(
     assert second_path != _row(db, first)["proposed_path"]
 
 
+def test_a_placeholder_the_suffix_recheck_repeats_stays_once(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-NAME-9 (PR #344 review): the second row's suffix makes "glorm_002", the rule writes
+    # "[HUSHED]" for it, and "hushed" is already the name's first word. The re-check's result
+    # is deduplicated, then made unique and checked again.
+    first = _add(db, 17, caption=_caption("hushed glorm", ""))
+    second = _add(db, 18, caption=_caption("hushed glorm", ""))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=2)
+    # The seeded `descriptive` row keeps its {seq} until NAME-006.2: either form is the first.
+    assert re.search(r"/hushed_glorm(_001)?\.png$", _row(db, first)["proposed_path"])
+    assert _row(db, second)["proposed_path"].endswith("/hushed.png")  # not "hushed_hushed"
+
+
 def test_a_broken_stored_template_falls_back_and_logs_only_its_name(
     db: psycopg.Connection,
     folders: tuple[Path, Path],

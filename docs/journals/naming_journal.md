@@ -407,7 +407,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-007 — Tasks
 
-- [x] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `b7974fd` (NAME-007.1.1 config key), `5fb94f4` (NAME-007.1.2 placeholder words), `ea42693` (NAME-007.1.3 dedupe in `render`), `4df2a11` (NAME-007.1.4 name node)
+- [x] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `b7974fd` (NAME-007.1.1 config key), `5fb94f4` (NAME-007.1.2 placeholder words), `ea42693` (NAME-007.1.3 dedupe in `render`), `4df2a11` (NAME-007.1.4 name node), NAME-007.1.5 (the suffix re-check's dedupe, after the review on PR #344)
 
 ## NAME-007 — Results
 
@@ -431,6 +431,10 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - The NAME-005 placeholder test now expects the proposed stem with `person` once. The entity model still sees the full stem.
   - Unit (naming, config, sanitize, cli): 573 passed. `tests/db` with `tests/integration`: 803 passed. Lint: clean.
   - No gpu, gate or eval: no model, prompt or threshold changed.
+- **After the review on PR #344 (APPROVE / PASS at `639bbb5`):**
+  - `origin/main` with NAME-006.1 (#343) came in. The reviewer's possible clash doesn't bite: `test_the_issue_example` uses its own template with no `{seq}`, and the NAME-005 placeholder test assigns its own `{seq}` template. The db names still carry `_001` because the seeded `descriptive` row keeps its `{seq}` until NAME-006.2.
+  - **NAME-007.1.5 (optional item a):** `_final_name` now deduplicates the result of the suffix re-check. A drop changes the stem, so the loop runs `unique()` and the deterministic rules on it again, until stable or `_STABLE_PASSES`. Regression db test: two rows named `hushed glorm`, where the literal fixture writes `[HUSHED]` for `glorm_002`. The second row is `hushed`. Without the fix it was `hushed_hushed`, checked by removing the call: the test failed.
+  - **Optional item b:** the `placeholder_words()` docstring now says it reads `replace` only, never `values`, `pattern` or an EXIF field.
 - **Status:** DONE.
-- **Self-rating:** 9/10, proud: yes. Remaining gap: D6 re-checks once. If the rules' own placeholder, written by that re-check, repeats an earlier one, the second `dedupe` drops it, and that could in theory join two more words that another literal value spans, without a further check. That needs two of the human's literal values chained around a placeholder. It fails closed toward fewer words, never more text, and follows D6 as approved.
-- **Reviewer / Privacy auditor:** pending (lead).
+- **Self-rating:** 9/10, proud: yes. Remaining gap, in `render()` only: D6 re-checks once there. If a placeholder written by that re-check repeats an earlier one, the second `dedupe` drops it, which could in theory join two more words that another literal value spans, unchecked. That needs two of the human's literal values chained around a placeholder. It fails closed toward fewer words and follows D6 as approved. The suffix path in `_final_name` re-checks until stable.
+- **Reviewer / Privacy auditor:** APPROVE / PASS at `639bbb5`. The re-review of the diff since then is pending (lead).

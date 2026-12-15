@@ -174,7 +174,8 @@ class Rules:
         The entity rule's `replace` with `{label}` expanded over each of its labels; a literal
         or regex rule's `replace`. Each is folded by `normalize()` and split into words. A
         replacement that folds to nothing adds none, and an all-digit word is never generic
-        (NAME-007.D5).
+        (NAME-007.D5). It reads each rule's `replace` only: never a literal's `values`, a
+        regex's `pattern` or an EXIF field.
         """
         written: list[str] = []
         for rule in self.rules:

@@ -44,6 +44,7 @@ from classifier.graph.errors import mark_error, register_reasons
 from classifier.graph.sanitize import check_work_dir, entity_client
 from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
+from classifier.naming.generic import dedupe
 from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
 from classifier.naming.templates import Tokens, normalize, render
 from classifier.sanitize.entity import EntityUnavailableError, entity_detector
@@ -261,6 +262,7 @@ def _final_name(
     has_seq: bool,
     max_len: int,
     clean: Callable[[str], str],
+    generic: frozenset[str] = frozenset(),
 ) -> str | None:
     """A unique name whose stem the sanitize rules leave alone (NAME-002.D4), or None.
 
@@ -271,6 +273,10 @@ def _final_name(
     again with `clean`, which the caller limits to the literal and regex rules (NAME-003.D2,
     R-SAN-7: the entity model never sees a suffix it did not get from the file); a change is
     normalized and made unique once more, up to `_STABLE_PASSES`.
+
+    R-NAME-9 (PR #344 review): that re-check may write a placeholder an earlier word already
+    is, so its result is deduplicated too. A drop changes the stem, so the loop runs
+    `unique()` and `clean` on it again: this path re-checks until stable, not once.
     """
     final: str | None = None
     current = stem
@@ -283,7 +289,7 @@ def _final_name(
         if name == stem + ext:
             final = name
             break
-        cleaned = normalize(clean(base))
+        cleaned = dedupe(normalize(clean(base)), generic)
         if cleaned == base:
             final = name
             break
@@ -381,6 +387,7 @@ def _propose(
         has_seq=chosen.template.has_seq,
         max_len=config.naming.max_len,
         clean=clean_rules,  # a generated suffix: deterministic rules only (NAME-003.D2)
+        generic=placeholder_words | config.naming.folded_generic_words(),  # R-NAME-9
     )
 
 
