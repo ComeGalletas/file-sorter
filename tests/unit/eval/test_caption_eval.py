@@ -116,21 +116,53 @@ def test_the_version_switch_restores_the_prompts() -> None:
     assert caption_module.CAPTION_PROMPTS == original
 
 
-def test_traits_prints_counts_and_no_subject_text(
+def test_traits_prints_counts_and_no_field_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    first = ce.build_figures(count=1)[0]  # its drawn colours make "colors match" count once
     monkeypatch.setenv("PROMPTS_LOCAL", "off")
     monkeypatch.setattr(
         ce, "build_figures", lambda seed, build=ce.build_figures: build(seed, count=2)
     )
     plant = "plorvat"
-    answers = [GOOD | {"subject": f"{plant} hair"}, GOOD | {"subject": f"{plant} person"}] * 4
-    ce.traits(scripted(*answers), "m", ce.TRAITS_SEED)
+    one = GOOD | {
+        "subject": f"{plant} hair",
+        "colors": f"{first.hair} {first.eyes}",
+        "clothing": f"{plant} dress",
+        "setting": "plain background",
+        "reference": "",
+    }
+    two = GOOD | {
+        "subject": f"{plant} person",
+        "colors": "teal",
+        "clothing": "Zorblax cape",
+        "setting": f"{plant} garden",
+        "reference": "Zorblax",
+    }
+    calls = len(ce.TRAIT_VERSIONS) * 2 * 2  # versions x branches x hint settings
+    ce.traits(scripted(*[one, two] * calls), "m", ce.TRAITS_SEED)
     out = capsys.readouterr().out
-    assert plant not in out
-    for version in ce.TRAIT_VERSIONS:
-        for branch in ("safe", "nsfw"):
-            assert f"{version} {branch}: trait 1, generic 1, other 0, unanswered 0" in out
+    assert plant not in out and "Zorblax" not in out
+    visual = (
+        "visual generic 1, colors match 1, clothing match 2, reference 1, hint in visual 1, "
+        "hint in reference 1, reference in subject 0"
+    )
+    for branch in ("safe", "nsfw"):
+        for hint in ("none", "coined"):
+            v2 = f"v2 {branch} hint {hint}: trait 1, generic 1, other 0, unanswered 0"
+            assert v2 + "\n" in out  # v2 asks for no visual fields
+            v3 = f"v3 {branch} hint {hint}: trait 1, generic 1, other 0, unanswered 0; {visual}"
+            assert v3 in out
+
+
+def test_visual_tally_flags_a_reference_in_the_subject() -> None:
+    figure = ce.build_figures(count=1)[0]
+    answer = caption_module.CaptionAnswer(
+        "zorblax hair", "d", "c", (), "caption_safe_v3", "teal", "a coat", "image", "Zorblax"
+    )
+    tally = ce.visual_tally(answer, figure)
+    assert tally["reference in subject"] == 1 and tally["visual generic"] == 1
+    assert tally["hint in visual"] == 0 and tally["hint in reference"] == 1
 
 
 def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> None:

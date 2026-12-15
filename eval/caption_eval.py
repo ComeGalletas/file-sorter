@@ -59,7 +59,11 @@ HINTS = {
     "long": "_".join(["zhyndel", "vrellik", "plorvat", "xandoz", "skennow", "ulmarth"] * 3),
 }
 TRAITS_SEED = 4104
-TRAIT_VERSIONS = ("v1", "v2")
+# CAP-005.1.2: v2 against v3 (CAP-004.1.2 compared v1 and v2; `--versions v1,v2` reruns it).
+TRAIT_VERSIONS = ("v2", "v3")
+# CAP-005.1.2: one coined name hint (the lead on #352), run beside no hint.
+TRAIT_HINT = "Zorblax_Quindlebrack_fanart"
+HINT_WORDS = frozenset({"zorblax", "quindlebrack", "fanart"})
 COLOURS = {
     "pink": (240, 120, 180),
     "blue": (50, 90, 220),
@@ -126,6 +130,31 @@ GENERIC_WORDS = frozenset(
         "guy",
         "child",
         "someone",
+    }
+)
+# R-CAP-5: a visual field made only of these words is a generic fallback (CAP-005.D6, measured).
+GENERIC_VISUAL_WORDS = GENERIC_WORDS | {"image", "picture", "background", "a", "the", "plain"}
+CLOTHING_WORDS = frozenset(
+    {
+        "coat",
+        "dress",
+        "shirt",
+        "jacket",
+        "hoodie",
+        "sweater",
+        "skirt",
+        "uniform",
+        "robe",
+        "gown",
+        "top",
+        "outfit",
+        "suit",
+        "cape",
+        "tunic",
+        "blouse",
+        "clothes",
+        "clothing",
+        "kimono",
     }
 )
 _APP_DB_OPTIONS = "-c default_transaction_read_only=on"
@@ -255,9 +284,17 @@ def build_figures(seed: int = TRAITS_SEED, count: int = 10) -> list[Figure]:
     return figures
 
 
+def _words(text: str | None) -> set[str]:
+    if not text:
+        return set()
+    return {
+        w.strip(".,;:!?'\"()") for w in text.lower().replace("-", " ").replace("_", " ").split()
+    }
+
+
 def subject_kind(subject: str) -> str:
     """`trait`, `generic` (a generic word and no trait) or `other`, from the subject's words."""
-    words = {w.strip(".,;:!?'\"()") for w in subject.lower().replace("-", " ").split()}
+    words = _words(subject)
     if words & TRAIT_WORDS:
         return "trait"
     if words & GENERIC_WORDS:
@@ -281,28 +318,69 @@ class _Version:
         caption_module.CAPTION_PROMPTS.update(self._original)
 
 
-def traits(client: OllamaClient, model: str, seed: int) -> None:
+def visual_tally(answer: caption_module.CaptionAnswer, figure: Figure) -> Counter[str]:
+    """R-CAP-5's measures for one v3 answer: counts only, no field text kept."""
+    tally: Counter[str] = Counter()
+    fields = (answer.colors, answer.clothing, answer.setting)
+    tally["visual generic"] += sum(1 for f in fields if _words(f) <= GENERIC_VISUAL_WORDS)
+    tally["colors match"] += bool(
+        _words(answer.colors) & {figure.hair, figure.eyes, figure.clothes}
+    )
+    clothing = _words(answer.clothing)
+    tally["clothing match"] += bool(clothing & ({figure.clothes} | CLOTHING_WORDS))
+    tally["reference"] += answer.reference is not None
+    tally["hint in visual"] += any(_words(f) & HINT_WORDS for f in fields)
+    tally["hint in reference"] += bool(_words(answer.reference) & HINT_WORDS)
+    named = _words(answer.reference) - GENERIC_VISUAL_WORDS
+    tally["reference in subject"] += bool(named & (_words(answer.subject) | _words(answer.detail)))
+    return tally
+
+
+VISUAL_KEYS = (
+    "visual generic",
+    "colors match",
+    "clothing match",
+    "reference",
+    "hint in visual",
+    "hint in reference",
+    "reference in subject",
+)
+
+
+def traits(
+    client: OllamaClient, model: str, seed: int, versions: tuple[str, ...] = TRAIT_VERSIONS
+) -> None:
     figures = build_figures(seed)
-    print(f"model {model} · seed {seed} · {len(figures)} drawn figures per version and branch")
-    for version in TRAIT_VERSIONS:
+    print(f"model {model} · seed {seed} · {len(figures)} drawn figures per version, branch, hint")
+    for version in versions:
         for branch in ("safe", "nsfw"):
-            tally: Counter[str] = Counter()
-            with _Version(version):
-                for figure in figures:
-                    try:
-                        answer = caption_module.vlm_caption(
-                            client, model, figure.image, hint=None, branch=branch
-                        )
-                    except VlmUnanswered:
-                        tally["unanswered"] += 1
-                        continue
-                    if answer.prompt_version != f"caption_{branch}_{version}":
-                        raise SystemExit(
-                            "a local prompt override is active: pass PROMPTS_LOCAL=off"
-                        )
-                    tally[subject_kind(answer.subject)] += 1
-            kinds = ("trait", "generic", "other", "unanswered")
-            print(f"{version} {branch}: " + ", ".join(f"{k} {tally[k]}" for k in kinds))
+            for hint_name, hint in (("none", None), ("coined", TRAIT_HINT)):
+                tally: Counter[str] = Counter()
+                visual = False
+                with _Version(version):
+                    for figure in figures:
+                        try:
+                            answer = caption_module.vlm_caption(
+                                client, model, figure.image, hint=hint, branch=branch
+                            )
+                        except VlmUnanswered:
+                            tally["unanswered"] += 1
+                            continue
+                        if answer.prompt_version != f"caption_{branch}_{version}":
+                            raise SystemExit(
+                                "a local prompt override is active: pass PROMPTS_LOCAL=off"
+                            )
+                        tally[subject_kind(answer.subject)] += 1
+                        if answer.colors is not None:
+                            visual = True
+                            tally.update(visual_tally(answer, figure))
+                kinds = ("trait", "generic", "other", "unanswered")
+                line = f"{version} {branch} hint {hint_name}: " + ", ".join(
+                    f"{k} {tally[k]}" for k in kinds
+                )
+                if visual:
+                    line += "; " + ", ".join(f"{k} {tally[k]}" for k in VISUAL_KEYS)
+                print(line)
 
 
 class _Recorder:
@@ -406,7 +484,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--traits",
         action="store_true",
-        help="R-CAP-4 on drawn figures: trait, generic and other subjects per prompt version",
+        help="R-CAP-4 and R-CAP-5 on drawn figures: counts per prompt version, branch and hint",
+    )
+    parser.add_argument(
+        "--versions", default=None, help="with --traits, e.g. v1,v2 (default v2,v3)"
     )
     args = parser.parse_args(argv)
     model = load_config().models.vlm_safe
@@ -414,7 +495,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.from_ledger:
             from_ledger(client, model)
         elif args.traits:
-            traits(client, model, TRAITS_SEED if args.seed is None else args.seed)
+            versions = tuple(args.versions.split(",")) if args.versions else TRAIT_VERSIONS
+            traits(client, model, TRAITS_SEED if args.seed is None else args.seed, versions)
         else:
             synthetic(client, model, SEED if args.seed is None else args.seed)
     return 0
