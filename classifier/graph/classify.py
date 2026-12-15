@@ -8,6 +8,11 @@ Models get decoded pixels only, through `classifier/models/`; the one name a mod
 (CLS-004.D1 to D7). It never writes a file and never commits; `run` commits once per node
 (PIPE-001.D3).
 
+From M5 it also runs the privacy check (SAN-010.3, R-SAN-10): once every file in a chunk has
+its topic, one `check_privacy_batch` runs over them on `models.vlm_safe`, its own per-stage
+batch (R-PIPE-1, R-MOD-1), and `real_face`, `personal_data` and the prompt version are written
+with the classification.
+
 Logs carry short hashes, counts and fixed reasons only (DOC-007.D1). Errors are fixed text,
 raised outside the `except` block so `__cause__` and `__context__` stay None.
 """
@@ -41,6 +46,7 @@ from classifier.models.classify_rules import (
     validate_rules,
 )
 from classifier.models.ollama import OllamaClient
+from classifier.models.privacy import PrivacyAnswer, check_privacy_batch
 from classifier.models.siglip import BATCH_SIZE, SiglipBackend
 from classifier.models.vision import VisionBackend, VisionError
 from classifier.models.vlm_classify import (
@@ -98,6 +104,9 @@ class ClassifyResult:
     adult: int = 0
     errored: int = 0
     by_reason: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    # SAN-010.3: rows whose privacy check failed safe (stored as identifiable and personal data,
+    # still classified). A count only; the CLI doesn't print it.
+    privacy_failed_safe: int = 0
 
     @property
     def total(self) -> int:
@@ -174,8 +183,8 @@ _CLASSIFIED = """
 update files
    set status = 'classified', branch = %s, nsfw_score = %s, nsfw_level = %s, nsfw_traces = %s,
        format = %s, topic = %s, format_scores = null, topic_scores = null, needs_review = %s,
-       review_reason = %s, image_vec = %s::vector, prompt_version = %s, error = null,
-       updated_at = now()
+       review_reason = %s, image_vec = %s::vector, prompt_version = %s, real_face = %s,
+       personal_data = %s, privacy_prompt_version = %s, error = null, updated_at = now()
  where source_hash = %s and status = 'sanitized'
 """
 
@@ -305,6 +314,11 @@ def _judge(
     return failure
 
 
+def _privacy_columns(checked: PrivacyAnswer) -> tuple[str, bool, str]:
+    """`real_face`, `personal_data`, `privacy_prompt_version`: the ledger only, never logged."""
+    return checked.real_face.value, checked.personal_data, checked.prompt_version
+
+
 def _batches(
     conn: psycopg.Connection,
     rows: Sequence[_Row],
@@ -317,7 +331,7 @@ def _batches(
 ) -> ClassifyResult:
     formats = [r.name for r in rules if r.axis == "format"]
     topics = [r.name for r in rules if r.axis == "topic"]
-    classified = unsorted = no_topic = adult = 0
+    classified = unsorted = no_topic = adult = failed_safe = 0
     reasons: Counter[str] = Counter()
     for start in range(0, len(rows), BATCH_SIZE):  # bounds the decoded pixels held at once
         opened: list[tuple[_Row, Image.Image, Image.Image]] = []
@@ -338,6 +352,8 @@ def _batches(
         nsfw = np.asarray(backend.nsfw_scores(rgb), dtype=np.float64)
         if vectors.shape != (len(rgb), IMAGE_VEC_DIM) or nsfw.shape != (len(rgb),):
             raise VisionError(_BAD_SHAPE)
+        judged_rows: list[tuple[_Row, Image.Image, VlmAnswer, VlmChoice, np.ndarray, float | None]]
+        judged_rows = []
         for (row, frames, _), vector, nsfw_score in zip(opened, vectors, nsfw, strict=True):
             score = float(nsfw_score) if math.isfinite(float(nsfw_score)) else None
             judged = _judge(client, config, rules, definitions, row, frames, formats, topics, score)
@@ -346,7 +362,18 @@ def _batches(
                 reasons[judged] += 1
                 log.warning("classify: %s error %s", row.short_hash, judged)
                 continue
-            answer, choice = judged
+            judged_rows.append((row, frames, *judged, vector, score))
+        if not judged_rows:
+            continue
+        # SAN-010.3 (R-SAN-10): the privacy stage, after every topic in the chunk is decided, on
+        # vlm_safe for both branches. Each file's failure is its own fail-safe answer;
+        # OllamaUnavailable propagates and `run` rolls the node back (SAN-010.D5).
+        privacy = check_privacy_batch(
+            client, config.models.vlm_safe, [frames for _, frames, *_ in judged_rows]
+        )
+        for (row, _, answer, choice, vector, score), checked in zip(
+            judged_rows, privacy, strict=True
+        ):
             write = (
                 choice.branch,
                 score,
@@ -360,6 +387,7 @@ def _batches(
                 # CLS-004.7, R-CLS-8: the effective version, local hash included; ledger only,
                 # never logged or printed.
                 answer.prompt_version,
+                *_privacy_columns(checked),
                 row.source_hash,
             )
             moved = 0
@@ -377,6 +405,7 @@ def _batches(
             if moved != 1:  # no longer `sanitized`: another run got there first
                 continue
             classified += 1
+            failed_safe += checked.failed_safe
             unsorted += choice.format == "unsorted"
             no_topic += choice.topic is None
             adult += choice.branch == "nsfw"
@@ -387,13 +416,16 @@ def _batches(
         adult,
         sum(reasons.values()),
         MappingProxyType(dict(sorted(reasons.items()))),
+        privacy_failed_safe=failed_safe,
     )
     log.info(
-        "classify: %d classified, %d unsorted, %d no topic, %d adult, %d error",
+        "classify: %d classified, %d unsorted, %d no topic, %d adult, %d error, "
+        "%d privacy fail-safe",
         result.classified,
         result.unsorted,
         result.no_topic,
         result.adult,
         result.errored,
+        result.privacy_failed_safe,
     )
     return result
