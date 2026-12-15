@@ -242,6 +242,39 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - [ ] CAP-004.1 — Physical traits in both caption prompts (R-CAP-4; CAP-004.D1 to D3), with an `eval/` run and the `gpu` tier · #341 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` plus the `gpu` tier · **waits for the human's GPU go**
   - [x] CAP-004.1.1 (fbab5d2) — `caption_safe_v2` and `caption_nsfw_v2` with the R-CAP-4 trait rule (a name in caption and tags only), the v2 `*.example.md` files, unit tests on the prompt text; v1 stays (CAP-004.D1, D2)
   - [x] CAP-004.1.2 (fa27db1) — `eval/caption_eval.py --traits`: drawn figures, v1 against v2 on both branches (CAP-004.D3)
-  - [x] CAP-004.1.3 — switch `CAPTION_PROMPTS` to v2, re-record the caption scenario, gpu tier expects v2
+  - [x] CAP-004.1.3 (66590c5) — switch `CAPTION_PROMPTS` to v2, re-record the caption scenario, gpu tier expects v2
 
 ## CAP-004 — Results
+
+### CAP-004.1 (Byte, ML; #341; branch `cap-004.1-caption-physical-traits`)
+
+- **What shipped:**
+  - `caption_safe_v2` and `caption_nsfw_v2` with the R-CAP-4 trait rule. A recognized fictional name goes in caption and tags only, and the adult prompt no longer offers "figure" as a word to use.
+  - The front matter is v1's, unchanged.
+  - The client uses v2. The v1 files and their recordings stay (CAP-004.D1).
+  - New `prompts/local/caption_*_v2.example.md` files with placeholders. **CAP-004.D2:** a local v1 file does not apply to v2, so until the human writes a local v2 file, the committed generic v2 text runs on the box.
+- **Eval (CAP-004.D3; `eval/caption_eval.py --traits`):** `PROMPTS_LOCAL=off`, `qwen3-vl:8b-instruct` on both branches (Q-1), 10 drawn figures with seed 4104, each with its own hair, eye and clothing colour, half flat and half outlined cartoon. Counts are subjects out of 10, on synthetic figures only:
+
+  | version | branch | trait word | generic alone | other | unanswered |
+  | --- | --- | --- | --- | --- | --- |
+  | v1 | safe | 0 | 10 | 0 | 0 |
+  | v1 | nsfw | 0 | 10 | 0 | 0 |
+  | v2 | safe | 10 | 0 | 0 | 0 |
+  | v2 | nsfw | 10 | 0 | 0 | 0 |
+
+  "Generic" means a word from the lead's list on #341 (person, people, character, figure, woman, man, girl, boy, human, individual, lady, guy, child, someone) with no trait word. The human reads real captions at the readability re-check.
+- **gpu:** `tests/gpu/models/test_vlm_caption.py` passed 12 of 12 while recording.
+  - The visible-text check (CAP-001.D5, measured, never asserted) came out transcribed on both branches, the same as v1. Sanitize-on-write stays the net.
+- **Tests:**
+  - Unit (`tests/unit` + `tests/devtools`): 2773 passed. Lint clean.
+  - The recordings audit passes with the v1 recordings kept.
+  - The pre-push counts (default tiers + gpu + acceptance) are in the PR.
+- **Status: DONE_WITH_CONCERNS.**
+  - **Concern (low):** the eval uses 10 simple drawn figures. Real photos and detailed art may answer differently. Follow-up: the human's readability re-check on the box, plus the local v2 wording (CAP-004.D2).
+  - **Concern (low):** v2 wasn't measured on pictures without a person beyond the gpu scenario's structure checks. CAP-003.1's 33-call synthetic set could be re-run under v2 on a go.
+- **Self-rating: 8/10, proud: yes.**
+  - The rule is in both prompts, with tests on its wording.
+  - The eval shows a full swing on the drawn figures, with nothing unanswered.
+  - Gaps:
+    - drawn figures only, and a small set (-1);
+    - no non-person regression run for v2 beyond the scenario (-1).
