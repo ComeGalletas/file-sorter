@@ -19,7 +19,17 @@ import caption_eval as ce  # noqa: E402
 from classifier.models import vlm_caption as caption_module  # noqa: E402
 from classifier.models.ollama import OllamaClient  # noqa: E402
 
-GOOD = {"subject": "red square", "detail": "flat", "caption": "A red square.", "tags": ["red"]}
+GOOD = {
+    "subject": "red square",
+    "detail": "flat",
+    "caption": "A red square.",
+    "tags": ["red"],
+    # CAP-005.1: v3 asks for the visual fields; v1 and v2 ignore them.
+    "colors": "red",
+    "clothing": "square",
+    "setting": "plain backdrop",
+    "reference": "",
+}
 
 
 def scripted(*answers: dict | httpx.Response) -> OllamaClient:
@@ -45,7 +55,7 @@ def test_pictures_are_pinned_and_cover_each_kind() -> None:
 
 
 def test_an_answered_call_reports_a_failed_first_attempt() -> None:
-    client = scripted(GOOD | {"subject": ""}, GOOD)
+    client = scripted(GOOD | {"subject": "", "colors": ""}, GOOD)  # CAP-005.D10: no fallback
     ok, codes, words = ce.run_one(client, "m", ce.build_pictures()[0].image, None)
     assert (ok, codes, words) == (True, ("subject_empty",), 2)
 

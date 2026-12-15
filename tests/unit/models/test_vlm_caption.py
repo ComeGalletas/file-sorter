@@ -195,7 +195,7 @@ def reply(**fields: object) -> dict:
         "caption": "A red square.",
         "tags": ["red"],
     }
-    return base | fields
+    return base | VISUAL | fields  # CAP-005.1: v3 asks for the visual fields
 
 
 def scripted(*replies: Reply) -> tuple[OllamaClient, list[dict]]:
@@ -241,7 +241,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v2")
+    prompt = load_prompt(f"caption_{branch}_v3")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -250,7 +250,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v2"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v3"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -320,7 +320,7 @@ def test_empty_tags_and_an_empty_detail_are_accepted() -> None:
 
 BAD_ANSWERS = [
     {"detail": "x", "caption": "x", "tags": []},  # no subject
-    reply(subject=""),
+    reply(subject="", colors=""),  # CAP-005.D10: no colors to fall back on
     reply(subject=3),
     reply(caption=" "),
     reply(detail=None),
@@ -332,7 +332,7 @@ BAD_ANSWERS = [
 
 @pytest.mark.parametrize("bad", BAD_ANSWERS)
 def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
-    prompt = load_prompt("caption_safe_v2")
+    prompt = load_prompt("caption_safe_v3")
     client, seen = scripted(bad, reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert answer.subject == "red square"
@@ -340,7 +340,9 @@ def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
 
 
 def test_two_bad_answers_raise_the_caption_reason_unchained() -> None:
-    client, seen = scripted(reply(subject=""), httpx.Response(500, text=SECRETS["caption"]))
+    client, seen = scripted(
+        reply(subject="", colors=""), httpx.Response(500, text=SECRETS["caption"])
+    )
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="nsfw")
     assert str(caught.value) == UNANSWERED_REASON == "caption_vlm_unanswered"
@@ -353,7 +355,7 @@ CAUSE_OF_BAD_ANSWER = [
     ({"detail": "x", "caption": "x", "tags": []}, "missing_field"),
     (reply(subject=3), "missing_field"),
     (reply(detail=None), "missing_field"),
-    (reply(subject=""), "subject_empty"),
+    (reply(subject="", colors=""), "subject_empty"),
     (reply(caption=" "), "caption_empty"),
     (reply(tags="red"), "tags_shape"),
     (reply(tags=["t"] * 9), "tags_count"),
@@ -400,14 +402,16 @@ def test_transport_failures_have_their_own_cause_codes() -> None:
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert caught.value.causes == ("cut_off", "bad_answer")
-    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject=""))
+    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject="", colors=""))
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert caught.value.causes == ("ollama_error", "subject_empty")
 
 
 def test_cause_codes_quote_nothing_from_the_answer() -> None:
-    client, _ = scripted(reply(**(SECRETS | {"subject": ""})), reply(**(SECRETS | {"caption": ""})))
+    client, _ = scripted(
+        reply(**(SECRETS | {"subject": "", "colors": ""})), reply(**(SECRETS | {"caption": ""}))
+    )
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
     text = " ".join(caught.value.causes)
@@ -435,7 +439,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v2')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -461,7 +465,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v2"
+    name = f"caption_{branch}_v3"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -494,7 +498,31 @@ def test_the_recorded_caption_scenario_replays(
             client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v3"
+    # R-CAP-5 keys are always text from v3 on; CAP-005.D9 lets a value be empty.
+    assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v2_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v3.
+    # CAP-005.1 keeps the v2 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-004.1.3) so the v2 text stays pinned and none is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v2")
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
     assert answer.prompt_version == f"caption_{branch}_v2"
+    assert answer.colors is None  # v2 asks for no visual fields
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
@@ -610,8 +638,9 @@ def test_v3_sends_the_hint_in_the_fenced_slot() -> None:
     assert seen[0]["prompt"] == prompt.render_user(alt=True, name="Zorblax_Quindlebrack_fanart")
 
 
-def test_a_v2_answer_carries_no_visual_fields() -> None:
-    client, _ = scripted(reply())  # the active v2 prompt: no visual fields asked
+def test_a_v2_answer_carries_no_visual_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, "safe", "caption_safe_v2")
+    client, _ = scripted(reply())  # v2 asks for no visual fields; the extra keys are ignored
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert (answer.colors, answer.clothing, answer.setting, answer.reference) == (None,) * 4
 
@@ -635,8 +664,9 @@ def test_v3_an_empty_subject_and_empty_colors_still_fail() -> None:
     assert caught.value.causes == ("subject_empty", "subject_empty")
 
 
-def test_a_v2_empty_subject_has_no_fallback() -> None:
-    # The fallback is v3's: a v2 answer has no colors to stand in.
+def test_a_v2_empty_subject_has_no_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fallback is v3's: v2 asks for no colors, so the extra key is never read.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, "safe", "caption_safe_v2")
     client, _ = scripted(reply(subject=""), reply(subject=""))
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")

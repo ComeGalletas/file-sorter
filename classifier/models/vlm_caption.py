@@ -1,7 +1,7 @@
 """The VLM caption client (CAP-001.1; CAP-001.D2, D3, D4; R-CAP-1 to R-CAP-3).
 
 `vlm_caption` is the caption node's one entry point. One call per image on the branch's model,
-with the branch's prompt file (`caption_safe_v2` or `caption_nsfw_v2`, each replaceable on the
+with the branch's prompt file (`caption_safe_v3` or `caption_nsfw_v3`, each replaceable on the
 box by `prompts/local/`, answer 5). It reuses classify's pieces: `pick_frames` (a still sends
 frame 0; an animated image its unique first, middle and last frames), `encode_frames`, the hint
 check and `run_vlm_call` (one retry, then `VlmUnanswered`; `OllamaUnavailable` propagates).
@@ -32,8 +32,8 @@ from classifier.models.vlm_classify import (
 
 Branch = Literal["safe", "nsfw"]
 # CAP-004.D1: v2 added R-CAP-4 (people and characters by visible traits). CAP-005.1: v3 adds
-# R-CAP-5's visual fields and `reference` (switched on with its recordings). v1 and v2 stay.
-CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v2", "nsfw": "caption_nsfw_v2"}
+# R-CAP-5's visual fields and `reference`. The v1 and v2 files stay (R-CAP-3).
+CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v3", "nsfw": "caption_nsfw_v3"}
 # CAP-001.2: the registered `mark_error` reason for a file the caption VLM never answered.
 UNANSWERED_REASON = "caption_vlm_unanswered"
 MAX_SUBJECT_WORDS = 3  # R-CAP-1: `{subject}` is one to three words

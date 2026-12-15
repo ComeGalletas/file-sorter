@@ -99,6 +99,11 @@ class FakeOllama:
                 "detail": script.detail,
                 "caption": script.caption,
                 "tags": list(script.tags),
+                # CAP-005.1: v3's R-CAP-5 fields, synthetic; a v1 or v2 check ignores them.
+                "colors": "red",
+                "clothing": "flat shape",
+                "setting": "plain backdrop",
+                "reference": "",
             }
         )
         self.answers.append(answer)

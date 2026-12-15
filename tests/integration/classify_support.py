@@ -165,6 +165,11 @@ class ScriptedVlm:
                 "detail": "a flat colour field",
                 "caption": "A flat colour field.",
                 "tags": ["flat", "colour"],
+                # CAP-005.1: v3's R-CAP-5 fields, synthetic; a v1 or v2 check ignores them.
+                "colors": "red",
+                "clothing": "flat shape",
+                "setting": "plain backdrop",
+                "reference": "",
             }
         elif "nsfw_level" in properties:
             level = "nudity" if picture.getpixel((0, 0))[0] > 128 else "safe"
