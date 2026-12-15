@@ -132,6 +132,27 @@ class NamingConfig(_Section):
     nsfw_template: str | None = None
     nsfw_prefix: str
     max_len: int
+    # R-NAME-9, NAME-007.D3: the human's own generic words, each kept at most once per name.
+    generic_words: list[str] = Field(default_factory=list, repr=False)
+
+    @field_validator("generic_words")
+    @classmethod
+    def _one_word_each(cls, words: list[str]) -> list[str]:
+        # NAME-007.D3, D5: each entry folds to exactly one word that isn't all digits (a
+        # generated number is never generic). Fixed text: no entry and no index.
+        from classifier.naming.templates import normalize  # templates imports this module
+
+        for word in words:
+            folded = normalize(word)
+            if not folded or "_" in folded or folded.isdigit():
+                raise ValueError("a generic word must fold to one word that isn't all digits")
+        return words
+
+    def folded_generic_words(self) -> frozenset[str]:
+        """`generic_words` folded by R-NAME-5's `normalize()` (NAME-007.D3)."""
+        from classifier.naming.templates import normalize
+
+        return frozenset(normalize(word) for word in self.generic_words)
 
     @field_validator("max_len", mode="before")
     @classmethod

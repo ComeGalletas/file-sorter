@@ -583,3 +583,43 @@ def test_a_long_prefix_error_is_value_free(monkeypatch: pytest.MonkeyPatch, tmp_
         assert "Qorvexzhyndel" not in text
         assert str(len(PLANTED_PREFIX)) not in text
     assert error.__cause__ is None and error.__context__ is None
+
+
+# --- NAME-007.1.1: naming.generic_words (R-NAME-9, NAME-007.D3, D5) -------------------------
+
+
+def test_generic_words_default_to_empty() -> None:
+    config = Config.model_validate(real_data())
+    assert config.naming.generic_words == []
+    assert config.naming.folded_generic_words() == frozenset()
+
+
+def test_generic_words_fold_like_names() -> None:
+    data = real_data()
+    data["naming"]["generic_words"] = ["Glorbix", "  QUÏNTAP ", "snerk-"]
+    config = Config.model_validate(data)
+    assert config.naming.folded_generic_words() == {"glorbix", "quintap", "snerk"}
+    assert "Glorbix" not in repr(config.naming)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["", "  ", "--_.", "Vexmor Quintap", "vexmor_quintap", "0042", "中"],
+    ids=["empty", "spaces", "separators", "two-words", "underscored", "digits", "no-ascii-fold"],
+)
+def test_a_generic_word_that_isnt_one_word_fails_the_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str
+) -> None:
+    # NAME-007.D3, D5: empty, several words or all digits. Fixed text, nothing chained.
+    monkeypatch.setenv("DB_DSN", FAKE_DSN)
+    data = real_data()
+    data["naming"]["generic_words"] = ["Glorbix", entry]
+    error = load_error(write_config(tmp_path, data))
+    assert "naming.generic_words: value_error" in str(error)
+    assert error.__cause__ is None and error.__context__ is None
+    shown = str(error) + repr(error)
+    assert "Glorbix" not in shown
+    if entry.strip():
+        assert entry not in shown
+    with pytest.raises(ValidationError, match="must fold to one word that isn't all digits"):
+        Config.model_validate(data)

@@ -15,6 +15,7 @@ from classifier.sanitize.rules import (
     PATH_SEGMENT,
     EntityRule,
     ExifFieldRule,
+    ExifSettings,
     LiteralRule,
     Redaction,
     RegexRule,
@@ -471,3 +472,58 @@ def test_rule_id_is_a_label(tmp_path: Path, bad: str) -> None:
     data = rules_data()
     data["rules"][0]["id"] = bad
     assert "rules[0].id: string_pattern_mismatch" in load_error(tmp_path, data)
+
+
+# --- NAME-007.1.2: the placeholder words (R-NAME-9, NAME-007.D1, D5) ------------------------
+
+
+def placeholder_rules(*rules: object) -> Rules:
+    return Rules(exif=ExifSettings(mode="strip_all"), rules=tuple(rules), log_key=KEY.encode())
+
+
+def test_placeholder_words_expand_the_entity_label_and_take_the_other_replacements() -> None:
+    rules = placeholder_rules(
+        EntityRule(
+            id="ner", type="entity", labels=["PERSON", "ORG", "LOCATION"], replace="[{label}]"
+        ),
+        LiteralRule(id="who", type="literal", values=[SECRET], replace="[Glorbix]"),
+        RegexRule(id="num", type="regex", pattern=r"\d{9}", replace="<QUINTAP-Vexmor>"),
+        ExifFieldRule(id="gps", type="exif_field", fields=["GPSLatitude"]),
+    )
+    assert rules.placeholder_words() == {
+        "person",
+        "org",
+        "location",
+        "glorbix",
+        "quintap",
+        "vexmor",
+    }
+
+
+def test_a_custom_entity_replacement_adds_each_of_its_words() -> None:
+    rule = EntityRule(id="ner", type="entity", labels=["ORG"], replace="snerk {label}!")
+    assert placeholder_rules(rule).placeholder_words() == {"snerk", "org"}
+
+
+@pytest.mark.parametrize("replace", ["", "[]", "--", "0042", "[0007]"])
+def test_a_replacement_of_nothing_or_digits_adds_no_word(replace: str) -> None:
+    # NAME-007.D1: nothing adds no word; D5: an all-digit word is never generic.
+    rules = placeholder_rules(
+        LiteralRule(id="who", type="literal", values=[SECRET], replace=replace),
+        RegexRule(id="num", type="regex", pattern="x", replace=f"{replace}_Glorbix"),
+    )
+    assert rules.placeholder_words() == {"glorbix"}
+
+
+def test_no_rules_have_no_placeholder_words() -> None:
+    assert placeholder_rules().placeholder_words() == frozenset()
+
+
+def test_placeholder_words_never_hold_a_rule_value() -> None:
+    rules = placeholder_rules(
+        LiteralRule(id="who", type="literal", values=[SECRET], replace="[PERSON]"),
+        RegexRule(id="pat", type="regex", pattern="Zyxwq", replace="[X]"),
+    )
+    words = rules.placeholder_words()
+    assert words == {"person", "x"}
+    assert not any(part.lower() in words for part in SECRET.split())
