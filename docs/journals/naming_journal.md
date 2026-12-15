@@ -364,7 +364,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 ## NAME-006 — Tasks
 
 - [ ] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
-  - [x] NAME-006.1.1 — `unique()`'s appended suffix starts at `_002`; the db pins on an appended `_001` follow (NAME-006.D1)
+  - [x] NAME-006.1.1 — `unique()`'s appended suffix starts at `_002`; the db pins on an appended `_001` follow (NAME-006.D1) · `d8f1235`
+  - [x] NAME-006.1.2 — `BUILTINS`: `descriptive`, `reference` and `dated` drop `{seq}`; the DOC-024 split tests keep a trailing-`{seq}` template (NAME-006.D4)
 - [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
 
 ## NAME-006 — Results
