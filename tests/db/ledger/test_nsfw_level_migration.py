@@ -147,7 +147,7 @@ def test_no_backfill_a_row_from_before_the_upgrade_stays_null(
 
 def test_nsfw_score_is_untouched(alembic_cfg: Config, schema: str) -> None:
     """CLS-004.D5: `nsfw_score` stays a nullable float (values: see the upgrade tests)."""
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "0004")  # the revision under test; 0011 adds files_real_face
     assert _rows(
         schema,
         "select data_type, is_nullable = 'YES' from information_schema.columns "

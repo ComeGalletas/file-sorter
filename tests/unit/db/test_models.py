@@ -1,6 +1,7 @@
 """DB-001.1.2, DB-002.1: the models carry the §5 key columns, the enum and sanitize_log."""
 
 from classifier.db.models import (
+    REAL_FACE_VALUES,
     REVIEW_REASONS,
     Category,
     CategoryPrompt,
@@ -15,7 +16,7 @@ KEY_COLUMNS = {
     "topic_scores", "caption", "prompt_version", "reference_id", "template", "proposed_path",
     "output_path", "output_hash", "needs_review", "review_reason", "has_sensitive_text",
     "error", "created_at", "updated_at", "original_sanitized", "image_vec",
-    "nsfw_level", "nsfw_traces",
+    "nsfw_level", "nsfw_traces", "real_face", "personal_data", "privacy_prompt_version",
 }  # fmt: skip
 FILLED_AT_INGEST = {
     "source_hash", "short_hash", "source_path", "duplicate_paths", "source_mtime", "ext",
@@ -46,7 +47,12 @@ def test_updated_at_refreshes_through_the_orm() -> None:
 
 
 def test_review_reasons() -> None:
-    assert REVIEW_REASONS == ("unsorted", "ambiguous_reference", "nsfw_disagreement")
+    assert REVIEW_REASONS == ("unsorted", "ambiguous_reference", "nsfw_disagreement", "thin_name")
+
+
+def test_real_face_values() -> None:
+    # R-SAN-10 (SAN-010.2): the privacy check's face answer.
+    assert REAL_FACE_VALUES == ("none", "real", "identifiable")
 
 
 def test_sanitize_log_columns_and_foreign_key() -> None:

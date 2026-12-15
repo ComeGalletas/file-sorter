@@ -1,0 +1,66 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "observation": {
+          "type": "string"
+        },
+        "personal_data": {
+          "type": "boolean"
+        },
+        "real_face": {
+          "enum": [
+            "none",
+            "real",
+            "identifiable"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "observation",
+        "real_face",
+        "personal_data"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "59d852f4041321ee1e2ae7566d54b22b8f8e6c7b7e0243dceb30c8a9bc3b4e5e"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "Check this image.",
+    "prompt_source": {
+      "name": "privacy_v1",
+      "prompt": {
+        "alt": false,
+        "slots": {}
+      },
+      "sha256": "5644b5138ae0699c3874f2c6e8d3dd791d79002cf4eac3a39e63a438c439ad18",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You check one image for a personal file organizer's privacy filter. Answer only with the JSON asked for. Judge only what the picture shows.\n\nobservation: one short sentence on whether the image shows a face, and whether it is photographed or drawn.\n\nREAL_FACE (choose exactly one):\n- none: no photographed or photorealistic human face. Use it only when every face is plainly drawn, painted, stylized or sculpted (a drawing, an anime, cartoon or game character, a statue), or when there is no face or figure at all.\n- real: a real human face that is not clear enough to identify someone: too small, blurred, turned away, masked or covered.\n- identifiable: a real human face clear enough to recognize the person.\n\nRULES FOR REAL_FACE:\n- Any photographed or photorealistic face counts as real or identifiable, including renders and AI-generated images: a convincing synthetic face cannot be told from a real person.\n- A cosplay photo shows a real face.\n- A real person whose face is masked or covered is real, never none.\n- When unsure, answer identifiable.\n\nPERSONAL_DATA: true when the picture shows anything that could be personal data, even slightly: a readable name, handle, address, phone number, email, account or chat screen, an ID, card or other document, a licence plate, or a real person's face. When unsure, true. False only when nothing of the kind is visible.\n"
+  },
+  "response": {
+    "created_at": "2026-12-15T17:41:36.336823405Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 25,
+    "eval_duration": 329745000,
+    "load_duration": 3125231745,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 0,
+    "prompt_eval_count": 1338,
+    "prompt_eval_duration": 628837000,
+    "response": "{\n  \"observation\": \"none\",\n  \"real_face\": \"none\",\n  \"personal_data\": false\n}",
+    "total_duration": 4116516079
+  }
+}
