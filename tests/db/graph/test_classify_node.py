@@ -3,8 +3,9 @@ Ollama.
 
 `FakeVision` stands in for SigLIP and Falconsai (numbers only: an image's red channel is its
 embedding index, its green channel the Falconsai score). `FakeOllama` is an `httpx.MockTransport`
-handler that answers the VLM's two calls per image from a script keyed by the image's red
-channel, and keeps every request body so the tests can check what a model was sent. Images are
+handler that answers the VLM's two classify calls per image, and the privacy check's one
+(SAN-010.3), from a script keyed by the image's red channel, and keeps every request body so
+the tests can check what a model was sent. Images are
 benign flat colours generated here; names, categories and hints are artificial coinages. The
 replayed-recording run is the integration acceptance test.
 """
@@ -35,6 +36,7 @@ from classifier.graph.classify import (
 )
 from classifier.graph.nodes import NodeContext
 from classifier.graph.sanitize import WorkDirError
+from classifier.models import privacy as privacy_module
 from classifier.models import vlm_classify as vlm_module
 from classifier.models.classify_rules import VlmAnswer
 from classifier.models.ollama import OllamaUnavailable
@@ -89,6 +91,17 @@ class Script:
     level: str = "safe"
     traces: bool = False
     fail: str | None = None  # "http": every call gets a 500; "down": Ollama is unreachable
+    real_face: str = "none"  # the privacy check's answer (SAN-010.3)
+    personal_data: bool = False
+    # "garbage": the privacy call alone answers off-schema; "down": it alone is unreachable
+    privacy_fail: str | None = None
+
+
+def _kind(body: dict) -> str:
+    properties = body["format"]["properties"]
+    if "real_face" in properties:
+        return "privacy"
+    return "nsfw" if "nsfw_level" in properties else "classify"
 
 
 class FakeOllama:
@@ -112,7 +125,17 @@ class FakeOllama:
             raise httpx.ConnectError("synthetic outage", request=request)
         if script.fail == "http":
             return httpx.Response(500)
-        if "nsfw_level" in body["format"]["properties"]:
+        if _kind(body) == "privacy":
+            if script.privacy_fail == "down":
+                raise httpx.ConnectError("synthetic outage", request=request)
+            if script.privacy_fail == "garbage":
+                return httpx.Response(200, json={"response": json.dumps({"real_face": "zorp"})})
+            answer = {
+                "observation": "synthetic cues",
+                "real_face": script.real_face,
+                "personal_data": script.personal_data,
+            }
+        elif _kind(body) == "nsfw":
             answer = {
                 "observation": "synthetic cues",
                 "nsfw_level": script.level,
@@ -127,11 +150,9 @@ class FakeOllama:
         return httpx.Response(200, json={"response": json.dumps(answer)})
 
     def calls(self, kind: str) -> list[dict]:
-        """The requests of one call: `classify` (format and topic) or `nsfw` (the level)."""
-        has_level = [("nsfw_level" in r["format"]["properties"]) for r in self.requests]
-        return [
-            r for r, lvl in zip(self.requests, has_level, strict=True) if lvl == (kind == "nsfw")
-        ]
+        """The requests of one call: `classify` (format and topic), `nsfw` (the level) or
+        `privacy` (SAN-010.3)."""
+        return [r for r in self.requests if _kind(r) == kind]
 
 
 @pytest.fixture(autouse=True)
@@ -360,7 +381,8 @@ def test_an_unreadable_working_copy_errors_only_that_file(
     assert dict(result.by_reason) == {WORKING_COPY_UNREADABLE: 1}
     assert _row(db, bad)["status"] == "error" and _row(db, bad)["error"] == WORKING_COPY_UNREADABLE
     assert _row(db, good)["status"] == "classified"
-    assert len(ollama.requests) == 2  # the bad file never reached the model
+    # The bad file never reached the model: the good one's two classify calls and its privacy check.
+    assert len(ollama.requests) == 3
     log_rows = db.execute("select count(*) from sanitize_log where source_hash = %s", (bad,))
     assert log_rows.fetchone()[0] == 0
     text = caplog.text
@@ -401,7 +423,13 @@ def test_images_go_to_siglip_in_batches_and_the_vlm_gets_two_calls_each(
     vision, ollama = FakeVision(), FakeOllama()
     assert classify(db, _ctx(folders, config, vision, ollama)).classified == BATCH_SIZE + 1
     assert vision.image_calls == 2
-    assert len(ollama.requests) == 2 * (BATCH_SIZE + 1)
+    assert len(ollama.calls("classify")) + len(ollama.calls("nsfw")) == 2 * (BATCH_SIZE + 1)
+    # SAN-010.3: one privacy check per file, as its own stage after each chunk's topics
+    # (R-PIPE-1): every classify call of a chunk comes before that chunk's privacy checks.
+    kinds = ["privacy" if _kind(r) == "privacy" else "vlm" for r in ollama.requests]
+    assert kinds == (
+        ["vlm"] * 2 * BATCH_SIZE + ["privacy"] * BATCH_SIZE + ["vlm"] * 2 + ["privacy"]
+    )
 
 
 @pytest.mark.usefixtures("categories")
@@ -824,3 +852,124 @@ def test_rows_that_are_not_classified_keep_no_version_and_a_rerun_keeps_it(
     assert _version(db, fine) == f"classify_v1+{CLASSIFY_HASH}"
     assert classify(db, _ctx(folders, config, FakeVision(), FakeOllama())) == ClassifyResult()
     assert _version(db, fine) == f"classify_v1+{CLASSIFY_HASH}"  # a re-run touches nothing
+
+
+# --- SAN-010.3: the privacy check (R-SAN-10) ----------------------------------------------
+
+PRIVACY_HASH = "0dec0ded"  # a coined replacement hash, set in memory only
+
+
+def _privacy(db: psycopg.Connection, source_hash: str) -> tuple[object, object, object]:
+    row = db.execute(
+        "select real_face, personal_data, privacy_prompt_version from files where source_hash = %s",
+        (source_hash,),
+    )
+    return row.fetchone()
+
+
+@pytest.mark.usefixtures("categories")
+def test_the_privacy_answers_are_stored_with_the_classification(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    drawn = _add(db, folders[1], 50, red=0)
+    face = _add(db, folders[1], 51, red=100)
+    ollama = FakeOllama({0: Script(), 100: Script(real_face="identifiable", personal_data=True)})
+    result = classify(db, _ctx(folders, config, FakeVision(), ollama))
+    assert (result.classified, result.privacy_failed_safe) == (2, 0)
+    assert _privacy(db, drawn) == ("none", False, "privacy_v1")
+    assert _privacy(db, face) == ("identifiable", True, "privacy_v1")
+    assert _row(db, face)["status"] == "classified"
+
+
+@pytest.mark.usefixtures("categories")
+def test_the_privacy_check_gets_the_image_only(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # SAN-010.1, P-2: no hint, no name, no path in the privacy request.
+    _add(db, folders[1], 52)
+    ollama = FakeOllama()
+    classify(db, _ctx(folders, config, FakeVision(), ollama))
+    (request,) = ollama.calls("privacy")
+    text = json.dumps({k: v for k, v in request.items() if k != "images"})
+    assert HINT not in text and PATH_SECRET not in text
+    assert request["model"] == config.models.vlm_safe  # R-MOD-1: the safe model, one stage
+
+
+@pytest.mark.usefixtures("categories")
+def test_an_adult_file_gets_the_privacy_check_on_the_safe_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, folders[1], 53, red=100)
+    ollama = FakeOllama({100: Script(level="explicit", real_face="real")})
+    classify(db, _ctx(folders, config, FakeVision(), ollama))
+    assert _row(db, h)["branch"] == "nsfw"
+    assert _privacy(db, h)[0] == "real"
+    assert [r["model"] for r in ollama.calls("privacy")] == [config.models.vlm_safe]
+
+
+@pytest.mark.usefixtures("categories")
+def test_a_failed_privacy_check_is_stored_fail_safe_and_the_file_is_classified(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    h = _add(db, folders[1], 54)
+    ollama = FakeOllama({0: Script(privacy_fail="garbage")})
+    with caplog.at_level(logging.INFO):
+        result = classify(db, _ctx(folders, config, FakeVision(), ollama))
+    assert (result.classified, result.errored, result.privacy_failed_safe) == (1, 0, 1)
+    assert _privacy(db, h) == ("identifiable", True, "privacy_v1")  # R-SAN-10's fail-safe
+    assert _row(db, h)["status"] == "classified"
+    assert "1 privacy fail-safe" in caplog.text
+
+
+@pytest.mark.usefixtures("categories")
+def test_a_file_that_errors_in_classify_gets_no_privacy_check(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    bad = _add(db, folders[1], 55, red=0)
+    good = _add(db, folders[1], 56, red=100)
+    ollama = FakeOllama({0: Script(fail="http"), 100: Script()})
+    result = classify(db, _ctx(folders, config, FakeVision(), ollama))
+    assert (result.classified, result.errored) == (1, 1)
+    assert _privacy(db, bad) == (None, None, None)
+    assert _privacy(db, good) == ("none", False, "privacy_v1")
+    assert len(ollama.calls("privacy")) == 1
+
+
+@pytest.mark.usefixtures("categories")
+def test_ollama_down_during_the_privacy_stage_stops_the_node(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # SAN-010.D5: a down Ollama says nothing about the file; run rolls the node back.
+    h = _add(db, folders[1], 57)
+    ollama = FakeOllama({0: Script(privacy_fail="down")})
+    with pytest.raises(OllamaUnavailable):
+        classify(db, _ctx(folders, config, FakeVision(), ollama))
+    assert _row(db, h)["status"] == "sanitized"
+    assert _privacy(db, h) == (None, None, None)
+    assert len(ollama.calls("classify")) == 1  # it got through classify first
+
+
+@pytest.mark.usefixtures("categories")
+def test_a_privacy_replacement_hash_is_stored_and_never_logged(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = privacy_module.load_effective_prompt
+
+    def load(name: str) -> object:
+        prompt = real(name, PROMPTS_DIR)
+        text = "Zorp face rules for a synthetic image."
+        return prompt.model_copy(update={"replacement": text, "replacement_hash": PRIVACY_HASH})
+
+    monkeypatch.setattr(privacy_module, "load_effective_prompt", load)
+    h = _add(db, folders[1], 58)
+    with caplog.at_level(logging.DEBUG):
+        assert classify(db, _ctx(folders, config, FakeVision(), FakeOllama())).classified == 1
+    assert _privacy(db, h)[2] == f"privacy_v1+{PRIVACY_HASH}"  # held in the ledger first
+    assert PRIVACY_HASH not in caplog.text
