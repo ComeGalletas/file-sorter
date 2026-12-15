@@ -623,3 +623,63 @@ def test_a_generic_word_that_isnt_one_word_fails_the_load(
         assert entry not in shown
     with pytest.raises(ValidationError, match="must fold to one word that isn't all digits"):
         Config.model_validate(data)
+
+
+# --- NAME-008.1.2: the R-NAME-14 keys (DOC-027.D3) ------------------------------------------
+
+
+def test_the_fill_keys_default_as_designed() -> None:
+    naming = Config.model_validate(real_data()).naming
+    assert (naming.min_informative_words, naming.original_fallback_chars) == (3, 15)
+    assert naming.folded_camera_words() == {
+        "img",
+        "dsc",
+        "dscn",
+        "dcim",
+        "pxl",
+        "mvimg",
+        "vid",
+        "screenshot",
+        "photo",
+        "image",
+    }
+
+
+def test_the_fill_keys_keep_their_defaults_when_left_out() -> None:
+    data = real_data()
+    for key in ("min_informative_words", "original_fallback_chars", "camera_words"):
+        del data["naming"][key]
+    naming = Config.model_validate(data).naming
+    assert (naming.min_informative_words, naming.original_fallback_chars) == (3, 15)
+    assert "img" in naming.folded_camera_words()
+
+
+def test_zero_turns_the_fill_keys_off() -> None:
+    data = real_data()
+    data["naming"].update(min_informative_words=0, original_fallback_chars=0, camera_words=[])
+    naming = Config.model_validate(data).naming
+    assert (naming.min_informative_words, naming.original_fallback_chars) == (0, 0)
+    assert naming.folded_camera_words() == frozenset()
+
+
+@pytest.mark.parametrize("key", ["min_informative_words", "original_fallback_chars"])
+@pytest.mark.parametrize("value", [-1, True])
+def test_a_negative_or_boolean_fill_count_fails_the_load(key: str, value: object) -> None:
+    data = real_data()
+    data["naming"][key] = value
+    with pytest.raises(ValidationError):
+        Config.model_validate(data)
+
+
+def test_camera_words_fold_like_names() -> None:
+    data = real_data()
+    data["naming"]["camera_words"] = ["Zorpcam", " QUÏBSHOT "]
+    assert Config.model_validate(data).naming.folded_camera_words() == {"zorpcam", "quibshot"}
+
+
+@pytest.mark.parametrize("entry", ["", "zorp quib", "0042"], ids=["empty", "two-words", "digits"])
+def test_a_camera_word_that_isnt_one_word_fails_the_load(entry: str) -> None:
+    data = real_data()
+    data["naming"]["camera_words"] = ["zorpcam", entry]
+    with pytest.raises(ValidationError, match="must fold to one word that isn't all digits"):
+        Config.model_validate(data)

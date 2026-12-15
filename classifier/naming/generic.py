@@ -56,3 +56,19 @@ def prune_checked(
     if pruned == stem:
         return stem
     return prune(fold(check(pruned)), drop=drop, once=once)
+
+
+def informative(stem: str, excluded: frozenset[str]) -> int:
+    """How many informative words `stem` holds (R-NAME-14, DOC-027.D3).
+
+    An informative word is a whole `_`-separated word with at least 2 letters that isn't in
+    `excluded` (the placeholders, `naming.generic_words` and `naming.camera_words`). The
+    2-letter floor already rules out a number and a word that is mostly digits with at most one
+    letter (`2022`, `0001`, `p1`), so a generated `{seq}` or suffix never counts. The caller
+    counts before the `nsfw_` prefix is added, so the prefix never counts either.
+    """
+    return sum(
+        1
+        for word in stem.split("_")
+        if sum(char.isalpha() for char in word) >= 2 and word not in excluded
+    )

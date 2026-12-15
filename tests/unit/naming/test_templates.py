@@ -12,7 +12,7 @@ import pytest
 
 from classifier.config import NamingConfig
 from classifier.naming.collisions import unique
-from classifier.naming.generic import prune
+from classifier.naming.generic import informative, prune
 from classifier.naming.templates import (
     BUILTINS,
     MAX_TEMPLATE_LEN,
@@ -709,3 +709,23 @@ def test_prune_alone() -> None:
     assert prune("glorb_glorb_007_007", drop=frozenset(), once=glorb) == "glorb_007_007"
     # A word in both lists is dropped: a placeholder never stays.
     assert prune("glorb_zorp_glorb", drop=glorb, once=glorb) == "zorp"
+
+
+# --- NAME-008.1.2: the informative-word count (R-NAME-14, DOC-027.D3) -----------------------
+
+
+@pytest.mark.parametrize(
+    ("stem", "count"),
+    [
+        ("zorp_quib_glim", 3),
+        ("", 0),
+        ("zorp_2022_0001_p1", 1),  # digits, and mostly digits with one letter: never
+        ("zo_q_x", 1),  # at least 2 letters
+        ("a1b_ab12", 2),  # 2 letters, digits around them
+        ("person_zorp_img_glorbix", 1),  # a placeholder, a camera word, a generic word
+        ("zorp_zorp", 2),  # a repeat still counts: R-NAME-9 decides repeats
+    ],
+)
+def test_informative_words(stem: str, count: int) -> None:
+    excluded = frozenset({"person", "img", "glorbix"})
+    assert informative(stem, excluded) == count
