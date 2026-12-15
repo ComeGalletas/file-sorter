@@ -173,7 +173,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v1")
+    prompt = load_prompt(f"caption_{branch}_v2")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -182,7 +182,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v1"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v2"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -264,7 +264,7 @@ BAD_ANSWERS = [
 
 @pytest.mark.parametrize("bad", BAD_ANSWERS)
 def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
-    prompt = load_prompt("caption_safe_v1")
+    prompt = load_prompt("caption_safe_v2")
     client, seen = scripted(bad, reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert answer.subject == "red square"
@@ -367,7 +367,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v1')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v2')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -393,7 +393,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v1"
+    name = f"caption_{branch}_v2"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -426,4 +426,4 @@ def test_the_recorded_caption_scenario_replays(
             client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
-    assert answer.prompt_version == f"caption_{branch}_v1"
+    assert answer.prompt_version == f"caption_{branch}_v2"

@@ -49,7 +49,7 @@ def assert_structure(answer: CaptionAnswer, branch: str) -> None:
     assert 1 <= len(answer.subject.split(" ")) <= MAX_SUBJECT_WORDS
     assert answer.caption
     assert len(answer.tags) <= MAX_TAGS and all(answer.tags)
-    assert answer.prompt_version == f"caption_{branch}_v1"
+    assert answer.prompt_version == f"caption_{branch}_v2"
 
 
 @pytest.mark.parametrize("branch", BRANCHES)
