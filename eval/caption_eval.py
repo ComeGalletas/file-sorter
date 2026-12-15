@@ -142,7 +142,7 @@ class Picture:
     image: Image.Image
 
 
-def _shapes(rng: random.Random, size: tuple[int, int], count: int) -> Image.Image:
+def draw_shapes(rng: random.Random, size: tuple[int, int], count: int) -> Image.Image:
     image = Image.new("RGB", size, tuple(rng.randrange(256) for _ in range(3)))
     draw = ImageDraw.Draw(image)
     w, h = size
@@ -154,7 +154,7 @@ def _shapes(rng: random.Random, size: tuple[int, int], count: int) -> Image.Imag
     return image
 
 
-def _scene(size: tuple[int, int]) -> Image.Image:
+def draw_scene(size: tuple[int, int]) -> Image.Image:
     """A drawn outdoor scene: sky, ground, sun, a house and two stick figures."""
     w, h = size
     image = Image.new("RGB", size, (120, 180, 240))
@@ -182,7 +182,7 @@ def _printed(size: tuple[int, int]) -> Image.Image:
 
 
 def _animated(rng: random.Random, size: tuple[int, int], frames: int) -> Image.Image:
-    images = [_shapes(rng, size, 12) for _ in range(frames)]
+    images = [draw_shapes(rng, size, 12) for _ in range(frames)]
     buffer = io.BytesIO()
     images[0].save(buffer, format="PNG", save_all=True, append_images=images[1:])
     buffer.seek(0)
@@ -194,11 +194,11 @@ def build_pictures(seed: int = SEED) -> list[Picture]:
     rng = random.Random(seed)
     pictures = [Picture(f"flat-{s}", Image.new("RGB", (s, s), (200, 40, 40))) for s in (64, 512)]
     pictures += [
-        Picture("wide-4000x300", _shapes(rng, (4000, 300), 20)),
-        Picture("tall-300x4000", _shapes(rng, (300, 4000), 20)),
-        Picture("shapes-1024", _shapes(rng, (1024, 1024), 40)),
-        Picture("busy-3000x2000", _shapes(rng, (3000, 2000), 400)),
-        Picture("scene-1024x768", _scene((1024, 768))),
+        Picture("wide-4000x300", draw_shapes(rng, (4000, 300), 20)),
+        Picture("tall-300x4000", draw_shapes(rng, (300, 4000), 20)),
+        Picture("shapes-1024", draw_shapes(rng, (1024, 1024), 40)),
+        Picture("busy-3000x2000", draw_shapes(rng, (3000, 2000), 400)),
+        Picture("scene-1024x768", draw_scene((1024, 768))),
         Picture("printed-640x320", _printed((640, 320))),
     ]
     for n, s in ((3, 256), (12, 512), (30, 1024)):
