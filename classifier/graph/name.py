@@ -345,6 +345,7 @@ def _propose(
     clean_rules: Callable[[str], str],
     taken_at: datetime | None,
     config: Config,
+    placeholder_words: frozenset[str] = frozenset(),
 ) -> str | None:
     """The unique final name for one row, or None when it can't be made stable."""
     tokens = Tokens(
@@ -370,6 +371,7 @@ def _propose(
         config=config.naming,
         sanitize=clean,
         sanitize_generated=clean_rules,
+        placeholder_words=placeholder_words,  # R-NAME-9: with config.naming.generic_words
     )
     ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
     return _final_name(
@@ -399,6 +401,7 @@ def _batch(
     def clean_rules(text: str) -> str:  # NAME-003.D2: literal and regex rules, no entity model
         return sanitize_text(text, FILENAME, sanitize_rules, None)[0]
 
+    placeholder_words = sanitize_rules.placeholder_words()  # R-NAME-9, NAME-007.D1: once a batch
     proposed = adult = fell_back = 0
     reasons: Counter[str] = Counter()
 
@@ -435,6 +438,7 @@ def _batch(
                 clean_rules,
                 _taken_at(work, row, sanitize_rules),
                 config,
+                placeholder_words,
             )
         except EntityUnavailableError as error:  # fixed reason; act on it outside the handler (D9)
             unavailable = error.reason  # SAN-005.D2: unavailable, or cut off

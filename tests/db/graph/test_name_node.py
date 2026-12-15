@@ -479,6 +479,30 @@ def test_the_render_keeps_a_span_the_entity_keep_list_names(
     assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
+def test_a_placeholder_the_rules_write_twice_stays_once(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-NAME-9, NAME-007.D1: the entity rule writes `person` for each span; the name keeps one.
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 34, caption=_caption("Zhyndel", "beside zhyndel"))
+    fake = FakeEntityOllama({"zhyndel_beside_zhyndel": "zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert re.search(r"/person_beside(_\d+)?\.png$", _row(db, h)["proposed_path"])
+    assert fake.stems == ["zhyndel_beside_zhyndel"]
+
+
+def test_the_config_generic_words_reach_the_name_node(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-NAME-9: naming.generic_words, with no sanitize rule writing the word.
+    config = _with_rules(config, tmp_path, entity=False, keep=[])
+    naming = config.naming.model_copy(update=dict(generic_words=["Quarbish"]))
+    config = config.model_copy(update=dict(naming=naming))
+    h = _add(db, 35, caption=_caption("quarbish Zhyndel", "beside a quarbish"))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert re.search(r"/quarbish_zhyndel_beside_a(_\d+)?\.png$", _row(db, h)["proposed_path"])
+
+
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
@@ -702,7 +726,8 @@ def test_a_missing_working_copy_falls_back_to_the_mtime(
 # --- NAME-005 / DOC-024: a rendered {seq} keeps its number ------------------------------------
 
 PLACEHOLDERS = _caption("[PERSON]", "[PERSON] at [LOCATION]")  # placeholder words only
-PLACEHOLDER_STEM = "person_person_at_location"
+PLACEHOLDER_STEM = "person_person_at_location"  # what the entity model sees
+NAMED_STEM = "person_at_location"  # the proposed name: `person` once (R-NAME-9, NAME-007)
 
 
 @pytest.mark.parametrize("span", ["location_001", "001"])
@@ -719,8 +744,8 @@ def test_placeholder_names_keep_their_seq_when_the_model_would_eat_it(
     first, second = _add(db, 60, caption=PLACEHOLDERS), _add(db, 61, caption=PLACEHOLDERS)
     fake = FakeEntityOllama({f"{PLACEHOLDER_STEM}_001": span})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=2)
-    assert _row(db, first)["proposed_path"].endswith(f"/{PLACEHOLDER_STEM}_001.png")
-    assert _row(db, second)["proposed_path"].endswith(f"/{PLACEHOLDER_STEM}_002.png")
+    assert _row(db, first)["proposed_path"].endswith(f"/{NAMED_STEM}_001.png")
+    assert _row(db, second)["proposed_path"].endswith(f"/{NAMED_STEM}_002.png")
     assert fake.stems == [PLACEHOLDER_STEM, PLACEHOLDER_STEM]  # never a generated number
 
 
