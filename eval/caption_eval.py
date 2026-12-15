@@ -313,8 +313,8 @@ class _Recorder:
         self._original = caption_module._check
 
     def __enter__(self) -> "_Recorder":
-        def wrapped(version: str) -> Callable[[dict[str, Any]], Any]:
-            inner = self._original(version)
+        def wrapped(version: str, visual: bool = False) -> Callable[[dict[str, Any]], Any]:
+            inner = self._original(version, visual)
 
             def check(answer: dict[str, Any]) -> Any:
                 result = inner(answer)

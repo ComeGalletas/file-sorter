@@ -21,9 +21,22 @@ from classifier.models.vlm_caption import UNANSWERED_REASON, CaptionAnswer, vlm_
 from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
-# CAP-004.D1: the v1 files stay loadable beside v2, so earlier rows stay traceable (R-CAP-3).
-CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1", "caption_safe_v2", "caption_nsfw_v2")
-V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2")
+# CAP-004.D1, CAP-005.1: earlier versions stay loadable, so earlier rows stay traceable (R-CAP-3).
+V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3")
+CAPTION_PROMPTS = (
+    "caption_safe_v1",
+    "caption_nsfw_v1",
+    "caption_safe_v2",
+    "caption_nsfw_v2",
+    *V3_PROMPTS,
+)
+V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2", *V3_PROMPTS)  # v3 keeps R-CAP-4
+VISUAL = {
+    "colors": "teal gold",
+    "clothing": "white kimono",
+    "setting": "night sky",
+    "reference": "",
+}
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
 HINT = "Qorvexhint_Zhyndelname"
@@ -57,7 +70,11 @@ def test_caption_prompt_front_matter(name: str) -> None:
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
 def test_caption_prompt_schema(name: str) -> None:
     schema = load_prompt(name).output_schema
-    assert schema["required"] == ["subject", "detail", "caption", "tags"]
+    base = ["subject", "detail", "caption", "tags"]
+    # R-CAP-5 + CAP-005.D5: v3 requires the visual fields and `reference` ("" means none).
+    extra = ["colors", "clothing", "setting", "reference"] if name in V3_PROMPTS else []
+    assert schema["required"] == base + extra
+    assert all(schema["properties"][f] == {"type": "string"} for f in extra)
     tags = schema["properties"]["tags"]
     assert tags["type"] == "array" and tags["items"] == {"type": "string"}
     assert tags["maxItems"] == 8
@@ -71,7 +88,7 @@ def test_caption_prompt_rules(name: str) -> None:
     assert "first, middle and last frames" in body  # pick_frames on an animated image
 
 
-@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2"])
+@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2", "caption_nsfw_v3"])
 def test_the_adult_prompt_is_neutral_and_names_franchises(name: str) -> None:
     body = load_prompt(name).render().lower()
     assert "neutral, non-graphic" in body  # R-CAP-2
@@ -106,6 +123,45 @@ def test_v2_keeps_v1s_front_matter(branch: str) -> None:
     )
     assert (v2.user, v2.user_alt, v2.max_side) == (v1.user, v1.user_alt, v1.max_side)
     assert (v2.jpeg_quality, v2.keep_alive) == (v1.jpeg_quality, v1.keep_alive)
+
+
+@pytest.mark.parametrize("name", V3_PROMPTS)
+def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-5
+    for field_line in (
+        "- colors: the one to three main colors",
+        "- clothing: the main clothing",
+        "the main object",
+        "- setting: the environment or background",
+    ):
+        assert field_line in body
+    assert "describe only what is visible in the picture, never the file name" in body
+    for word in ('"person"', '"image"', '"picture"', '"background"'):
+        assert word in body  # the generic words named as never alone
+    assert "generic word on its own" in body
+
+
+@pytest.mark.parametrize("name", V3_PROMPTS)
+def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-1, R-CAP-4, R-SAN-10
+    assert "- reference: the name of a fictional character, franchise or artwork" in body
+    assert '"" when there is none' in body
+    assert "goes in reference" in body and "never in subject or detail" in body
+    assert "never put a real person's name in reference" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v3_keeps_v2s_sampling_and_lets_the_hint_suggest_reference_only(branch: str) -> None:
+    v2, v3 = load_prompt(f"caption_{branch}_v2"), load_prompt(f"caption_{branch}_v3")
+    assert (v3.options, v3.retry_options, v3.keep_alive) == (
+        v2.options,
+        v2.retry_options,
+        v2.keep_alive,
+    )
+    assert (v3.user, v3.max_side, v3.jpeg_quality) == (v2.user, v2.max_side, v2.jpeg_quality)
+    alt = v3.user_alt or ""
+    assert alt.startswith("The file is named <<<NAME\n{name}\nNAME>>>.")  # the fence stays
+    assert "may suggest reference, never colors, clothing or setting" in alt
 
 
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
@@ -448,3 +504,99 @@ def test_v1_regression_replay_of_the_recorded_caption_scenario(
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
     assert answer.prompt_version == f"caption_{branch}_v1"
+
+
+# --- the v3 answer (CAP-005.1; R-CAP-5, CAP-005.D5, D6) ----------------------------------------
+
+
+@pytest.fixture
+def on_v3(monkeypatch: pytest.MonkeyPatch) -> None:
+    for branch in ("safe", "nsfw"):
+        monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v3")
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_returns_the_visual_fields_and_no_reference() -> None:
+    client, seen = scripted(reply(**VISUAL))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting) == (
+        "teal gold",
+        "white kimono",
+        "night sky",
+    )
+    assert answer.reference is None  # CAP-005.D5: "" means none
+    assert answer.prompt_version == "caption_safe_v3"
+    assert seen[0]["format"]["required"][-4:] == ["colors", "clothing", "setting", "reference"]
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_a_reference_and_cuts_colors_to_three_words() -> None:
+    fields = VISUAL | {"colors": "  teal   gold  rose ivory ", "reference": " Zorblax  Saga "}
+    client, _ = scripted(reply(**fields))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="nsfw")
+    assert answer.colors == "teal gold rose"  # R-CAP-5: one to three colors
+    assert answer.reference == "Zorblax Saga"
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_a_generic_visual_field() -> None:
+    # CAP-005.D6: measured by the eval, not rejected here.
+    client, seen = scripted(reply(**VISUAL | {"setting": "background"}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.setting == "background" and len(seen) == 1
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize(
+    ("bad", "code"),
+    [
+        ({"colors": " "}, "colors_empty"),
+        ({"clothing": ""}, "clothing_empty"),
+        ({"setting": "\n"}, "setting_empty"),
+        ({"colors": None}, "missing_field"),
+        ({"reference": 3}, "missing_field"),
+    ],
+)
+def test_v3_needs_non_empty_visual_fields(bad: dict, code: str) -> None:
+    client, _ = scripted(reply(**VISUAL | bad), reply(**VISUAL | bad))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == (code, code)
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_drops_a_missing_reference_key_as_a_missing_field() -> None:
+    fields = {k: v for k, v in VISUAL.items() if k != "reference"}
+    client, _ = scripted(reply(**fields), reply(**VISUAL))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.reference is None  # the retry answered
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_fields_stay_out_of_the_repr() -> None:
+    planted = {
+        "colors": "plorvat ochre",
+        "clothing": "Zhyndelmark cape",
+        "setting": "Vrellik dunes",
+        "reference": "Qorvexian Saga",
+    }
+    client, _ = scripted(reply(**planted))
+    answer = vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
+    shown = repr(answer) + str(answer)
+    for word in ("plorvat", "Zhyndelmark", "Vrellik", "Qorvexian", HINT):
+        assert word not in shown
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_sends_the_hint_in_the_fenced_slot() -> None:
+    client, seen = scripted(reply(**VISUAL))
+    vlm_caption(client, MODEL, picture(), hint="Zorblax_Quindlebrack_fanart", branch="safe")
+    prompt = load_prompt("caption_safe_v3")
+    assert seen[0]["prompt"] == prompt.render_user(alt=True, name="Zorblax_Quindlebrack_fanart")
+
+
+def test_a_v2_answer_carries_no_visual_fields() -> None:
+    client, _ = scripted(reply())  # the active v2 prompt: no visual fields asked
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting, answer.reference) == (None,) * 4
