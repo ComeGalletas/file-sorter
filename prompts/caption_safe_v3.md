@@ -51,7 +51,7 @@ FIELDS:
 - caption: one short factual sentence describing the image.
 - tags: up to 8 short lowercase keywords, one or two words each.
 - colors: the one to three main colors of the picture, lowercase, for example "teal gold".
-- clothing: the main clothing or outfit, for example "white kimono"; when there is no figure, the main object, for example "glass side panel".
+- clothing: the main clothing or outfit, for example "white kimono"; when there is no figure, the main object, for example "glass side panel"; when there is no object, the main shape or pattern, for example "flat colour field" or "printed text". "" only when nothing fits.
 - setting: the environment or background, for example "night sky", "beach", "plain background".
 - reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; "" when there is none. Leave it "" for an unfamiliar or made-up word, even one in the file name. A name that only appears in the file name and that you do not recognize as a known fictional work stays out.
 

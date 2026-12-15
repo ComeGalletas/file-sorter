@@ -139,6 +139,9 @@ def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
     for word in ('"person"', '"image"', '"picture"', '"background"'):
         assert word in body  # the generic words named as never alone
     assert "generic word on its own" in body
+    # CAP-005.D9: a plain or abstract picture still gets a clothing value, else "".
+    assert 'the main shape or pattern, for example "flat colour field" or "printed text"' in body
+    assert '"" only when nothing fits' in body
 
 
 @pytest.mark.parametrize("name", V3_PROMPTS)
@@ -553,21 +556,23 @@ def test_v3_keeps_a_generic_visual_field() -> None:
 
 
 @pytest.mark.usefixtures("on_v3")
-@pytest.mark.parametrize(
-    ("bad", "code"),
-    [
-        ({"colors": " "}, "colors_empty"),
-        ({"clothing": ""}, "clothing_empty"),
-        ({"setting": "\n"}, "setting_empty"),
-        ({"colors": None}, "missing_field"),
-        ({"reference": 3}, "missing_field"),
-    ],
-)
-def test_v3_needs_non_empty_visual_fields(bad: dict, code: str) -> None:
+@pytest.mark.parametrize("bad", [{"colors": None}, {"clothing": 3}, {"reference": ["x"]}])
+def test_v3_needs_every_key_as_text(bad: dict) -> None:
     client, _ = scripted(reply(**VISUAL | bad), reply(**VISUAL | bad))
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
-    assert caught.value.causes == (code, code)
+    assert caught.value.causes == ("missing_field", "missing_field")
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_the_caption_when_a_visual_field_is_empty() -> None:
+    # CAP-005.D9: a plain or abstract picture has no outfit or object; an empty auxiliary field
+    # never costs the file its caption (the gpu scenario's flat colour fields, #352).
+    empty = {"colors": " ", "clothing": "", "setting": "\n"}
+    client, seen = scripted(reply(**VISUAL | empty))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting) == ("", "", "")
+    assert answer.subject == "red square" and len(seen) == 1
 
 
 @pytest.mark.usefixtures("on_v3")

@@ -333,6 +333,7 @@ def visual_tally(answer: caption_module.CaptionAnswer, figure: Figure) -> Counte
     fields = (answer.colors, answer.clothing, answer.setting)
     for name, value in zip(caption_module.VISUAL_FIELDS, fields, strict=True):
         tally[f"{name} generic"] += generic_alone(value)
+        tally[f"{name} empty"] += not value  # CAP-005.D9: allowed, counted
     tally["colors match"] += bool(
         _words(answer.colors) & {figure.hair, figure.eyes, figure.clothes}
     )
@@ -347,6 +348,9 @@ def visual_tally(answer: caption_module.CaptionAnswer, figure: Figure) -> Counte
 
 
 VISUAL_KEYS = (
+    "colors empty",
+    "clothing empty",
+    "setting empty",
     "colors generic",
     "clothing generic",
     "setting generic",

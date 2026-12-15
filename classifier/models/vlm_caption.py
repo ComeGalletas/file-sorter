@@ -74,22 +74,21 @@ SUBJECT_EMPTY = Rejected("subject_empty")
 CAPTION_EMPTY = Rejected("caption_empty")
 TAGS_SHAPE = Rejected("tags_shape")
 TAGS_COUNT = Rejected("tags_count")
-# CAP-005.1: a v3 visual field must be non-empty text; a generic word alone is measured by the
-# eval, not rejected here (CAP-005.D6).
-VISUAL_EMPTY = {name: Rejected(f"{name}_empty") for name in VISUAL_FIELDS}
 
 
 def _visual(answer: dict[str, Any]) -> dict[str, str | None] | Rejected:
-    """The v3 fields: the three visual fields non-empty, `colors` cut to three words."""
+    """The v3 fields: every key required as text, `colors` cut to three words.
+
+    CAP-005.D9 (provisional; narrows D6): the keys are required, but a visual field may be ""
+    (a plain or abstract picture has no outfit or object), so an empty auxiliary field never
+    costs the file its caption. A generic word alone is measured by the eval, not rejected.
+    """
     values: dict[str, str | None] = {}
     for name in (*VISUAL_FIELDS, "reference"):
         value = _one_line(answer.get(name))
         if value is None:
             return MISSING_FIELD
         values[name] = value
-    for name in VISUAL_FIELDS:
-        if not values[name]:
-            return VISUAL_EMPTY[name]
     values["colors"] = " ".join(str(values["colors"]).split(" ")[:MAX_COLOR_WORDS])
     values["reference"] = values["reference"] or None  # CAP-005.D5: "" means none
     return values

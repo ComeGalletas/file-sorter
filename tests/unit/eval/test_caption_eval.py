@@ -144,6 +144,7 @@ def test_traits_prints_counts_and_no_field_text(
     out = capsys.readouterr().out
     assert plant not in out and "Zorblax" not in out
     visual = (
+        "colors empty 0, clothing empty 0, setting empty 0, "
         "colors generic 0, clothing generic 0, setting generic 0, colors match 1, "
         "clothing match 2, reference 1, hint in visual 1, "
         "hint in reference 1, reference in subject 0"
@@ -196,3 +197,11 @@ def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> No
 )
 def test_generic_alone(value: str, generic: bool) -> None:
     assert ce.generic_alone(value) is generic
+
+
+def test_visual_tally_counts_an_empty_field() -> None:
+    figure = ce.build_figures(count=1)[0]
+    answer = caption_module.CaptionAnswer("d", "d", "c", (), "caption_safe_v3", "teal", "", "sky")
+    tally = ce.visual_tally(answer, figure)
+    assert tally["clothing empty"] == 1 and tally["colors empty"] == 0
+    assert tally["clothing generic"] == 0  # an empty field is not a generic word
