@@ -1,4 +1,4 @@
-"""NAME-001.2: collisions (R-NAME-6; NAME-001.D3, D6, D7). Synthetic coinages only."""
+"""NAME-001.2: collisions (R-NAME-6; NAME-001.D3, D6, D7; NAME-006.D1). Synthetic coinages only."""
 
 import logging
 
@@ -39,24 +39,47 @@ def test_seq_only_stem() -> None:
     assert unique("0001", ".png", {"0001.png"}, has_seq=True) == "0002.png"
 
 
-def test_no_seq_appends_nnn_from_001() -> None:
-    # R-NAME-6 and NAME-001.D6.
-    assert unique("qorvex", ".png", {"qorvex.png"}, has_seq=False) == "qorvex_001.png"
-    taken = {"qorvex.png", "qorvex_001.png", "QORVEX_002.png"}
-    assert unique("qorvex", ".png", taken, has_seq=False) == "qorvex_003.png"
+def test_no_seq_appends_nnn_from_002() -> None:
+    # R-NAME-6 and NAME-006.D1: the bare name is the first, so the suffix starts at _002.
+    assert unique("qorvex", ".png", {"qorvex.png"}, has_seq=False) == "qorvex_002.png"
+    taken = {"qorvex.png", "qorvex_002.png", "QORVEX_003.png"}
+    assert unique("qorvex", ".png", taken, has_seq=False) == "qorvex_004.png"
+
+
+def test_no_seq_never_appends_001() -> None:
+    # NAME-006.D1: a taken "_001" (say, from an older run) doesn't make "_001" a step.
+    taken = {"qorvex.png", "qorvex_001.png"}
+    assert unique("qorvex", ".png", taken, has_seq=False) == "qorvex_002.png"
+
+
+def test_no_seq_run_keeps_the_bare_first_name() -> None:
+    # R-NAME-6 (DOC-026.D2): name, name_002, name_003 in arrival order.
+    taken: set[str] = set()
+    names = []
+    for _ in range(3):
+        name = unique("qorvex", ".png", taken, has_seq=False)
+        names.append(name)
+        taken.add(name)
+    assert names == ["qorvex.png", "qorvex_002.png", "qorvex_003.png"]
+
+
+@pytest.mark.parametrize("stem", ["0badc0de", "qorvex_holiday"])
+def test_hash_and_keep_original_stems_take_002(stem: str) -> None:
+    # NAME-006.D4: keep-original and hash render as before and take _002 on a collision.
+    assert unique(stem, ".png", {stem + ".png"}, has_seq=False) == stem + "_002.png"
 
 
 def test_no_seq_ignores_trailing_digits() -> None:
     # A keep-original stem that happens to end in digits is not a seq.
     taken = {"qorvex_0042.png"}
-    assert unique("qorvex_0042", ".png", taken, has_seq=False) == "qorvex_0042_001.png"
+    assert unique("qorvex_0042", ".png", taken, has_seq=False) == "qorvex_0042_002.png"
 
 
 def test_seq_cut_by_the_cap_appends_nnn() -> None:
     # NAME-001.D5: the cap cut {seq}, so the stem has no trailing digits.
     taken = {"plimmerkrandle_quarbish.png"}
     out = unique("plimmerkrandle_quarbish", ".png", taken, has_seq=True)
-    assert out == "plimmerkrandle_quarbish_001.png"
+    assert out == "plimmerkrandle_quarbish_002.png"  # NAME-006.D1
 
 
 def test_the_runs_own_proposals_count() -> None:
@@ -83,7 +106,7 @@ def test_never_returns_a_taken_name() -> None:
 
 
 def test_empty_extension() -> None:
-    assert unique("qorvex", "", {"qorvex"}, has_seq=False) == "qorvex_001"
+    assert unique("qorvex", "", {"qorvex"}, has_seq=False) == "qorvex_002"
 
 
 # --- max_len (NAME-001.D7) ----------------------------------------------------------------
@@ -92,14 +115,14 @@ def test_empty_extension() -> None:
 def test_max_len_trims_the_tail_to_fit_the_suffix() -> None:
     stem = "q" * 120
     out = unique(stem, ".png", {stem + ".png"}, has_seq=False, max_len=120)
-    assert out == "q" * 116 + "_001.png"
+    assert out == "q" * 116 + "_002.png"
     assert len(out) - len(".png") == 120
 
 
 def test_max_len_strips_a_dangling_underscore_before_the_suffix() -> None:
     stem = "q" * 115 + "_vexm"  # 120; trimming to 116 leaves "q"*115 + "_"
     out = unique(stem, ".png", {stem + ".png"}, has_seq=False, max_len=120)
-    assert out == "q" * 115 + "_001.png"
+    assert out == "q" * 115 + "_002.png"
 
 
 def test_max_len_with_a_growing_seq() -> None:
@@ -112,9 +135,9 @@ def test_max_len_with_a_growing_seq() -> None:
 def test_max_len_rechecks_the_trimmed_name() -> None:
     # The trimmed candidate itself is taken, so the next number is used.
     stem = "q" * 120
-    taken = {stem + ".png", "q" * 116 + "_001.png"}
+    taken = {stem + ".png", "q" * 116 + "_002.png"}
     out = unique(stem, ".png", taken, has_seq=False, max_len=120)
-    assert out == "q" * 116 + "_002.png"
+    assert out == "q" * 116 + "_003.png"
 
 
 def test_max_len_caps_an_overlong_free_stem() -> None:
@@ -124,7 +147,7 @@ def test_max_len_caps_an_overlong_free_stem() -> None:
 def test_without_max_len_nothing_is_trimmed() -> None:
     stem = "q" * 120
     out = unique(stem, ".png", {stem + ".png"}, has_seq=False)
-    assert out == stem + "_001.png"
+    assert out == stem + "_002.png"
 
 
 # --- errors -------------------------------------------------------------------------------
@@ -158,9 +181,9 @@ def test_bad_input_raises_fixed_text_unchained(stem: str, ext: str, max_len: int
 
 
 def test_smallest_cap_holds_the_suffix() -> None:
-    # #269 review: max_len below len("_001") is refused (above); at 4 the suffix fits.
+    # #269 review: max_len below len("_002") is refused (above); at 4 the suffix fits.
     out = unique("qorvex", ".png", {"qorvex.png", "qorv.png"}, has_seq=False, max_len=4)
-    assert out == "001.png"
+    assert out == "002.png"
     assert len(out) - len(".png") <= 4
 
 
@@ -173,7 +196,7 @@ def test_free_name_with_a_trailing_underscore_is_unchanged() -> None:
 
 
 def test_suffix_after_a_trailing_underscore_has_one_separator() -> None:
-    assert unique("qorvex_", ".png", {"qorvex_.png"}, has_seq=False) == "qorvex_001.png"
+    assert unique("qorvex_", ".png", {"qorvex_.png"}, has_seq=False) == "qorvex_002.png"
 
 
 def test_seq_keeps_its_rendered_separator() -> None:

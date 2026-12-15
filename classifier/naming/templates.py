@@ -46,12 +46,14 @@ TOKENS = frozenset(
 
 MAX_TEMPLATE_LEN = 200  # DB-009.1's naming_templates.template column
 
-# R-NAME-1; NAME-001.D1 (descriptive) and NAME-001.D2 (the others).
+# R-NAME-1; NAME-001.D1 (descriptive) and NAME-001.D2 (the others). Only `category-seq`
+# numbers every file; the rest carry no {seq} and get a number only when the name is taken
+# (DOC-026.D2, NAME-006.D4; R-NAME-6).
 BUILTINS = MappingProxyType(
     {
-        "descriptive": "{subject}_{detail|max=40}_{seq:3}",
-        "reference": "{reference|or={subject}}_{seq:3}",
-        "dated": "{date}_{subject}_{seq:3}",
+        "descriptive": "{subject}_{detail|max=40}",
+        "reference": "{reference|or={subject}}",
+        "dated": "{date}_{subject}",
         "category-seq": "{category}_{seq:4}",
         "keep-original": "{original_sanitized}",
         "hash": "{short_hash}",

@@ -505,29 +505,31 @@ def _assign_template(db: psycopg.Connection, template: str) -> None:
 def test_the_entity_model_is_not_asked_about_an_appended_suffix(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
-    # NAME-003.D2, D4: a template with no {seq} gets "_001" appended by unique(); same rule.
+    # NAME-003.D2, D4: a template with no {seq} gets "_002" appended by unique() (NAME-006.D1);
+    # same rule.
     config = _with_rules(config, tmp_path, entity=True, keep=[])
     _assign_template(db, "{subject}")
     first, second = _add(db, 33), _add(db, 35)
-    fake = FakeEntityOllama({"zhyndel_001": "zhyndel"})
+    fake = FakeEntityOllama({"zhyndel_002": "zhyndel"})
     result = name(db, _entity_ctx(folders, config, fake))
     assert result == NameResult(proposed=2)
     assert _row(db, first)["proposed_path"].endswith("/zhyndel.png")
-    assert _row(db, second)["proposed_path"].endswith("/zhyndel_001.png")
-    assert "zhyndel_001" not in fake.stems
+    assert _row(db, second)["proposed_path"].endswith("/zhyndel_002.png")
+    assert "zhyndel_002" not in fake.stems
 
 
 def test_a_literal_rule_still_applies_to_an_appended_suffix(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config
 ) -> None:
     # NAME-003.D2: the deterministic re-check is real. The rule hides "glorm_002", which the
-    # third row would get appended.
+    # second row would get appended (NAME-006.D1: the suffix starts at _002).
     _assign_template(db, "{subject}")
     rows = [_add(db, 36 + i, caption=_caption("glorm", "")) for i in range(3)]
     name(db, _ctx(folders, config))
     paths = [str(_row(db, h)["proposed_path"]) for h in rows]
-    assert paths[0].endswith("/glorm.png") and paths[1].endswith("/glorm_001.png")
-    assert "glorm_002" not in paths[2] and len(set(paths)) == 3
+    assert paths[0].endswith("/glorm.png")
+    assert "glorm_002" not in paths[1] and "glorm_002" not in paths[2]
+    assert len(set(paths)) == 3
 
 
 def test_an_entity_outage_fails_the_row_with_no_fallback_name(

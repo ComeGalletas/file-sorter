@@ -13,7 +13,7 @@ from collections.abc import Iterable
 
 _EXT = re.compile(r"(\.[A-Za-z0-9]{1,15})?")  # files.ext is String(16)
 _TRAILING_SEQ = re.compile(r"(.*?)(_*)([0-9]+)")
-_MIN_LEN = len("_001")  # a shorter cap couldn't hold the suffix (#269 review)
+_MIN_LEN = len("_002")  # a shorter cap couldn't hold the suffix (#269 review)
 
 
 class CollisionError(ValueError):
@@ -44,8 +44,9 @@ def unique(
     - Free already: `stem + ext`.
     - `has_seq` and the stem ends in digits (the rendered `{seq}`, last in every built-in
       that has one): increment them, keeping their zero-pad width and growing past it.
-    - Otherwise, including a `{seq}` the cap cut (NAME-001.D5): append `_001`, `_002`, ...
-      (NAME-001.D6).
+    - Otherwise, including a `{seq}` the cap cut (NAME-001.D5): append a three-digit suffix
+      from `_002`, so the first file keeps the bare name, then `name_002`, `name_003`, ...
+      (NAME-006.D1, R-NAME-6; it used to start at `_001`, NAME-001.D6).
     - `max_len` caps the stem, suffix included (NAME-001.D7).
     """
     if not isinstance(stem, str) or not stem:
@@ -68,7 +69,7 @@ def unique(
         body, sep, digits = found.groups()  # the separator is kept as rendered
         width, number = len(digits), int(digits) + 1
     else:
-        body, sep, width, number = stem, "_", 3, 1
+        body, sep, width, number = stem, "_", 3, 2  # NAME-006.D1: the bare name is "first"
 
     while True:
         candidate = _fit(body, sep + str(number).zfill(width), max_len)
