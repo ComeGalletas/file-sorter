@@ -698,3 +698,57 @@ Rule text in DESIGN.md (§3, §4.4, §4.6, §5, §6, §11, §13 C-33, §14 Q-9 t
 - **Status:** done (merged in PR #337).
 - **Privacy:** generic wording only; no names, captions or counts from the human's images.
 - **Lead, at merge (PR #337, 2026-12-14):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, a re-review of `3087afe..1461316`) / PASS at `1461316`, after REQUEST CHANGES (two major, six minor) and a privacy FAIL (a name-like example; free model text in `check_log`) at `3087afe`, all fixed in DOC-026.3 and DOC-026.4. Two minor spec points and one advisory are carried to M6 G0 in `docs/plans/m5.md`. Merged at `2cdcfd7`. The lead recorded the DOC-026 row and Next free DOC-027, and allocated NAME-006 (#338, #339), NAME-007 (#340) and CAP-004 (#341), unassigned until the human confirms them. DOC-026 is done.
+
+## DOC-027 — Requirement (human, 2026-12-15)
+
+**Objective:** Record the human's naming rules after the third readability review of M5's names failed. Names were left as a single placeholder word (`person`, `org`, `location`), and recognizable fictional character and franchise names were lost to the `entity` rule. The human asked for:
+1. a name that describes something in the picture beyond the obvious: its colour palette, the clothing or the environment;
+2. the original file name used as a reference;
+3. for the privacy side, a check for real human faces and whether they are clear enough to identify, so that fictional characters can be told apart from real people.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No pixels leave the box (P-3). No gate criterion, threshold or model tag changes. Nothing that leaves the box gets the new exception.
+
+## DOC-027 — Confirmed reading
+
+- **DOC-027.D1: the third readability check failed (human, 2026-12-15).** The dry run of `37caf08` (all four DOC-026 build tasks merged, gate 5 PASS) passed every automatic check but failed the human's spot-check. The lead records the verdict in `docs/plans/m5.md`.
+- **DOC-027.D2: placeholders never carry a name (R-NAME-9, amending DOC-026.D1).** The sanitize rules' placeholder words are dropped from a name entirely, not kept once. The human's `naming.generic_words` still appear at most once. Cause: the caption model names what it recognizes, the `entity` rule replaces those names with placeholders in every caption field, and the once-only rule then left a name of one placeholder word. (human, 2026-12-15: "yes")
+- **DOC-027.D3: at least 3 informative words (R-CAP-5, R-NAME-14).**
+  - Both caption prompts return the visual fields `colors`, `clothing` (or the main object) and `setting`, never names (new `caption_*_v3` prompts, with an `eval/` run and the `gpu` tier).
+  - A name with fewer than 3 informative words is filled from those fields, then from the first 15 characters of the original name, cut at a whole word. It passes the same re-check, and a name still too thin is flagged `needs_review` (`thin_name`).
+  - Not for `category-seq`, `keep-original` or `hash`.
+  - This brings the human's 2026-12-14 original-name rule back into M5 as a fixed fallback. DOC-026.D3 had left it to the M6 final check.
+  - (human, 2026-12-15: "yes"; the 3-word floor, the order and the review flag are Claude's recommendation, which the human approved)
+- **DOC-027.D4: fictional names on files the privacy check clears (R-SAN-7, R-SAN-10, R-NAME-1, R-NAME-7).**
+  - The caption model puts a recognized fictional character, franchise or artwork name in a new `reference` field, never in `subject` or `detail`.
+  - On a cleared file, `{reference}` is kept out of the `entity` model in the rendered name (the deterministic rules still apply), and `descriptive` becomes `{reference}_{subject}_{detail|max=40}`. An empty reference renders nothing, so the migration only changes the built-in row.
+  - From M6, a confirmed `references` row wins over it.
+  - A file that isn't cleared keeps today's rules.
+  - `naming.fictional_names: false` turns it off.
+  - (human, 2026-12-15: "consider for the privacy check, if the image contains real human faces and if the face is clear enough to identify")
+- **DOC-027.D5: the privacy check (R-SAN-10, R-NAME-11, P-2).**
+  - **The call:** one dedicated local VLM call in the classify node (`prompts/privacy_v1.md`, temperature 0), separate from the classify and NSFW prompts so gate 3 isn't affected. It answers `real_face` (`none | real | identifiable`; unsure or failed → `identifiable`; a cosplay photo is a real face) and `personal_data`. This folds DOC-026.D6's planned separate M6 personal-data call into it.
+  - **Cleared** means: `real_face = none`, `personal_data = false`, topic not `people`, no sensitive text, and no `literal`/`regex` redaction in the name or path.
+  - **The original name:** a cleared file also gets `original_reference`, the original name with only the deterministic rules applied. A **local** model may receive it in place of `original_sanitized`, which amends P-2. Nothing that leaves the box ever gets it: the M6 web query and `claude` backend still get only text that passed every rule.
+  - **Fail-open risk:** a real name the caption model wrongly puts in `reference` on a cleared file would pass, like the entity keep list (R-SAN-9). That is why the face answer errs towards `identifiable`.
+  - (the human's face-check idea; the call's shape and the clearing conditions are Claude's recommendation, provisional until the human confirms)
+- **DOC-027.D6: Q-12 is open.** Does a real face that isn't identifiable block fictional names? Provisional: yes, in the spirit of Q-10's "anything that could be considered should be flagged".
+- **What doesn't change:** the M6 final check still runs on top (R-NAME-10); it now counts as "too generic" any name that R-NAME-14 had to fill. Gate criteria, thresholds and model tags are unchanged.
+
+## DOC-027 — Plan
+
+Rule text in DESIGN.md (P-2, §3, §4.2 R-SAN-7 and R-SAN-10, §4.4 R-CAP-1, R-CAP-2, R-CAP-4 and R-CAP-5, §4.6 R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-7, R-NAME-9, R-NAME-10, R-NAME-11 and R-NAME-14, §5, §6, §11, §13 C-34, §14 Q-12), human-side; no code.
+
+Once it merges, the lead allocates the M5 build tasks:
+- **ML:** the privacy prompt and call, and the v3 caption prompts with the visual and reference fields, each with an `eval/` run on synthetic and labelled fixtures and the `gpu` tier.
+- **Pipeline:** the ledger columns and the migration for `descriptive`; the placeholder drop, the fill and the entity exception in naming; `original_reference` in classify.
+
+Then a fresh readability check before `m5-approved`.
+
+## DOC-027 — Tasks
+
+- [x] DOC-027.1 — DESIGN.md rules for placeholders, thin names, visual fields, the privacy check and fictional names · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-027 — Results
+
+- **Status:** in review.
+- **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
