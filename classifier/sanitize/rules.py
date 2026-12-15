@@ -168,6 +168,27 @@ class Rules:
     def of_type[T](self, kind: type[T]) -> list[T]:
         return [rule for rule in self.rules if isinstance(rule, kind)]
 
+    def placeholder_words(self) -> frozenset[str]:
+        """The words the rules write in place of a redaction, folded (R-NAME-9, NAME-007.D1).
+
+        The entity rule's `replace` with `{label}` expanded over each of its labels; a literal
+        or regex rule's `replace`. Each is folded by `normalize()` and split into words. A
+        replacement that folds to nothing adds none, and an all-digit word is never generic
+        (NAME-007.D5).
+        """
+        written: list[str] = []
+        for rule in self.rules:
+            if isinstance(rule, EntityRule):
+                written.extend(rule.replace.format(label=label) for label in rule.labels)
+            elif isinstance(rule, LiteralRule | RegexRule):
+                written.append(rule.replace)
+        return frozenset(
+            word
+            for text in written
+            for word in normalize(text).split("_")
+            if word and not word.isdigit()
+        )
+
 
 _UNION_TAGS = {"literal", "regex", "entity", "exif_field"}
 _KNOWN_KEYS = {
