@@ -74,7 +74,15 @@ def rules_file(tmp_path: Path) -> Path:
 def config(rules_file: Path) -> Config:
     data = yaml.safe_load((REPO / "config.yaml").read_text(encoding="utf-8"))
     data["sanitizer"]["rules_file"] = str(rules_file)
+    # R-NAME-14's fill is off here, so each test's names stay on what it checks; the NAME-008
+    # tests turn it on with `_filling`.
+    data["naming"]["min_informative_words"] = 0
     return Config.model_validate(data)
+
+
+def _filling(config: Config, least: int = 3) -> Config:
+    naming = config.naming.model_copy(update=dict(min_informative_words=least))
+    return config.model_copy(update=dict(naming=naming))
 
 
 @pytest.fixture(autouse=True)
@@ -854,3 +862,131 @@ def test_a_literal_rule_still_applies_to_a_rendered_seq(
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
     # "glorm_001" became "[HUSHED]", which is dropped: NAME-001.D4's short hash.
     assert _row(db, h)["proposed_path"].endswith(f"/{_hash(62)[:8]}.png")
+
+
+# --- NAME-008.1.4: the R-NAME-14 fill in the node, and thin_name (DOC-027.D3, D7) ------------
+
+
+def _global(db: psycopg.Connection, template_name: str) -> None:
+    db.execute(
+        "insert into template_assignments (scope, template_id) "
+        "select 'global', id from naming_templates where name = %s "
+        "on conflict (scope) where scope = 'global' "
+        "do update set template_id = excluded.template_id",
+        (template_name,),
+    )
+
+
+def _review(db: psycopg.Connection, source_hash: str) -> tuple[object, object]:
+    found = db.execute(
+        "select needs_review, review_reason from files where source_hash = %s", (source_hash,)
+    ).fetchone()
+    assert found is not None
+    return found[0], found[1]
+
+
+def _visual_caption(subject: str, **visual: str) -> dict[str, object]:
+    return {**_caption(subject, ""), **visual}
+
+
+def test_the_visual_fields_fill_a_thin_name(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, 70, caption=_visual_caption("zorp", colors="teal gold", clothing="kimono"))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zorp_teal_gold.png")
+    assert _review(db, h) == (False, None)
+
+
+def test_the_original_name_fills_a_caption_with_no_visual_fields(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # A caption from before R-CAP-5 still names; the fill goes to original_sanitized.
+    h = _add(db, 71, caption=_caption("zorp", ""))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zorp_qorvex_draft.png")
+    assert _review(db, h) == (False, None)
+
+
+def test_a_name_still_thin_is_flagged_thin_name(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, 72, caption=_caption("zorp", ""))
+    db.execute("update files set original_sanitized = '0042' where source_hash = %s", (h,))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1, thin=1)
+    row = _row(db, h)
+    assert (row["status"], row["error"]) == ("proposed", None)
+    assert row["proposed_path"].endswith("/zorp_0042.png")  # kept as it is (R-NAME-14)
+    assert _review(db, h) == (True, "thin_name")
+
+
+def test_an_earlier_review_reason_stays(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # NAME-008.D2: classify's reason is kept; the row is flagged either way.
+    h = _add(db, 73, caption=_caption("zorp", ""))
+    db.execute(
+        "update files set original_sanitized = '0042', needs_review = true,"
+        " review_reason = 'nsfw_disagreement' where source_hash = %s",
+        (h,),
+    )
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1, thin=1)
+    assert _review(db, h) == (True, "nsfw_disagreement")
+
+
+def test_a_full_name_leaves_an_earlier_review_alone(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, 74, caption=_caption("zorp quib glim", ""))
+    db.execute(
+        "update files set needs_review = true, review_reason = 'unsorted' where source_hash = %s",
+        (h,),
+    )
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    assert _review(db, h) == (True, "unsorted")
+
+
+@pytest.mark.parametrize("template_name", ["hash", "category-seq", "keep-original"])
+def test_the_non_descriptive_builtins_are_never_filled(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, template_name: str
+) -> None:
+    # NAME-008.D6: keyed by the resolved template's name.
+    _global(db, template_name)
+    h = _add(db, 75, caption=_visual_caption("zorp", colors="teal gold"))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    path = str(_row(db, h)["proposed_path"])
+    assert "teal" not in path
+    assert _review(db, h) == (False, None)  # never thin either
+
+
+@pytest.mark.parametrize("template_name", ["descriptive", "dated", "reference"])
+def test_the_descriptive_builtins_are_filled(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, template_name: str
+) -> None:
+    _global(db, template_name)
+    h = _add(db, 76, caption=_visual_caption("zorp", colors="teal gold"))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    assert "zorp_teal_gold" in str(_row(db, h)["proposed_path"])
+
+
+def test_a_user_template_is_filled(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    _assign_template(db, "{subject}_{seq:3}")
+    h = _add(db, 77, caption=_visual_caption("zorp", colors="teal gold"))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zorp_teal_gold_001.png")  # number last
+
+
+def test_the_fill_reaches_the_entity_model_and_a_redacted_word_is_dropped(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # DOC-027.D7: the fill gets the full re-check, entity included, with no exception.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
+    h = _add(db, 78, caption=_visual_caption("zorp", clothing="zhyndel hat"))
+    fake = FakeEntityOllama({"zorp_zhyndel_hat": "zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1, thin=1)
+    # The field brought the count to 3 before the check, so the original name wasn't used.
+    assert fake.stems == ["zorp", "zorp_zhyndel_hat"]
+    assert _row(db, h)["proposed_path"].endswith("/zorp_hat.png")  # one attempt: kept thin
+    assert _review(db, h) == (True, "thin_name")

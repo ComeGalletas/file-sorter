@@ -19,6 +19,11 @@ no literal-and-regex-only fallback. `{date}` is the sanitized working copy's kep
 `DateTimeOriginal` when `exif.keep` allows it, else the ingest mtime (NAME-002.D12, R-NAME-3);
 the original is never read and the value is never logged.
 
+R-NAME-9 and R-NAME-14 (NAME-008.1): the render drops placeholder words and fills a thin name
+from the caption's visual fields, then the sanitized original name, except for the templates
+in `NO_FILL` (NAME-008.D6). A name still thin is proposed as it is, with `needs_review` and
+`review_reason = thin_name`, unless the row already holds a reason (NAME-008.D2).
+
 Logs carry short hashes, counts, fixed reasons and a template's *name* only (DOC-007.D1). Errors
 are fixed text, raised outside the `except` block so `__cause__` and `__context__` stay None.
 """
@@ -46,7 +51,7 @@ from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
 from classifier.naming.generic import prune
 from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
-from classifier.naming.templates import Tokens, normalize, render
+from classifier.naming.templates import Tokens, normalize, render_name
 from classifier.sanitize.entity import EntityUnavailableError, entity_detector
 from classifier.sanitize.exif import MetadataStripError, is_allowed, read_tags
 from classifier.sanitize.rules import FILENAME, EntityFn, Rules, load_rules, sanitize_text
@@ -81,19 +86,29 @@ _TAKEN = """
 select proposed_path from files
  where status in ('proposed', 'filed') and proposed_path is not null
 """
+# R-NAME-14: a thin name is flagged for review. NAME-008.D2: an earlier reason (classify's
+# `unsorted` or `nsfw_disagreement`) stays; the flag is set either way.
 _PROPOSED = """
 update files
-   set status = 'proposed', template = %s, proposed_path = %s, error = null, updated_at = now()
- where source_hash = %s and status = 'captioned'
+   set status = 'proposed', template = %(template)s, proposed_path = %(path)s, error = null,
+       needs_review = needs_review or %(thin)s,
+       review_reason = case when %(thin)s then coalesce(review_reason, %(reason)s)
+                            else review_reason end,
+       updated_at = now()
+ where source_hash = %(hash)s and status = 'captioned'
 """
+THIN_NAME = "thin_name"  # files.review_reason (R-NAME-14, SAN-010.2's migration 0011)
+# NAME-008.D6: the built-ins whose point is not a description get no fill (R-NAME-14).
+NO_FILL = frozenset({"category-seq", "keep-original", "hash"})
 
 
 @dataclass(frozen=True)
 class NameResult:
     """What one name run did: counts and fixed reasons only.
 
-    `proposed` counts every row that reached `proposed`; `adult` and `fell_back` are subsets of
-    it. `errored` rows are not in `proposed`.
+    `proposed` counts every row that reached `proposed`; `adult`, `fell_back` and `thin` (a
+    name R-NAME-14 left short, flagged `thin_name`) are subsets of it. `errored` rows are not
+    in `proposed`.
     """
 
     proposed: int = 0
@@ -101,6 +116,7 @@ class NameResult:
     fell_back: int = 0
     errored: int = 0
     by_reason: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    thin: int = 0
 
     @property
     def total(self) -> int:
@@ -127,10 +143,23 @@ class _Caption:
     detail: str = field(repr=False)
     caption: str = field(repr=False)
     tags: tuple[str, ...] = field(repr=False)
+    colors: str = field(default="", repr=False)
+    clothing: str = field(default="", repr=False)
+    setting: str = field(default="", repr=False)
+
+
+def _visual(raw: dict[str, object], key: str) -> str:
+    """An R-CAP-5 visual field, or "" when a caption from before them has none (NAME-008.1)."""
+    value = raw.get(key)
+    return value if isinstance(value, str) else ""
 
 
 def _caption(raw: object) -> _Caption | None:
-    """The caption's four fields, or None when the row has no usable caption (NAME-002.D6)."""
+    """The caption's four fields, or None when the row has no usable caption (NAME-002.D6).
+
+    The visual fields are optional: missing or not a string reads as empty, so a caption from
+    before R-CAP-5 still names, and only goes without that part of the R-NAME-14 fill.
+    """
     if not isinstance(raw, dict):
         return None
     subject, detail, text, tags = (raw.get(k) for k in ("subject", "detail", "caption", "tags"))
@@ -146,7 +175,15 @@ def _caption(raw: object) -> _Caption | None:
         or not all(isinstance(t, str) for t in tags)
     ):
         return None
-    return _Caption(subject, detail or "", text, tuple(tags))
+    return _Caption(
+        subject,
+        detail or "",
+        text,
+        tuple(tags),
+        _visual(raw, "colors"),
+        _visual(raw, "clothing"),
+        _visual(raw, "setting"),
+    )
 
 
 class _Folders:
@@ -357,8 +394,9 @@ def _propose(
     taken_at: datetime | None,
     config: Config,
     placeholder_words: frozenset[str] = frozenset(),
-) -> str | None:
-    """The unique final name for one row, or None when it can't be made stable."""
+) -> tuple[str | None, bool]:
+    """The unique final name for one row, or None when it can't be made stable, and whether
+    R-NAME-14 left it thin."""
     tokens = Tokens(
         short_hash=row.short_hash,
         branch="nsfw" if row.branch == "nsfw" else "safe",
@@ -367,6 +405,9 @@ def _propose(
         detail=caption.detail,
         caption=caption.caption,
         tags=caption.tags,
+        colors=caption.colors,
+        clothing=caption.clothing,
+        setting=caption.setting,
         format=row.format or "",
         topic=row.topic,
         original_sanitized=row.original or "",
@@ -376,17 +417,20 @@ def _propose(
     )
     # DOC-024 (NAME-005.D2): the rendered {seq} is generated, so only the deterministic rules
     # check it; the file-derived text still gets every rule (R-SAN-7).
-    stem = render(
+    # R-NAME-5's order: re-check, R-NAME-9, the R-NAME-14 fill, then collisions (_final_name,
+    # which never fills again).
+    rendered = render_name(
         chosen.template,
         tokens,
         config=config.naming,
         sanitize=clean,
         sanitize_generated=clean_rules,
         placeholder_words=placeholder_words,  # R-NAME-9: with config.naming.generic_words
+        fill=chosen.name not in NO_FILL,  # NAME-008.D6: by the resolved template's name
     )
     ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
-    return _final_name(
-        stem,
+    final = _final_name(
+        rendered.stem,
         ext,
         taken,
         has_seq=chosen.template.has_seq,
@@ -396,6 +440,7 @@ def _propose(
         drop=placeholder_words,  # R-NAME-9 (DOC-027.D2)
         once=config.naming.folded_generic_words(),
     )
+    return final, rendered.thin
 
 
 def _batch(
@@ -416,7 +461,7 @@ def _batch(
         return sanitize_text(text, FILENAME, sanitize_rules, None)[0]
 
     placeholder_words = sanitize_rules.placeholder_words()  # R-NAME-9, NAME-007.D1: once a batch
-    proposed = adult = fell_back = 0
+    proposed = adult = fell_back = thin = 0
     reasons: Counter[str] = Counter()
 
     def fail(row: _Row, reason: str) -> None:
@@ -442,8 +487,9 @@ def _batch(
             log.warning("name: %s template %s does not parse", row.short_hash, chosen.bad_name)
         unavailable: str | None = None
         final: str | None = None
+        is_thin = False
         try:
-            final = _propose(
+            final, is_thin = _propose(
                 row,
                 caption,
                 chosen,
@@ -467,7 +513,14 @@ def _batch(
         try:
             with conn.transaction():  # a savepoint: one bad row can't undo the others
                 written = conn.execute(
-                    _PROPOSED, (chosen.name, f"{folder}/{final}", row.source_hash)
+                    _PROPOSED,
+                    {
+                        "template": chosen.name,
+                        "path": f"{folder}/{final}",
+                        "thin": is_thin,
+                        "reason": THIN_NAME,
+                        "hash": row.source_hash,
+                    },
                 ).rowcount
         except psycopg.Error:
             rejected = True  # acted on below, outside the handler; the text may hold values
@@ -480,18 +533,21 @@ def _batch(
         proposed += 1
         adult += row.branch == "nsfw"
         fell_back += chosen.fell_back
+        thin += is_thin
     result = NameResult(
         proposed,
         adult,
         fell_back,
         sum(reasons.values()),
         MappingProxyType(dict(sorted(reasons.items()))),
+        thin,
     )
     log.info(
-        "name: %d proposed, %d adult, %d fell back, %d error",
+        "name: %d proposed, %d adult, %d fell back, %d thin, %d error",
         result.proposed,
         result.adult,
         result.fell_back,
+        result.thin,
         result.errored,
     )
     return result
