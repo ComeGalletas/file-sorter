@@ -46,6 +46,7 @@ def test_a_reason_map_flattens_to_errored_keys_without_the_node_prefix() -> None
     assert flatten("classify", result) == {
         "classified": 4, "unsorted": 1, "no_topic": 0, "adult": 0, "errored": 2,
         "errored_vlm_unanswered": 1, "errored_working_copy_unreadable": 1,
+        "privacy_failed_safe": 0,  # SAN-010.3: the privacy stage's fail-safe count
     }  # fmt: skip
 
 

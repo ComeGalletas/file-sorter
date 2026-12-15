@@ -46,7 +46,8 @@ from classifier.graph.sanitize import WorkDirError
 from classifier.models.classify_rules import ClassifyRulesError
 from classifier.models.ollama import OllamaError
 from classifier.models.vision import VisionError
-from classifier.sanitize.rules import SanitizeConfigError
+from classifier.sanitize.clearing import entity_rule_ids
+from classifier.sanitize.rules import SanitizeConfigError, load_rules
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="file-sorter image classifier.")
 app.add_typer(categories_app, name="categories")
@@ -102,7 +103,9 @@ def dry_run(
     try:
         result = run(config, dry_run=True)
         with psycopg.connect(dsn) as conn:
-            rows = dry_run_report.rows_under_root(conn, config.paths.source_root)
+            # SAN-010.3: the entity rule ids decide which name redactions block `cleared`.
+            entity_ids = entity_rule_ids(load_rules(config.sanitizer.rules_file))
+            rows = dry_run_report.rows_under_root(conn, config.paths.source_root, entity_ids)
             folder_of = dry_run_report.folder_resolver(conn, config)
     except RunLockedError as error:
         # PIPE-002.D1, D2: another run holds the lock; nothing ran and no row was written.

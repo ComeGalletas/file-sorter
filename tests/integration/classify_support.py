@@ -140,7 +140,7 @@ def run_classify(
 
 
 class ScriptedVlm:
-    """A scripted Ollama for the classify node's two calls (CLS-004.4); no real model.
+    """A scripted Ollama for the classify node's calls (CLS-004.4, SAN-010.3); no real model.
 
     The level call rates a picture with a red first pixel above 128 as `nudity`, else `safe`
     (the same made-up gate the fake vision uses). The classify call answers `unsorted` when
@@ -174,6 +174,8 @@ class ScriptedVlm:
         elif "nsfw_level" in properties:
             level = "nudity" if picture.getpixel((0, 0))[0] > 128 else "safe"
             answer = {"observation": "synthetic cues", "nsfw_level": level, "traces": False}
+        elif "real_face" in properties:  # SAN-010.3: the privacy check, a flat field has no face
+            answer = {"observation": "synthetic cues", "real_face": "none", "personal_data": False}
         else:
             fmt = "unsorted" if self.unsorted else properties["format"]["enum"][0]
             topic = "none" if self.unsorted else properties["topic"]["enum"][0]
