@@ -368,7 +368,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - [x] NAME-006.1.2 — `BUILTINS`: `descriptive`, `reference` and `dated` drop `{seq}`; the DOC-024 split tests keep a trailing-`{seq}` template (NAME-006.D4) · `42dd446`
 - [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
   - [x] NAME-006.2.1 — migration `0010`; the seed-driven pins move to the bare first name, then `_002`; the `{seq}` tests assign an explicit trailing-`{seq}` template (NAME-006.D2) · `3ed8dc1`
-  - [x] NAME-006.2.2 — the name node pins a run of one name (bare, `_002`, `_003`) and a re-run that keeps its own bare name, with its control; no node change needed (NAME-006.D3)
+  - [x] NAME-006.2.2 — the name node pins a run of one name (bare, `_002`, `_003`) and a re-run that keeps its own bare name, with its control; no node change needed (NAME-006.D3) · `b98a555`
+  - [x] NAME-006.2.3 — after merging NAME-007.1 (#344): its three name-node asserts that allowed a number on a first name now pin the bare name
 
 ## NAME-006 — Results
 

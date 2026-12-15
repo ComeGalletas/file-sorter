@@ -339,8 +339,8 @@ def test_a_placeholder_the_suffix_recheck_repeats_stays_once(
     first = _add(db, 17, caption=_caption("hushed glorm", ""))
     second = _add(db, 18, caption=_caption("hushed glorm", ""))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=2)
-    # The seeded `descriptive` row keeps its {seq} until NAME-006.2: either form is the first.
-    assert re.search(r"/hushed_glorm(_001)?\.png$", _row(db, first)["proposed_path"])
+    # The first keeps the bare name (R-NAME-6, NAME-006.2's 0010 seed).
+    assert _row(db, first)["proposed_path"].endswith("/hushed_glorm.png")
     assert _row(db, second)["proposed_path"].endswith("/hushed.png")  # not "hushed_hushed"
 
 
@@ -546,7 +546,7 @@ def test_a_placeholder_the_rules_write_twice_stays_once(
     h = _add(db, 34, caption=_caption("Zhyndel", "beside zhyndel"))
     fake = FakeEntityOllama({"zhyndel_beside_zhyndel": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert re.search(r"/person_beside(_\d+)?\.png$", _row(db, h)["proposed_path"])
+    assert _row(db, h)["proposed_path"].endswith("/person_beside.png")  # bare: one row
     assert fake.stems == ["zhyndel_beside_zhyndel"]
 
 
@@ -559,7 +559,7 @@ def test_the_config_generic_words_reach_the_name_node(
     config = config.model_copy(update=dict(naming=naming))
     h = _add(db, 35, caption=_caption("quarbish Zhyndel", "beside a quarbish"))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
-    assert re.search(r"/quarbish_zhyndel_beside_a(_\d+)?\.png$", _row(db, h)["proposed_path"])
+    assert _row(db, h)["proposed_path"].endswith("/quarbish_zhyndel_beside_a.png")  # bare
 
 
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
