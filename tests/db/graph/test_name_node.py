@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 import psycopg
@@ -271,6 +271,49 @@ def test_names_already_on_disk_or_in_the_ledger_are_taken(
     name(db, _ctx(folders, config))
     assert _row(db, h)["proposed_path"].endswith("_003.png")
     assert _tree(folders[1]) == before
+
+
+def test_a_run_of_one_name_is_bare_then_002_then_003(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-NAME-6 (DOC-026.D2, NAME-006.D1): no number unless the name is taken, in arrival order.
+    rows = [_add(db, 17 + i) for i in range(3)]
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=3)
+    names = [PurePosixPath(str(_row(db, h)["proposed_path"])).name for h in rows]
+    assert names == [
+        "zhyndel_beside_a_quarbish.png",
+        "zhyndel_beside_a_quarbish_002.png",
+        "zhyndel_beside_a_quarbish_003.png",
+    ]
+
+
+BARE = "General/Glorpic-dir/zhyndel_beside_a_quarbish.png"
+
+
+def test_a_rerun_does_not_collide_with_its_own_earlier_proposal(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-NAME-6 as amended (NAME-006.D3): a row named again still carries its earlier
+    # proposal; only `proposed`/`filed` rows feed the ledger's taken names, so it keeps the
+    # bare name instead of taking _002 from itself.
+    h = _add(db, 20)
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, h))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"] == BARE
+
+
+def test_another_rows_proposal_of_the_same_name_is_still_taken(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The control for NAME-006.D3: the same stale proposal on a row being named, but another
+    # row's live proposal holds the bare name, so this one gets _002.
+    other = _add(db, 21, status="proposed")
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, other))
+    h = _add(db, 22)
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, h))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"] == BARE.replace(".png", "_002.png")
+    assert _row(db, other)["proposed_path"] == BARE  # untouched
 
 
 def test_the_final_name_is_sanitized_again_after_a_suffix(
