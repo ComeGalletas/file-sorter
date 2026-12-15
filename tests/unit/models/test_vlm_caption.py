@@ -151,6 +151,8 @@ def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     assert "that you recognize" in body
     assert "never put a person's name in reference" in body
     assert 'leave it "" for an unfamiliar or made-up word, even one in the file name' in body
+    assert "a name that only appears in the file name and that you do not recognize" in body
+    assert "as a known fictional work stays out" in body
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])

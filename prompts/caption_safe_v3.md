@@ -53,7 +53,7 @@ FIELDS:
 - colors: the one to three main colors of the picture, lowercase, for example "teal gold".
 - clothing: the main clothing or outfit, for example "white kimono"; when there is no figure, the main object, for example "glass side panel".
 - setting: the environment or background, for example "night sky", "beach", "plain background".
-- reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; "" when there is none. Leave it "" for an unfamiliar or made-up word, even one in the file name.
+- reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; "" when there is none. Leave it "" for an unfamiliar or made-up word, even one in the file name. A name that only appears in the file name and that you do not recognize as a known fictional work stays out.
 
 RULES:
 - People and characters: when the main subject is a person, an anime or cartoon character, or any human-looking figure, build subject and detail from what is visible: hair colour and style, eye colour, clothing, distinctive features. Put the most distinctive traits in subject (for example "pink hair", "red coat") and the rest in detail. Never use a generic word such as "person", "character", "figure", "woman" or "man" on its own as subject.

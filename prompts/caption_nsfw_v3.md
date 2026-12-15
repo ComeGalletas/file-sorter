@@ -53,7 +53,7 @@ FIELDS:
 - colors: the one to three main colors of the picture, lowercase, for example "teal gold".
 - clothing: the main clothing or outfit, for example "white kimono"; when there is no figure, the main object, for example "glass side panel".
 - setting: the environment or background, for example "night sky", "beach", "plain background".
-- reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; "" when there is none. Leave it "" for an unfamiliar or made-up word, even one in the file name.
+- reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; "" when there is none. Leave it "" for an unfamiliar or made-up word, even one in the file name. A name that only appears in the file name and that you do not recognize as a known fictional work stays out.
 
 RULES:
 - Use neutral, non-graphic wording only, as in a museum catalogue: no explicit, crude or sexual terms, and no description of anatomy or acts. Prefer words such as "portrait", "pose", "outfit", "setting".
