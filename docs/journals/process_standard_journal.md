@@ -732,7 +732,8 @@ Rule text in DESIGN.md (§3, §4.4, §4.6, §5, §6, §11, §13 C-33, §14 Q-9 t
   - **The call** receives the image only, runs after the topic is decided, records its prompt version (`files.privacy_prompt_version`), and is rerun by `reclassify`. Photorealistic faces, renders and AI images included, count as real; a masked real person is `real`.
   - On a file that isn't cleared, the caption's `reference` is discarded before storage.
   - **Fail-open risk:** the one path is `reference`: a real name the caption model wrongly puts there on a cleared file would pass into the local name, like the entity keep list (R-SAN-9). That is why the face answer errs towards `identifiable`.
-  - (the human's face-check idea; the call's shape and the clearing conditions are Claude's recommendation, provisional until the human confirms)
+  - **The risk is accepted (human, 2026-12-15: "Accept the risk").** A drawing whose original name holds a real person's name that no `literal` rule lists can put that name in the local output name and UI through `reference`. It never leaves the box, and adding the name to a `literal` rule blocks it. The lead offered two alternatives: running the entity check on `reference`, which would also tag character names as people, and dropping the file-name hint. The human kept the hint.
+  - (the human's face-check idea; the call's shape and the clearing conditions were Claude's recommendation, now confirmed by the human's acceptance of the risk)
 - **DOC-027.D6: Q-12 is open.** Does a real face that isn't identifiable block fictional names? Provisional: yes, in the spirit of Q-10's "anything that could be considered should be flagged".
 - **DOC-027.D7: the original-name fill gets the full check (R-NAME-14).** The fill always uses `original_sanitized` and passes the full `entity` re-check, with no exception; only the caption's `reference` keeps one. (human, 2026-12-15: "Fill gets full check")
 - **DOC-027.D8: exempt words never leave the box (R-NAME-11, R-NAME-12).** The M6 final check withholds a cleared file's `reference` words from the web query and from every `claude` call, which see only fully checked text. (human, 2026-12-15: "Withhold those words")
@@ -751,7 +752,8 @@ Then a fresh readability check before `m5-approved`.
 ## DOC-027 — Tasks
 
 - [x] DOC-027.1 — DESIGN.md rules for placeholders, thin names, visual fields, the privacy check and fictional names (dc6fc2e) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
-- [x] DOC-027.2 — the review fixes: the original name held in memory only, the fill's full check, exempt words withheld off the box, `thin_name`, the minor points, generic public wording, and the CLAUDE.md hard rule (D5, D7, D8)
+- [x] DOC-027.2 — the review fixes (7a6596b): the original name held in memory only, the fill's full check, exempt words withheld off the box, `thin_name`, the minor points, generic public wording, and the CLAUDE.md hard rule (D5, D7, D8)
+- [x] DOC-027.3 — the last privacy wording (R-SAN-10, C-34) and the human's acceptance of the `reference` fail-open risk (D5)
 
 ## DOC-027 — Results
 
