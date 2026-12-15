@@ -366,10 +366,10 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - [x] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
   - [x] NAME-006.1.1 — `unique()`'s appended suffix starts at `_002`; the db pins on an appended `_001` follow (NAME-006.D1) · `d8f1235`
   - [x] NAME-006.1.2 — `BUILTINS`: `descriptive`, `reference` and `dated` drop `{seq}`; the DOC-024 split tests keep a trailing-`{seq}` template (NAME-006.D4) · `42dd446`
-- [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
+- [x] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
   - [x] NAME-006.2.1 — migration `0010`; the seed-driven pins move to the bare first name, then `_002`; the `{seq}` tests assign an explicit trailing-`{seq}` template (NAME-006.D2) · `3ed8dc1`
   - [x] NAME-006.2.2 — the name node pins a run of one name (bare, `_002`, `_003`) and a re-run that keeps its own bare name, with its control; no node change needed (NAME-006.D3) · `b98a555`
-  - [x] NAME-006.2.3 — after merging NAME-007.1 (#344): its three name-node asserts that allowed a number on a first name now pin the bare name
+  - [x] NAME-006.2.3 — after merging NAME-007.1 (#344): its three name-node asserts that allowed a number on a first name now pin the bare name · `121e564`
 
 ## NAME-006 — Results
 
@@ -393,6 +393,23 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - No gpu tier: nothing under `models/` or `prompts/` changed.
 - **Status:** DONE.
 - **Self-rating:** 9/10, proud: yes. Gap (−1): the name node still reads the `0008` seeded rows, so a dry run keeps `_001` on the three built-ins until NAME-006.2 lands. The end-to-end bare first name is pinned there, by design of the split.
+
+### NAME-006.2 (#339, branch `name-006.2-seed-rows`)
+
+- **What changed:**
+  - Migration `0010` sets the `descriptive`, `reference` and `dated` built-in rows to the `BUILTINS` text, matched by `name` and `builtin = true`. The downgrade restores `0008`'s text. User rows and assignments are untouched, and a built-in deleted while unassigned is not recreated (`3ed8dc1`, NAME-006.D2).
+  - The seed-driven pins in `tests/db/graph/test_name_node.py` and `tests/db/cli/test_templates_cli.py` now expect the bare first name, then `_002`. The tests about a rendered or incremented `{seq}` assign an explicit trailing-`{seq}` user template (`3ed8dc1`).
+  - NAME-006.D3 needed no node change. The node names only `captioned` rows, and the ledger's taken names come from `proposed` and `filed` rows only. Two new tests pin this: a re-run that keeps its own bare name, and its control (`b98a555`). The pin fails when the query also reads `captioned` rows (checked by hand, not committed).
+  - After NAME-007.1 (#344) came in from `origin/main`, its three name-node asserts that allowed a number on a first name now pin the bare name (`121e564`).
+  - `tests/db/ledger/test_sanitize_log_caption_migration.py`: the refused-downgrade case pinned the head as `0009`. It now upgrades to `0009`, the revision it tests.
+- **Tests:**
+  - `tests/db/ledger`: 231 passed;
+  - `tests/db/graph/test_name_node.py`: 42 passed (with #344 in);
+  - the default tiers and the acceptance test run at pre-push, with the counts in the PR;
+  - no gpu tier: nothing under `models/` or `prompts/` changed.
+- **Status:** DONE_WITH_CONCERNS.
+  - Concern (low): from M7, a filed file that gets renamed finds its own file in the target folder's disk listing, which the dry run never writes. So `reclassify` would give it `_002`. Proposed follow-up: the M7 `reclassify` work (FOP) drops the file's own result path from the listed names (lead carries it in the plan).
+- **Self-rating:** 9/10, proud: yes. Gap (−1): the M7 disk case above is untested here, by agreement.
 
 ## NAME-007 — Requirement (lead, from DOC-026, 2026-12-14)
 
