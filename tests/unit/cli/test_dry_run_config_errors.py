@@ -102,7 +102,10 @@ def _config_file(tmp_path: Path) -> Path:
     config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     (tmp_path / "src").mkdir()
     (tmp_path / "res").mkdir()
-    (tmp_path / RULES_FILE).write_text("rules: []\n", encoding="utf-8")
+    # A valid, empty rules file: the CLI loads it for the entity rule ids (SAN-010.3).
+    (tmp_path / RULES_FILE).write_text(
+        "exif:\n  mode: strip_all\n  keep: []\nrules: []\n", encoding="utf-8"
+    )
     return config
 
 
@@ -230,7 +233,7 @@ class _FakeConn:
 
 def _invoke_csv(config: Path, monkeypatch):
     monkeypatch.setattr("classifier.cli.psycopg.connect", lambda dsn: _FakeConn())
-    monkeypatch.setattr("classifier.cli.dry_run_report.rows_under_root", lambda conn, root: [])
+    monkeypatch.setattr("classifier.cli.dry_run_report.rows_under_root", lambda conn, root, ids: [])
     monkeypatch.setattr("classifier.cli.dry_run_report.folder_resolver", lambda conn, cfg: None)
     monkeypatch.setattr("classifier.cli.run", lambda cfg, dry_run: _fake_run_result())
     return CliRunner().invoke(

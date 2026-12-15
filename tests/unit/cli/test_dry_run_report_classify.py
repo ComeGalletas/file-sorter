@@ -56,6 +56,9 @@ def test_classify_columns_follow_proposed_output(tmp_path: Path) -> None:
         "needs_review",
         "review_reason",
         "proposed_folder",
+        "real_face",  # SAN-010.3: appended after the classify columns
+        "personal_data",
+        "cleared",
     )
     rows = [
         _classified(),
@@ -70,6 +73,34 @@ def test_classify_columns_follow_proposed_output(tmp_path: Path) -> None:
     assert [r["review_reason"] for r in written] == ["", "unsorted", ""]
     assert [r["proposed_folder"] for r in written] == ["F/cccccccc", "F/cccccccc", "F/dddddddd"]
     assert all(r["proposed_output"] == "" for r in written)
+
+
+def test_the_privacy_columns_come_from_the_ledger_and_cleared(tmp_path: Path) -> None:
+    # SAN-010.3 (scope addition on #351): box-only columns; `cleared` is `cleared()`'s answer.
+    clear = {"real_face": "none", "personal_data": False, "topic": "Vrelk"}
+    rows = [
+        _classified(**clear),
+        _classified(**{**clear, "real_face": "real"}),  # Q-12: a real face blocks
+        _classified(**{**clear, "personal_data": True}),
+        _classified(**{**clear, "name_redacted": True}),  # SAN-010.D8
+        _classified(**{**clear, "topic": "people"}),
+        _classified(**{**clear, "has_sensitive_text": True}),
+        _classified(**{**clear, "has_sensitive_text": None}),  # SAN-010.D7: OCR off
+        _classified(),  # never checked (SAN-010.D4)
+    ]
+    written = _read(write_csv(str(tmp_path), STAMP, rows))
+    assert [r["real_face"] for r in written] == ["none", "real"] + ["none"] * 5 + [""]
+    assert [r["personal_data"] for r in written] == (
+        ["false", "false", "true"] + ["false"] * 4 + [""]
+    )
+    # The last row was never checked: blank, which reads as not cleared (SAN-010.D4).
+    assert [r["cleared"] for r in written] == (["true"] + ["false"] * 5 + ["true", ""])
+
+
+def test_the_privacy_facts_stay_out_of_the_repr() -> None:
+    row = _classified(real_face="identifiable", personal_data=True, name_redacted=True)
+    for text in (repr(row), str(row)):
+        assert "identifiable" not in text and "name_redacted" not in text
 
 
 def test_without_a_resolver_proposed_folder_is_empty(tmp_path: Path) -> None:
@@ -170,7 +201,7 @@ def test_the_cli_reports_a_lone_surrogate_path_with_fixed_text(
     config = _config_file(tmp_path)
     row = _classified(source_path="/source/Qorvex-\ud800-secret.png")
     monkeypatch.setattr("classifier.cli.psycopg.connect", lambda dsn: _FakeConn())
-    monkeypatch.setattr("classifier.cli.dry_run_report.rows_under_root", lambda c, root: [row])
+    monkeypatch.setattr("classifier.cli.dry_run_report.rows_under_root", lambda c, r, i: [row])
     monkeypatch.setattr("classifier.cli.dry_run_report.folder_resolver", lambda c, cfg: None)
     monkeypatch.setattr("classifier.cli.run", lambda cfg, dry_run: _fake_run_result())
     result = CliRunner().invoke(

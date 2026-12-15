@@ -4,6 +4,10 @@ CLI-002.D1: the CSV lists ledger rows under the scanned root, not per-run outcom
 container path in `source_path` is allowed in `results_root/reports/` only (DOC-004.D3);
 nothing here prints or logs it. `sanitized_name` sits beside it (CLI-003.1, ING-001.D2
 option A, DOC-007.D1): `files.original_sanitized`, empty until the sanitize node sets it.
+
+SAN-010.3: the last three columns, `real_face`, `personal_data` and `cleared`, let the human
+check the privacy check on the box. `cleared` comes from `cleared()`, the one rule (SAN-010.D2).
+They are local report columns only: the API and UI don't show them.
 """
 
 import csv
@@ -19,6 +23,7 @@ from classifier.config import Config
 from classifier.fileops.folders import FolderSyncError, topic_chain
 from classifier.fileops.layout import LayoutError, result_folder
 from classifier.models.classify_rules import UNSORTED, CategoryRule
+from classifier.sanitize.clearing import NAME_REDACTED_SQL, PrivacyFacts, cleared
 
 COLUMNS = (
     "source_hash",
@@ -34,12 +39,16 @@ COLUMNS = (
     "needs_review",
     "review_reason",
     "proposed_folder",
+    "real_face",  # SAN-010.3: appended, so the earlier columns keep their places
+    "personal_data",
+    "cleared",
 )
 
 # `starts_with`, not LIKE: a root containing `%` or `_` must match literally.
-_UNDER_ROOT = """
+_UNDER_ROOT = f"""
 select source_hash, short_hash, source_path, original_sanitized, status, error,
-       format, topic, branch, needs_review, review_reason, animated, proposed_path
+       format, topic, branch, needs_review, review_reason, animated, proposed_path,
+       real_face, personal_data, has_sensitive_text, {NAME_REDACTED_SQL} as name_redacted
   from files
  where starts_with(source_path, %(prefix)s)
  order by source_path, source_hash
@@ -79,6 +88,20 @@ class LedgerRow:
     animated: bool | None = None
     # NAME-002.1.3: relative to results_root, written by the name node; hidden like the names.
     proposed_path: str | None = field(default=None, repr=False)
+    # SAN-010.3: `cleared()`'s inputs, hidden like the rest.
+    real_face: str | None = field(default=None, repr=False)
+    personal_data: bool | None = field(default=None, repr=False)
+    has_sensitive_text: bool | None = field(default=None, repr=False)
+    name_redacted: bool = field(default=False, repr=False)
+
+    def privacy_facts(self) -> PrivacyFacts:
+        return PrivacyFacts(
+            self.real_face,
+            self.personal_data,
+            self.topic,
+            self.has_sensitive_text,
+            self.name_redacted,
+        )
 
 
 FolderOf = Callable[[LedgerRow], str]
@@ -88,10 +111,17 @@ def prefix_for(source_root: str) -> str:
     return str(PurePosixPath(source_root)).rstrip("/") + "/"
 
 
-def rows_under_root(conn: psycopg.Connection, source_root: str) -> list[LedgerRow]:
-    """Every `files` row whose `source_path` lies under `source_root`, by path (CLI-002.D1)."""
+def rows_under_root(
+    conn: psycopg.Connection, source_root: str, entity_rule_ids: Sequence[str] = ()
+) -> list[LedgerRow]:
+    """Every `files` row whose `source_path` lies under `source_root`, by path (CLI-002.D1).
+
+    `entity_rule_ids` are the loaded entity rules' ids (`clearing.entity_rule_ids`): a name or
+    path redaction by any other rule blocks `cleared` (SAN-010.D8). Empty, every one blocks.
+    """
+    params = {"prefix": prefix_for(source_root), "entity_rule_ids": list(entity_rule_ids)}
     with conn.cursor() as cur:
-        cur.execute(_UNDER_ROOT, {"prefix": prefix_for(source_root)})
+        cur.execute(_UNDER_ROOT, params)
         return [LedgerRow(*row) for row in cur.fetchall()]  # column order = LedgerRow fields
 
 
@@ -215,6 +245,11 @@ def write_csv(
                     "" if row.format is None else str(bool(row.needs_review)).lower(),
                     row.review_reason or "",
                     folder,
+                    row.real_face or "",
+                    "" if row.personal_data is None else str(row.personal_data).lower(),
+                    # Blank until the privacy check ran, like `needs_review` before classify;
+                    # an unchecked row is never cleared (SAN-010.D4), so blank reads as false.
+                    "" if row.real_face is None else str(cleared(row.privacy_facts())).lower(),
                 ]
             )
         data = buffer.getvalue().encode("utf-8", errors="surrogateescape")
