@@ -411,6 +411,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - Concern (low): from M7, a filed file that gets renamed finds its own file in the target folder's disk listing, which the dry run never writes. So `reclassify` would give it `_002`. Proposed follow-up: the M7 `reclassify` work (FOP) drops the file's own result path from the listed names (lead carries it in the plan).
 - **Self-rating:** 9/10, proud: yes. Gap (−1): the M7 disk case above is untested here, by agreement.
 
+- **Lead, at merge:** NAME-006.1: Reviewer APPROVE (full `reviewer`, at `8266b7a`), Privacy auditor PASS. Merged in PR #343 (2026-12-15). NAME-006.2: Reviewer APPROVE (full `reviewer`, at `3d84227`), Privacy auditor PASS. Merged in PR #346 (2026-12-15). The M7 disk concern is carried in `docs/plans/m5.md`. NAME-006 is done.
+
 ## NAME-007 — Requirement (lead, from DOC-026, 2026-12-14)
 
 - **Objective:** a generic word appears at most once per name (R-NAME-9).
@@ -424,10 +426,12 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **NAME-007.D2 — what is deduplicated** (lead, provisional): the file-derived words of the stem only. The `nsfw_` prefix and a generated number (`{seq}` or a collision suffix) are never dropped or counted. The first occurrence is kept wherever it falls.
 - **NAME-007.D3 — the key:** `naming.generic_words: list[str]` in `classifier/config.py`, empty by default. Each entry is folded with `normalize()`, and an entry that folds to empty or to more than one word fails the load with a fixed message that names no entry.
 - **NAME-007.D4 — an all-generic name:** if dropping repeats leaves only generic words, the name keeps them once (for example `person`), and the empty-stem fallback (NAME-001.D4) still applies only to an empty stem.
+- **NAME-007.D5 — numbers are never generic** (lead, on #340, provisional, listed for the human): an all-digit word is never generic in any path, so a generated number is never dropped or counted. An all-digit `generic_words` entry fails the load with the same fixed message, and an all-digit placeholder word is ignored.
+- **NAME-007.D6 — a deterministic re-check after a drop** (lead, on #340, provisional, listed for the human): dropping a word can join two words that a literal value spans, so after a drop the deterministic rules (literal and regex, no model call) run once more, then `dedupe` once more. R-NAME-9 needs no new sanitize pass; this one fails closed and costs no model call.
 
 ## NAME-007 — Tasks
 
-- [x] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `b7974fd` (NAME-007.1.1 config key), `5fb94f4` (NAME-007.1.2 placeholder words), `ea42693` (NAME-007.1.3 dedupe in `render`), `4df2a11` (NAME-007.1.4 name node), NAME-007.1.5 (the suffix re-check's dedupe, after the review on PR #344)
+- [x] NAME-007.1 — Generic words at most once per name (R-NAME-9; NAME-007.D1 to D4) · #340 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · `b7974fd` (NAME-007.1.1 config key), `5fb94f4` (NAME-007.1.2 placeholder words), `ea42693` (NAME-007.1.3 dedupe in `render`), `4df2a11` (NAME-007.1.4 name node), `b32576c` (NAME-007.1.5, the suffix re-check's dedupe, after the review on PR #344) · merged in PR #344
 
 ## NAME-007 — Results
 
@@ -458,3 +462,5 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **Status:** DONE.
 - **Self-rating:** 9/10, proud: yes. Remaining gap, in `render()` only: D6 re-checks once there. If a placeholder written by that re-check repeats an earlier one, the second `dedupe` drops it, which could in theory join two more words that another literal value spans, unchecked. That needs two of the human's literal values chained around a placeholder. It fails closed toward fewer words and follows D6 as approved. The suffix path in `_final_name` re-checks until stable.
 - **Reviewer / Privacy auditor:** APPROVE / PASS at `639bbb5`. The re-review of the diff since then is pending (lead).
+
+- **Lead, at merge (PR #344, 2026-12-15):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `639bbb5`; the lead's re-review of the diff to `b32576c`) / PASS. Merged. NAME-007.D5 and D6 are on the human's confirmation list. NAME-007 is done.
