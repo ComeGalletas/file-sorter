@@ -122,7 +122,7 @@ def test_downgrade_and_back_keeps_older_rows(alembic_cfg: Config, schema: str) -
 
 
 def test_downgrade_refuses_while_a_caption_row_exists(alembic_cfg: Config, schema: str) -> None:
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "0009")  # the revision under test, not head (0010 follows it)
     with _connect(schema) as c:
         c.execute(INSERT_FILE, (HASH,))
         c.execute(INSERT_LOG, (HASH, "r", "caption:subject", HMAC, "[x]"))
