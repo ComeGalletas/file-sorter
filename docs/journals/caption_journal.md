@@ -57,12 +57,12 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-001 — Tasks
 
-- [ ] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+- [x] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
   - [x] CAP-001.1.1 — `prompts/caption_safe_v1.md`, `prompts/caption_nsfw_v1.md` (generic; awaiting the human's approval of the texts) and their `prompts/local/*.example.md`; load tests · 8b2fa5d
   - [x] CAP-001.1.2 — `run_vlm_call` and `usable_hint`: `_ask` and `_usable_hint` in `vlm_classify.py` under public names, no behaviour change · 47cba0c
   - [x] CAP-001.1.3 — `classifier/models/vlm_caption.py` and its unit tests · ef31f83
   - [x] CAP-001.1.4 — the `gpu` test (CAP-001.D5: the visible-text check is measured, never asserted), recordings and their replay · (this commit)
-- [ ] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+- [x] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.1 — The node: `caption(conn, ctx)` over `classified` rows, the working copy only, `CaptionResult` with counts and fixed reasons, registered in `REGISTRY` · #255 · `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.2 — Per-branch batches: safe rows on `models.vlm_safe`, then adult rows on `models.vlm_nsfw`, the sanitized name as the only hint, an unanswered call takes `caption_vlm_unanswered` · #255 · `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.3 — Sanitize on write: `sanitize_caption` over subject, detail, caption and each tag; an empty tag is dropped, an empty caption errors, an entity outage stores nothing · #255 · `tests/db/graph/test_caption_write.py`
@@ -282,3 +282,26 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
     - no non-person regression run for v2 beyond the scenario (-1).
 
 - **Lead, at merge (PR #345, 2026-12-15):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `5478962`) / PASS. Merged. CAP-004.D2 is flagged to the human before the readability re-check. CAP-004 is done.
+
+- **Lead, correction (2026-12-15, from the human's session):** the box has no local `prompts/local/caption_*_v1.md` files, only the committed `*.example.md` templates. CAP-004.D2's switch to v2 dropped no human wording, and the "v1 local file has no v2" notice is not planned unless the human asks for it.
+
+## CAP-005 — Requirement (lead, from DOC-027, 2026-12-15)
+
+- **Objective:** captions carry what is visibly in the picture, so a thin name can be filled from it, and a recognized fictional name lands in its own field (R-CAP-1, R-CAP-5, R-SAN-10).
+- **Details:** DOC-027.D3 to D5. New `caption_safe_v3` and `caption_nsfw_v3` return the required visual fields `colors` (the 1–3 main colors), `clothing` (the main outfit, or the main object) and `setting` (the environment), never a generic word alone and never from a name, plus an optional `reference` (a fictional character, franchise or artwork name; never in `subject` or `detail`). On a cleared file, the caption node gives the local caption model the original stem with only the `literal` and `regex` rules applied, in memory only, in place of `original_sanitized`. The visual fields pass the full sanitize; `reference` passes the deterministic rules only on a cleared file and is discarded otherwise.
+- **Constraint:** the name hint is never stored, logged, shown or part of a name (P-2's one exception, CLAUDE.md's hard rule). The adult prompt stays neutral (R-CAP-2). Synthetic figures only in public results.
+- **Implements:** R-CAP-1, R-CAP-2, R-CAP-3, R-CAP-4, R-CAP-5, R-SAN-10, CAP-001.D1, P-2.
+
+## CAP-005 — Confirmed reading
+
+- **CAP-005.D1 — a new prompt version** (lead, provisional): `caption_*_v3`; v2 and its recordings stay, served by a regression replay, as CAP-004.1.5 did for v1.
+- **CAP-005.D2 — the hint's slot** (lead, provisional): the hint replaces `original_sanitized` in the user message that carries it today, and nowhere else. The client never learns whether the text is the hint or the sanitized name.
+- **CAP-005.D3 — logging** (lead): the new fields' redactions go to `sanitize_log` as `caption:colors`, `caption:clothing`, `caption:setting` and `caption:reference` (migration `0011`, SAN-010.2); hashes only, as R-SAN-6.
+- **CAP-005.D4 — `naming.fictional_names: false`** turns off the hint and the `reference` exception; `reference` is then discarded like on a file that isn't cleared.
+
+## CAP-005 — Tasks
+
+- [ ] CAP-005.1 — `caption_safe_v3` and `caption_nsfw_v3` with `colors`, `clothing`, `setting` and `reference`; the client on v3; v2 replay; an `eval/` run; the `gpu` tier · #352 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+- [ ] CAP-005.2 — The caption node: the in-memory name hint on a cleared file, the new fields' sanitize, `reference` per clearing, `naming.fictional_names` · #353 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py` · depends on SAN-010.3, CAP-005.1
+
+## CAP-005 — Results

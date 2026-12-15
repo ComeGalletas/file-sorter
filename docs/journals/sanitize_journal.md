@@ -721,3 +721,30 @@ Decisions:
 - **Tests:** acceptance 36 passed; pre-push default tiers 3547 passed (69 deselected: gpu, gate). `make lint` clean. No gpu, gate or eval.
 - **Status:** DONE. **Self-rating:** 10/10, proud: yes.
 - **Lead, at merge (PR #336, 2026-12-14):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, no findings) / PASS at `2aa18fb`. Merged at `b30ed1a`; `main` is green. SAN-009 is done.
+
+## SAN-010 — Requirement (lead, from DOC-027, 2026-12-15)
+
+- **Objective:** a privacy check tells face-free files (drawn, painted, stylized, sculpted, or no figure) from files with real faces or personal data, so that a cleared file may keep a fictional reference (R-SAN-10).
+- **Details:** DOC-027.D4, D5. One dedicated local VLM call per file in the classify node (`models.vlm_safe`, `prompts/privacy_v1.md`, temperature 0), after the topic, receiving the image only. It answers `real_face` (`none | real | identifiable`; unsure or failed → `identifiable`) and `personal_data` (unsure or failed → true), stored with `privacy_prompt_version`. A file is cleared when `real_face = none`, `personal_data = false`, the topic isn't `people`, `has_sensitive_text = false`, and no `literal` or `regex` rule redacted its name or path. It folds DOC-026.D6's planned M6 personal-data call into it.
+- **Constraint:** the call never sees a name, hint or caption. Gate 3's prompts are untouched. Synthetic figures only in public results. No threshold or model tag change.
+- **Implements:** R-SAN-10, R-NAME-11, R-CAP-3, P-2, DESIGN §5.
+
+## SAN-010 — Confirmed reading
+
+- **SAN-010.D1 — where it runs** (lead, provisional): its own per-stage batch on `vlm_safe` in the classify node, after the topic and the NSFW call, on every file of both branches (R-MOD-1). A failed call stores the fail-safe answers; it is never an `error` status.
+- **SAN-010.D2 — `cleared` is computed, not stored** (lead, provisional): one function reads the stored answers, the topic, `has_sensitive_text` and `sanitize_log`; the caption and name nodes both call it, so they can't disagree. `reclassify` (not built yet) reruns the call.
+- **SAN-010.D3 — the eval** (lead, provisional): public numbers come from synthetic drawn figures only (expect `none`). A photorealistic face can't be drawn in code, so the `real`/`identifiable` side is pinned by the fail-safe unit tests; any look at the labelled fixtures stays on the box and is never published (no gate criterion covers it).
+- **SAN-010.D4 — rows without an answer** (lead, provisional): a row classified before `0011` has a null `real_face` and is not cleared.
+- **Q-12** (open, DESIGN §14): a `real` face blocks like `identifiable` until the human answers.
+
+## SAN-010 — Plan
+
+Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the node wiring and `cleared()` (Pipeline A). CAP-005.2 and NAME-008.2 use `cleared()`.
+
+## SAN-010 — Tasks
+
+- [ ] SAN-010.1 — The privacy-check client and `prompts/privacy_v1.md`, synthetic recordings, an `eval/` run, the `gpu` tier · #349 · ML · acceptance: `tests/unit/models/test_privacy.py`
+- [ ] SAN-010.2 — Migration `0011`: `files.real_face`, `files.personal_data`, `files.privacy_prompt_version`; `review_reason` gains `thin_name`; `sanitize_log.field` gains `caption:colors|clothing|setting|reference` · #350 · Pipeline · acceptance: `tests/db/ledger/test_privacy_columns_migration.py`
+- [ ] SAN-010.3 — The classify node runs the privacy check; one `cleared()` rule · #351 · Pipeline · acceptance: `tests/db/graph/test_classify_node.py` · depends on SAN-010.1, SAN-010.2
+
+## SAN-010 — Results
