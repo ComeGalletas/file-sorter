@@ -106,7 +106,17 @@ def _check(
         raw_tags = answer.get("tags")
         if subject is None or detail is None or caption is None:
             return MISSING_FIELD
-        if not subject:
+        extra: dict[str, str | None] = {}
+        if visual:
+            checked = _visual(answer)
+            if isinstance(checked, Rejected):
+                return checked
+            extra = checked
+            # CAP-005.D10 (provisional): a picture with no figure or object can leave `subject`
+            # empty under v3; its `colors` (at most three words, so R-CAP-1 holds) stands in.
+            if not subject and extra["colors"]:
+                subject = str(extra["colors"])
+        if not subject:  # also when both `subject` and `colors` are empty
             return SUBJECT_EMPTY
         # CAP-003.1.3 (provisional, listed for the human): a longer subject keeps its first
         # three words, which still meets R-CAP-1, instead of costing the file its caption.
@@ -124,12 +134,6 @@ def _check(
                 tags.append(tag)
         if len(tags) > MAX_TAGS:  # counted after the drop (PR #325 review)
             return TAGS_COUNT
-        extra: dict[str, str | None] = {}
-        if visual:
-            checked = _visual(answer)
-            if isinstance(checked, Rejected):
-                return checked
-            extra = checked
         return CaptionAnswer(
             subject=subject,
             detail=detail,

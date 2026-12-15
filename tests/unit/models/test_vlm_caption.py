@@ -142,6 +142,9 @@ def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
     # CAP-005.D9: a plain or abstract picture still gets a clothing value, else "".
     assert 'the main shape or pattern, for example "flat colour field" or "printed text"' in body
     assert '"" only when nothing fits' in body
+    # CAP-005.D10: the subject is never empty, even for a plain picture.
+    assert "never empty: for a picture with no figure or object, its main colour, shape or" in body
+    assert 'pattern, for example "blue field"' in body
 
 
 @pytest.mark.parametrize("name", V3_PROMPTS)
@@ -611,3 +614,30 @@ def test_a_v2_answer_carries_no_visual_fields() -> None:
     client, _ = scripted(reply())  # the active v2 prompt: no visual fields asked
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert (answer.colors, answer.clothing, answer.setting, answer.reference) == (None,) * 4
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_an_empty_subject_falls_back_to_the_colors() -> None:
+    # CAP-005.D10: a solid-colour picture left subject empty under v3 (the gpu scenario, #352).
+    plain = {"subject": "", "detail": "", "colors": "deep  blue teal gold"}
+    client, seen = scripted(reply(**VISUAL | plain))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.subject == "deep blue teal" == answer.colors  # at most three words (R-CAP-1)
+    assert len(seen) == 1
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_an_empty_subject_and_empty_colors_still_fail() -> None:
+    plain = {"subject": "", "colors": ""}
+    client, _ = scripted(reply(**VISUAL | plain), reply(**VISUAL | plain))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("subject_empty", "subject_empty")
+
+
+def test_a_v2_empty_subject_has_no_fallback() -> None:
+    # The fallback is v3's: a v2 answer has no colors to stand in.
+    client, _ = scripted(reply(subject=""), reply(subject=""))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("subject_empty", "subject_empty")
