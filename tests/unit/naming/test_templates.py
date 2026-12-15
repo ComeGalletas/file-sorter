@@ -19,11 +19,14 @@ from classifier.naming.templates import (
     Field,
     Filter,
     Ref,
+    Rendered,
     TemplateError,
     Tokens,
+    _original_head,
     normalize,
     parse,
     render,
+    render_name,
 )
 
 # --- parse --------------------------------------------------------------------------------
@@ -729,3 +732,165 @@ def test_prune_alone() -> None:
 def test_informative_words(stem: str, count: int) -> None:
     excluded = frozenset({"person", "img", "glorbix"})
     assert informative(stem, excluded) == count
+
+
+# --- NAME-008.1.3: the visual tokens and the R-NAME-14 fill (DOC-027.D3, D7; NAME-008.D5) --
+
+
+def filled(
+    subject: str,
+    detail: str = "",
+    *,
+    template: str = "{subject}_{detail}",
+    placeholders: frozenset[str] = PLACEHOLDERS,
+    config: NamingConfig | None = None,
+    full: Callable[[str], str] = keep,
+    deterministic: Callable[[str], str] | None = keep,
+    fill: bool = True,
+    **row: object,
+) -> Rendered:
+    row.setdefault("original_sanitized", "")
+    return render_name(
+        template,
+        tokens(subject=subject, detail=detail, **row),
+        config=config or naming(),
+        sanitize=full,
+        sanitize_generated=deterministic,
+        placeholder_words=placeholders,
+        fill=fill,
+    )
+
+
+def test_the_visual_tokens_render() -> None:
+    row = tokens(colors="Teal Gold", clothing="white kimono", setting="night sky")
+    assert go("{colors}_{clothing}_{setting}", row) == "teal_gold_white_kimono_night_sky"
+
+
+def test_the_visual_tokens_stay_out_of_repr() -> None:
+    shown = repr(tokens(colors="zorpteal", clothing="quibkimono", setting="glimsky"))
+    assert "zorpteal" not in shown and "quibkimono" not in shown and "glimsky" not in shown
+
+
+def test_a_name_with_enough_words_is_not_filled() -> None:
+    full = Recorder()
+    out = filled("zorp quib", "glim", colors="teal", full=full)
+    assert out == Rendered("zorp_quib_glim", thin=False)
+    assert full.seen == ["zorp_quib_glim"]  # one re-check: nothing appended
+
+
+def test_the_visual_fields_fill_in_order_and_stop_once_enough() -> None:
+    row = dict(colors="teal gold", clothing="white kimono", setting="night sky")
+    assert filled("zorp", **row) == Rendered("zorp_teal_gold", thin=False)
+    assert filled("zorp", **(row | dict(colors=""))) == Rendered("zorp_white_kimono")
+    assert filled("zorp", **(row | dict(colors="", clothing="hat"))).stem == "zorp_hat_night_sky"
+
+
+def test_a_field_is_appended_whole() -> None:
+    # NAME-008.D5: one more word would do, but the field goes in whole and then it counts.
+    assert filled("zorp quib", colors="teal gold").stem == "zorp_quib_teal_gold"
+
+
+def test_words_the_name_already_holds_are_skipped() -> None:
+    out = filled("zorp teal", colors="Teal", clothing="white teal kimono")
+    assert out.stem == "zorp_teal_white_kimono"
+
+
+def test_the_original_name_comes_after_the_visual_fields() -> None:
+    out = filled("zorp", colors="teal", original_sanitized="glimmer dawn vexmoor 0042.png")
+    assert out == Rendered("zorp_teal_glimmer_dawn", thin=False)  # 15 characters, whole words
+
+
+def test_the_original_name_skips_held_words_after_the_cut() -> None:
+    # NAME-008.D5: the cut first ("zorp_quib"), then the words already held.
+    assert filled("zorp", original_sanitized="zorp quib.png") == Rendered("zorp_quib", thin=True)
+
+
+@pytest.mark.parametrize(
+    ("original", "ext", "head"),
+    [
+        ("vexmoorplimmerkrandle.png", ".png", "vexmoorplimmerk"),  # one long word: cut at 15
+        ("Zorp Quib.PNG", ".png", "zorp_quib"),  # the row's own extension comes off
+        ("zorp.quib", ".png", "zorp_quib"),  # another one stays: it is part of the name
+        ("abc defghijk lmn", "", "abc_defghijk"),  # back to the last whole word
+        ("abc defghijk lm x", "png", "abc_defghijk_lm"),  # a cut on a separator keeps it all
+        ("", ".png", ""),
+    ],
+)
+def test_the_original_head(original: str, ext: str, head: str) -> None:
+    assert _original_head(original, ext, 15) == head
+
+
+def test_the_fill_gets_the_full_recheck() -> None:
+    # DOC-027.D7: the appended words are file-derived text; the full rules (the entity model
+    # included) see them, and a word they redact is dropped as a placeholder (R-NAME-9).
+    full = Recorder({"krandle": "[PERSON]"})
+    out = filled("zorp", colors="teal", clothing="krandle hat", full=full)
+    assert full.seen == ["zorp", "zorp_teal_krandle_hat"]
+    assert out == Rendered("zorp_teal_hat", thin=False)
+
+
+def test_a_fill_the_rules_redact_leaves_the_name_thin() -> None:
+    full = Recorder({"krandle": "[PERSON]"})
+    out = filled("zorp", colors="krandle", original_sanitized="0042.png", full=full)
+    assert out == Rendered("zorp_0042", thin=True)  # kept as it is (R-NAME-14 step 3)
+
+
+def test_nothing_to_fill_with_leaves_the_name_thin() -> None:
+    assert filled("zorp quib") == Rendered("zorp_quib", thin=True)
+    assert filled("person") == Rendered("0badc0de", thin=True)  # NAME-001.D4 after the fill
+
+
+def test_an_all_placeholder_name_is_filled() -> None:
+    out = filled("person", "org", colors="teal gold", clothing="kimono")
+    assert out == Rendered("teal_gold_kimono", thin=False)
+
+
+def test_the_fill_goes_before_a_trailing_seq() -> None:
+    # DOC-024: the number stays last and out of the full rules.
+    full, deterministic = Recorder(), Recorder()
+    out = filled(
+        "zorp",
+        template="{subject}_{seq:3}",
+        seq=1,
+        colors="teal gold",
+        full=full,
+        deterministic=deterministic,
+    )
+    assert out.stem == "zorp_teal_gold_001"
+    assert full.seen == ["zorp", "zorp_teal_gold"]
+    assert deterministic.seen == ["zorp_001", "zorp_teal_gold_001"]
+    joined = filled("zorp", template="{subject}{seq:3}", seq=1, colors="teal gold")
+    assert joined.stem == "zorp_teal_gold001"  # the template's own join is kept
+
+
+def test_a_middle_seq_takes_the_fill_at_the_end() -> None:
+    out = filled("zorp", template="{seq:3}_{subject}", seq=7, colors="teal gold")
+    assert out.stem == "007_zorp_teal_gold"
+
+
+def test_camera_generic_and_placeholder_words_never_count() -> None:
+    config = naming(generic_words=["glorbix"])
+    out = filled("img zorp glorbix", "person quib", colors="teal", config=config)
+    assert out.stem == "img_zorp_glorbix_quib_teal"
+
+
+def test_the_prefix_never_counts() -> None:
+    out = filled("zorp quib", branch="nsfw", colors="teal")
+    assert out == Rendered("nsfw_zorp_quib_teal", thin=False)
+    assert filled("nsfw zorp", colors="teal").stem == "nsfw_zorp_teal"  # a caption word does
+
+
+def test_no_fill_without_the_flag_or_with_a_zero_minimum() -> None:
+    row = dict(colors="teal gold", original_sanitized="glimmer dawn.png")
+    assert filled("zorp", fill=False, **row) == Rendered("zorp", thin=False)
+    off = naming(min_informative_words=0)
+    assert filled("zorp", config=off, **row) == Rendered("zorp", thin=False)
+    no_original = naming(original_fallback_chars=0)
+    assert filled("zorp", config=no_original, original_sanitized="glimmer dawn.png").thin
+
+
+def test_render_is_render_name_without_the_fill() -> None:
+    row = tokens(subject="zorp", detail="", colors="teal gold")
+    args = dict(config=naming(), sanitize=keep, placeholder_words=PLACEHOLDERS)
+    assert render("{subject}_{detail}", row, **args) == "zorp"
+    assert render_name("{subject}_{detail}", row, **args, fill=True).stem == "zorp_teal_gold"
