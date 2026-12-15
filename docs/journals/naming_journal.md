@@ -363,10 +363,33 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-006 — Tasks
 
-- [ ] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
+- [x] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
+  - [x] NAME-006.1.1 — `unique()`'s appended suffix starts at `_002`; the db pins on an appended `_001` follow (NAME-006.D1) · `d8f1235`
+  - [x] NAME-006.1.2 — `BUILTINS`: `descriptive`, `reference` and `dated` drop `{seq}`; the DOC-024 split tests keep a trailing-`{seq}` template (NAME-006.D4) · `42dd446`
 - [ ] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
 
 ## NAME-006 — Results
+
+### NAME-006.1 (#338, branch `name-006.1-bare-first-name`)
+
+- **What changed:**
+  - `unique()`'s appended suffix starts at `_002`, so the first file keeps the bare name (`d8f1235`, NAME-006.D1).
+  - `BUILTINS` `descriptive`, `reference` and `dated` carry no `{seq}` (`42dd446`, NAME-006.D4).
+  - An appended suffix is still re-checked by the deterministic rules only (R-SAN-7, NAME-003.D2). That path is unchanged and its db test now pins `_002`.
+- **Tests:**
+  - unit tier: 2268 passed;
+  - db + integration: 801 passed;
+  - acceptance `tests/unit/naming/test_collisions.py`: in the unit run.
+  - New tests:
+    - a three-file run gives the bare name, then `_002` and `_003`;
+    - a taken `_001` is skipped;
+    - `hash` and `keep-original` stems take `_002`;
+    - only `category-seq` has a `{seq}`.
+  - The DOC-024 split tests now use the old `descriptive` text as a user template, so the trailing-`{seq}` path keeps its coverage.
+  - Three db pins that this task breaks (an appended `_001`) moved to `_002`, as the lead agreed on #338. The seed-driven `_001` pins stay for NAME-006.2.
+  - No gpu tier: nothing under `models/` or `prompts/` changed.
+- **Status:** DONE.
+- **Self-rating:** 9/10, proud: yes. Gap (−1): the name node still reads the `0008` seeded rows, so a dry run keeps `_001` on the three built-ins until NAME-006.2 lands. The end-to-end bare first name is pinned there, by design of the split.
 
 ## NAME-007 — Requirement (lead, from DOC-026, 2026-12-14)
 

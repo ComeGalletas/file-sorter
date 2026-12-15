@@ -64,13 +64,19 @@ def test_every_builtin_parses() -> None:
 
 
 def test_builtins_match_the_decisions() -> None:
-    # NAME-001.D1 and NAME-001.D2, exactly.
-    assert BUILTINS["descriptive"] == "{subject}_{detail|max=40}_{seq:3}"
-    assert BUILTINS["reference"] == "{reference|or={subject}}_{seq:3}"
-    assert BUILTINS["dated"] == "{date}_{subject}_{seq:3}"
+    # NAME-001.D1 and NAME-001.D2, as amended by DOC-026.D2 (NAME-006.D4), exactly.
+    assert BUILTINS["descriptive"] == "{subject}_{detail|max=40}"
+    assert BUILTINS["reference"] == "{reference|or={subject}}"
+    assert BUILTINS["dated"] == "{date}_{subject}"
     assert BUILTINS["category-seq"] == "{category}_{seq:4}"
     assert BUILTINS["keep-original"] == "{original_sanitized}"
     assert BUILTINS["hash"] == "{short_hash}"
+
+
+def test_only_category_seq_numbers_every_file() -> None:
+    # R-NAME-1 (DOC-026.D2): the other built-ins get a number only on a collision (R-NAME-6).
+    numbered = {name for name, text in BUILTINS.items() if parse(text).has_seq}
+    assert numbered == {"category-seq"}
 
 
 def test_builtins_that_use_reference_declare_a_fallback() -> None:
@@ -224,12 +230,12 @@ def go(template: str, row: Tokens | None = None, **config: object) -> str:
 
 
 def test_descriptive() -> None:
-    assert go(BUILTINS["descriptive"]) == "zhyndel_vorp_a_plimmer_beside_the_krandle_001"
+    assert go(BUILTINS["descriptive"]) == "zhyndel_vorp_a_plimmer_beside_the_krandle"
 
 
 def test_descriptive_caps_detail_at_40() -> None:
     row = tokens(detail="x" * 39 + "yz", seq=12)
-    assert go(BUILTINS["descriptive"], row) == "zhyndel_vorp_" + "x" * 39 + "y_012"
+    assert go(BUILTINS["descriptive"], row) == "zhyndel_vorp_" + "x" * 39 + "y"  # no {seq}
 
 
 # --- NAME-004.D1: |max=N cuts at the last word boundary within N ---------------------------
@@ -256,11 +262,11 @@ def test_max_cuts_at_a_word_boundary(detail: str, limit: int, kept: str) -> None
     assert go(f"{{detail|max={limit}}}", tokens(detail=detail)) == kept
 
 
-def test_descriptive_ends_on_a_whole_word_then_seq() -> None:
-    # The failed readability check (NAME-004): never a word cut in half before `{seq}`.
+def test_descriptive_ends_on_a_whole_word() -> None:
+    # The failed readability check (NAME-004): never a word cut in half.
     detail = "a plimmer beside the krandle under the quorbish vexwood"  # 55 characters
     out = go(BUILTINS["descriptive"], tokens(detail=detail))
-    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the_001"
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the"
 
 
 def test_max_then_or_and_title_then_max() -> None:
@@ -271,11 +277,11 @@ def test_max_then_or_and_title_then_max() -> None:
 
 def test_reference_falls_back_to_subject_while_empty() -> None:
     # NAME-001.D2 / R-NAME-7: {reference} is empty until M6, so `|or={subject}` renders.
-    assert go(BUILTINS["reference"], tokens(seq=3)) == "zhyndel_vorp_003"
+    assert go(BUILTINS["reference"], tokens(seq=3)) == "zhyndel_vorp"
 
 
 def test_reference_used_when_set() -> None:
-    assert go(BUILTINS["reference"], tokens(reference="Thexil Saga")) == "thexil_saga_001"
+    assert go(BUILTINS["reference"], tokens(reference="Thexil Saga")) == "thexil_saga"
 
 
 def test_or_falls_back_on_whitespace_only() -> None:
@@ -293,11 +299,11 @@ def test_or_token_fallback_keeps_its_width() -> None:
 def test_dated_prefers_the_kept_exif_date() -> None:
     # R-NAME-3
     row = tokens(taken_at=WHEN_EXIF)
-    assert go(BUILTINS["dated"], row) == "2031_04_05_zhyndel_vorp_001"
+    assert go(BUILTINS["dated"], row) == "2031_04_05_zhyndel_vorp"
 
 
 def test_dated_falls_back_to_mtime() -> None:
-    assert go(BUILTINS["dated"]) == "2032_09_10_zhyndel_vorp_001"
+    assert go(BUILTINS["dated"]) == "2032_09_10_zhyndel_vorp"
 
 
 def test_time_and_year() -> None:
@@ -389,13 +395,17 @@ class Recorder:
         return text
 
 
+# NAME-005's shape, a trailing {seq}: the old `descriptive`, now a user template's (DOC-026.D2).
+SEQ_DESCRIPTIVE = "{subject}_{detail|max=40}_{seq:3}"
+
+
 def split(template: str, row: Tokens, full: Recorder, deterministic: Recorder) -> str:
     return render(template, row, config=naming(), sanitize=full, sanitize_generated=deterministic)
 
 
 def test_the_full_rules_never_see_a_rendered_seq() -> None:
     full, deterministic = Recorder(), Recorder()
-    out = split(BUILTINS["descriptive"], tokens(seq=7), full, deterministic)
+    out = split(SEQ_DESCRIPTIVE, tokens(seq=7), full, deterministic)
     assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_007"
     assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle"]  # one call, no number
     assert deterministic.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle_007"]  # whole stem
@@ -404,7 +414,7 @@ def test_the_full_rules_never_see_a_rendered_seq() -> None:
 def test_a_full_rule_that_would_eat_the_digits_cannot_drop_the_seq() -> None:
     # NAME-005's mechanism: the entity model calls "<label>_001" one more entity.
     full = Recorder({"krandle_001": "[PERSON]", "001": "[PERSON]"})
-    out = split(BUILTINS["descriptive"], tokens(), full, Recorder())
+    out = split(SEQ_DESCRIPTIVE, tokens(), full, Recorder())
     assert out.endswith("_001")
 
 
@@ -462,7 +472,7 @@ def test_an_or_literal_fallback_still_gets_the_full_rules() -> None:
 def test_a_deterministic_rule_spanning_text_and_seq_still_applies() -> None:
     # R-SAN-7: the re-check over the whole stem still hides a literal value across the join.
     deterministic = Recorder({"krandle_002": "[HUSHED]"})
-    out = split(BUILTINS["descriptive"], tokens(seq=2), Recorder(), deterministic)
+    out = split(SEQ_DESCRIPTIVE, tokens(seq=2), Recorder(), deterministic)
     assert out == "zhyndel_vorp_a_plimmer_beside_the_hushed"
 
 
@@ -470,7 +480,7 @@ def test_text_that_sanitizes_to_nothing_keeps_its_number() -> None:
     def wipe(text: str) -> str:
         return ""
 
-    plain = BUILTINS["descriptive"]
+    plain = SEQ_DESCRIPTIVE
     out = render(plain, tokens(seq=4), config=naming(), sanitize=wipe, sanitize_generated=keep)
     assert out == "004"
     both = render(plain, tokens(), config=naming(), sanitize=wipe, sanitize_generated=wipe)
@@ -482,15 +492,15 @@ def test_without_a_seq_or_without_the_split_the_full_rules_see_the_whole_stem() 
     assert split("{subject}", tokens(), full, deterministic) == "zhyndel_vorp"
     assert (full.seen, deterministic.seen) == (["zhyndel_vorp"], [])  # unchanged path
     full = Recorder()
-    render(BUILTINS["descriptive"], tokens(), config=naming(), sanitize=full)
+    render(SEQ_DESCRIPTIVE, tokens(), config=naming(), sanitize=full)
     assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle_001"]  # as before DOC-024
 
 
 def test_the_split_keeps_the_prefix_and_the_cap() -> None:
     row = tokens(branch="nsfw", seq=9)
-    assert split(BUILTINS["descriptive"], row, Recorder(), Recorder()).startswith("nsfw_")
+    assert split(SEQ_DESCRIPTIVE, row, Recorder(), Recorder()).startswith("nsfw_")
     long_row = tokens(subject="q" * 200)
-    out = split(BUILTINS["descriptive"], long_row, Recorder(), Recorder())
+    out = split(SEQ_DESCRIPTIVE, long_row, Recorder(), Recorder())
     assert len(out) == 120
 
 
@@ -535,7 +545,7 @@ def test_cap_that_cuts_seq_keeps_the_head() -> None:
     # NAME-001.D5: the cap keeps the head, so a long name can lose its trailing {seq};
     # NAME-001.2's unique() still guarantees no overwrite. No trailing "_" survives the cut.
     row = tokens(subject="plimmerkrandle", detail="quarbish", seq=7)
-    out = go(BUILTINS["descriptive"], row, max_len=24)
+    out = go(SEQ_DESCRIPTIVE, row, max_len=24)
     assert out == "plimmerkrandle_quarbish"  # "_007" cut, and the dangling "_" stripped
     assert "007" not in out
 

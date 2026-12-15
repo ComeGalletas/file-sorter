@@ -442,8 +442,10 @@ def test_preview_of_a_user_template(cli: None) -> None:
     assert run("add", "zhyndel-flat", "{subject|max=4}").exit_code == 0
     names = _names(run("preview", "zhyndel-flat", "--sample", "12"))
     assert len(names) == 12
-    # No {seq}: a collision appends _NNN (R-NAME-6, NAME-001.D6).
-    assert any(n.rsplit(".", 1)[0].endswith("_001") for n in names)
+    # No {seq}: a collision appends _NNN from _002 (R-NAME-6, NAME-006.D1).
+    stems = [n.rsplit(".", 1)[0] for n in names]
+    assert any(s.endswith("_002") for s in stems)
+    assert not any(s.endswith("_001") for s in stems)
 
 
 @pytest.mark.parametrize(
