@@ -476,13 +476,16 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 - **NAME-008.D1 — where the fill goes** (lead, provisional): appended at the end of the stem, before the `nsfw_` prefix and the 120-character cap (R-NAME-8).
 - **NAME-008.D2 — `thin_name` never overrides** (lead, provisional): it is set only when `review_reason` is empty; an existing reason (`unsorted`, `nsfw_disagreement`, …) wins, and `needs_review` is true either way.
-- **NAME-008.D3 — `naming.camera_words`** (lead, provisional): a short default list of camera, phone and screenshot stem words; the desk proposes it on #354, and the human can edit it in `config.yaml`.
+- **NAME-008.D3 — `naming.camera_words`:** the default list is DESIGN §6's; the human can edit it in `config.yaml`.
 - **NAME-008.D4 — migration `0012`:** updates the builtin `descriptive` row by name, as `0010` did (NAME-006.D2); the downgrade restores `0010`'s text; assignments untouched.
 - **NAME-007.D5, D6 still hold:** numbers are never generic, and a drop gets one more deterministic re-check.
+- **NAME-008.D5 — the fill's unit** (lead, on #354, provisional): the fill appends each whole visual field minus the words the name already holds, then counts, so a field such as `white_kimono` stays together; the original-name fallback also skips held words, after the cut.
+- **NAME-008.D6 — the no-fill exemption** (lead, on #354, provisional): keyed by the resolved template name (`category-seq`, `keep-original`, `hash`), so an edit to those rows' stored text doesn't turn the fill on.
+- **Config keys:** CAP-005.2 adds `naming.fictional_names`; NAME-008.1 adds `min_informative_words`, `original_fallback_chars` and `camera_words`.
 
 ## NAME-008 — Tasks
 
-- [ ] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`
+- [ ] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`; the fill works end to end once CAP-005.2 stores the visual fields
 - [ ] NAME-008.2 — `{reference}` in names: `BUILTINS` and migration `0012` for `descriptive`, `{reference}` from a cleared file's caption, the R-SAN-7 exception, `naming.fictional_names` · #355 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-008.1, SAN-010.3, CAP-005.2
 
 ## NAME-008 — Results
