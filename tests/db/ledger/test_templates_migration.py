@@ -458,7 +458,7 @@ def at_0009(alembic_cfg: Config, schema: str) -> Iterator[psycopg.Connection]:
 
 def test_0010_extends_0009_and_the_chain_has_one_head(alembic_cfg: Config) -> None:
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_heads() == ["0010"]
+    assert len(script.get_heads()) == 1  # later migrations extend the chain (0011)
     assert script.get_revision("0010").down_revision == "0009"
 
 
