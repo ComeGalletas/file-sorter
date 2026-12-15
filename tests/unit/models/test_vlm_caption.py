@@ -144,10 +144,13 @@ def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
 @pytest.mark.parametrize("name", V3_PROMPTS)
 def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     body = load_prompt(name).render().lower()  # R-CAP-1, R-CAP-4, R-SAN-10
-    assert "- reference: the name of a fictional character, franchise or artwork" in body
+    assert "- reference: the name of an existing fictional character, franchise or artwork" in body
     assert '"" when there is none' in body
     assert "goes in reference" in body and "never in subject or detail" in body
-    assert "never put a real person's name in reference" in body
+    # CAP-005.D7: known fictional names only; never a person, never a made-up word from the hint.
+    assert "that you recognize" in body
+    assert "never put a person's name in reference" in body
+    assert 'leave it "" for an unfamiliar or made-up word, even one in the file name' in body
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
@@ -161,7 +164,8 @@ def test_v3_keeps_v2s_sampling_and_lets_the_hint_suggest_reference_only(branch: 
     assert (v3.user, v3.max_side, v3.jpeg_quality) == (v2.user, v2.max_side, v2.jpeg_quality)
     alt = v3.user_alt or ""
     assert alt.startswith("The file is named <<<NAME\n{name}\nNAME>>>.")  # the fence stays
-    assert "may suggest reference, never colors, clothing or setting" in alt
+    assert "may suggest reference only when it holds an existing fictional name" in alt
+    assert "you recognize; never colors, clothing or setting" in alt
 
 
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
