@@ -12,7 +12,7 @@ import pytest
 
 from classifier.config import NamingConfig
 from classifier.naming.collisions import unique
-from classifier.naming.generic import dedupe
+from classifier.naming.generic import prune
 from classifier.naming.templates import (
     BUILTINS,
     MAX_TEMPLATE_LEN,
@@ -572,7 +572,7 @@ def test_render_prints_and_logs_nothing(
     assert caplog.records == []
 
 
-# --- NAME-007.1.3: a generic word at most once per name (R-NAME-9, NAME-007.D1 to D6) -------
+# --- R-NAME-9: placeholders dropped, generic words once (NAME-007.1.3, NAME-008.1.1) ------
 
 PLACEHOLDERS = frozenset({"person", "org", "location"})
 
@@ -598,27 +598,28 @@ def once(
     )
 
 
-def test_the_issue_example() -> None:
-    assert once("location zorp", "location quib") == "location_zorp_quib"
+def test_the_design_example() -> None:
+    # R-NAME-9 as amended (DOC-027.D2): `person_zorp_location_quib_person` -> `zorp_quib`.
+    assert once("person zorp location", "quib person") == "zorp_quib"
 
 
 @pytest.mark.parametrize(
     ("subject", "detail", "stem"),
     [
-        ("zorp person", "quib person", "zorp_person_quib"),  # the first is kept where it falls
-        ("org zorp org", "org org quib", "org_zorp_quib"),
-        ("person zorp", "org quib person org", "person_zorp_org_quib"),  # each word on its own
-        ("persona person", "person personal", "persona_person_personal"),  # whole words only
-        ("Person!", "[PERSON] zorp", "person_zorp"),  # as normalize() folds them
+        ("location zorp", "location quib", "zorp_quib"),  # NAME-007's example: none kept now
+        ("zorp person", "quib person", "zorp_quib"),
+        ("org zorp org", "org org quib", "zorp_quib"),
+        ("persona person", "person personal", "persona_personal"),  # whole words only
+        ("Person!", "[PERSON] zorp", "zorp"),  # as normalize() folds them
     ],
 )
-def test_later_occurrences_are_dropped_and_separators_collapse(
+def test_placeholders_are_dropped_and_separators_collapse(
     subject: str, detail: str, stem: str
 ) -> None:
     assert once(subject, detail) == stem
 
 
-def test_the_config_list_counts_like_a_placeholder() -> None:
+def test_the_config_list_is_kept_once() -> None:
     config = naming(generic_words=["Glorbix"])
     assert once("glorbix zorp", "GLORBIX quib", config=config) == "glorbix_zorp_quib"
     assert once("glorbix zorp", "glorbix quib", placeholders=frozenset()) == (
@@ -626,71 +627,85 @@ def test_the_config_list_counts_like_a_placeholder() -> None:
     )
 
 
-def test_an_all_generic_name_keeps_each_word_once() -> None:
-    # NAME-007.D4: not the short_hash fallback, which stays for an empty stem only.
-    assert once("person person", "org person org") == "person_org"
+def test_an_all_generic_name_keeps_each_generic_word_once() -> None:
+    # NAME-007.D4, for naming.generic_words: not the short_hash fallback.
+    config = naming(generic_words=["glorbix", "vex"])
+    assert once("glorbix glorbix", "vex glorbix vex", config=config) == "glorbix_vex"
+
+
+def test_an_all_placeholder_name_falls_back_to_short_hash() -> None:
+    # Every word dropped leaves an empty stem: NAME-001.D4's fallback.
+    assert once("person person", "org person org") == "0badc0de"
 
 
 def test_the_prefix_is_never_dropped_or_counted() -> None:
-    # NAME-007.D2: the prefix is added after the dedupe.
+    # NAME-007.D2: the prefix is added after the prune.
     config = naming(generic_words=["nsfw"])
     assert once("zorp nsfw", "quib nsfw", config=config, branch="nsfw") == "nsfw_zorp_nsfw_quib"
+    dropped = frozenset({"nsfw"})
+    assert once("zorp nsfw", "quib", placeholders=dropped, branch="nsfw") == "nsfw_zorp_quib"
 
 
-def test_a_generated_number_is_never_dropped_or_counted() -> None:
+def test_a_generated_number_is_never_dropped() -> None:
     # NAME-007.D2, D5: a trailing {seq} and an all-digit word stay, even if listed.
     template = "{subject}_{seq:3}"
-    assert once("person zorp person", template=template, seq=1) == "person_zorp_001"
+    assert once("person zorp person", template=template, seq=1) == "zorp_001"
     digits = frozenset({"person", "001", "0042"})
     out = once("0042 person 0042 person", template=template, placeholders=digits, seq=1)
-    assert out == "0042_person_0042_001"
+    assert out == "0042_0042_001"
 
 
 def test_a_middle_seq_on_the_full_path_is_kept_too() -> None:
     out = once("person zorp", "person", template="{seq:3}_{subject}_{detail}_{seq:3}", seq=7)
-    assert out == "007_person_zorp_007"
+    assert out == "007_zorp_007"
 
 
 def test_a_drop_that_joins_a_literal_value_is_checked_again() -> None:
-    # NAME-007.D6 (regression): a literal `zorp quib` was split by a placeholder; dropping the
-    # repeat joins it, so the deterministic rules run once more, then the dedupe again.
+    # NAME-007.D6 (regression, kept by NAME-008.1): a literal `zorp quib` was split by a
+    # placeholder; dropping it joins the value, so the deterministic rules run once more, then
+    # the prune again, which drops the placeholder that rule wrote.
     deterministic = Recorder({"zorp_quib": "[PERSON]"})
     full = Recorder()
-    assert once("person zorp", "person quib", full=full, deterministic=deterministic) == "person"
+    out = once("person zorp", "person quib", full=full, deterministic=deterministic)
+    assert out == "0badc0de"  # nothing left: NAME-001.D4
     # No {seq}: the first pass is the full rules alone; the re-check is deterministic only.
     assert full.seen == ["person_zorp_person_quib"]  # the model is never asked again
-    assert deterministic.seen == ["person_zorp_quib"]
+    assert deterministic.seen == ["zorp_quib"]
 
 
 def test_without_a_drop_there_is_no_second_check() -> None:
     deterministic = Recorder()
-    assert once("person zorp", "quib", deterministic=deterministic) == "person_zorp_quib"
+    assert once("glorp zorp", "quib", deterministic=deterministic) == "glorp_zorp_quib"
     assert deterministic.seen == []
 
 
 def test_without_deterministic_rules_the_one_sanitizer_rechecks() -> None:
     full = Recorder({"zorp_quib": "[ORG]"})
     out = once("org zorp", "org quib", full=full, deterministic=None)
-    assert out == "org"
-    assert full.seen == ["org_zorp_org_quib", "org_zorp_quib"]
+    assert out == "0badc0de"
+    assert full.seen == ["org_zorp_org_quib", "zorp_quib"]
 
 
-def test_no_generic_words_leaves_the_name_as_before() -> None:
+def test_no_placeholder_or_generic_words_leaves_the_name_as_before() -> None:
     out = once("person zorp", "person quib", placeholders=frozenset())
     assert out == "person_zorp_person_quib"
 
 
-def test_a_collision_suffix_comes_after_the_dedupe() -> None:
-    # unique() runs on render()'s result, so its suffix never reaches the dedupe.
-    stem = once("person zorp", "person")
-    assert stem == "person_zorp"
-    name = unique(stem, ".png", {"person_zorp.png"}, has_seq=False, max_len=120)
+def test_a_collision_suffix_comes_after_the_prune() -> None:
+    # unique() runs on render()'s result, so its suffix never reaches the prune.
+    stem = once("person zorp", "person glim")
+    assert stem == "zorp_glim"
+    name = unique(stem, ".png", {"zorp_glim.png"}, has_seq=False, max_len=120)
     head, _, number = name.removesuffix(".png").rpartition("_")
-    assert head == "person_zorp"
+    assert head == "zorp_glim"
     assert number.isdigit()
 
 
-def test_dedupe_alone() -> None:
-    assert dedupe("", PLACEHOLDERS) == ""
-    assert dedupe("zorp", frozenset()) == "zorp"
-    assert dedupe("person_person_007_007", frozenset({"person", "007"})) == "person_007_007"
+def test_prune_alone() -> None:
+    assert prune("", drop=PLACEHOLDERS) == ""
+    assert prune("zorp", drop=frozenset()) == "zorp"
+    assert prune("person_person_007_007", drop=frozenset({"person", "007"})) == "007_007"
+    glorb = frozenset({"glorb", "007"})
+    assert prune("glorb_glorb_007_007", drop=frozenset(), once=glorb) == "glorb_007_007"
+    # A word in both lists is dropped: a placeholder never stays.
+    assert prune("glorb_zorp_glorb", drop=glorb, once=glorb) == "zorp"

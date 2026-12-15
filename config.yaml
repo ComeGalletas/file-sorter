@@ -42,7 +42,7 @@ naming:
   nsfw_template: null                # optional override; null = the category's own template (R-NAME-4)
   nsfw_prefix: "nsfw_"               # prepended to every adult name; "" disables (R-NAME-8)
   max_len: 120
-  generic_words: []                  # appear at most once per name, with the sanitizer's placeholder words (R-NAME-9)
+  generic_words: []                  # appear at most once per name; the sanitizer's placeholder words are dropped (R-NAME-9)
 
 rag:
   top_k: 5

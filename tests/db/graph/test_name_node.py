@@ -323,25 +323,28 @@ def test_the_final_name_is_sanitized_again_after_a_suffix(
     # that suffix from unique(), so the re-run must catch it and the row gets another name.
     first = _add(db, 15, caption=_caption("glorm", ""))
     second = _add(db, 16, caption=_caption("glorm", ""))
-    name(db, _ctx(folders, config))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=2)
     assert _row(db, first)["proposed_path"].endswith("/glorm.png")
     second_path = _row(db, second)["proposed_path"]
     assert "glorm_002" not in second_path and second_path.endswith(".png")
     assert second_path != _row(db, first)["proposed_path"]
+    # R-NAME-9 (DOC-027.D2): "[HUSHED]" is dropped, which empties the stem, so it falls back
+    # to the short hash (NAME-001.D4), never to the unchecked "glorm_002".
+    assert second_path.endswith(f"/{_hash(16)[:8]}.png")
 
 
-def test_a_placeholder_the_suffix_recheck_repeats_stays_once(
+def test_a_placeholder_the_suffix_recheck_writes_is_dropped(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config
 ) -> None:
-    # R-NAME-9 (PR #344 review): the second row's suffix makes "glorm_002", the rule writes
-    # "[HUSHED]" for it, and "hushed" is already the name's first word. The re-check's result
-    # is deduplicated, then made unique and checked again.
-    first = _add(db, 17, caption=_caption("hushed glorm", ""))
-    second = _add(db, 18, caption=_caption("hushed glorm", ""))
+    # R-NAME-9 (PR #344 review; DOC-027.D2): the second row's suffix makes "glorm_002" and the
+    # rule writes "[HUSHED]" for it. The re-check's result is pruned, so the placeholder goes,
+    # then the shorter name is made unique and checked again.
+    first = _add(db, 17, caption=_caption("zorp glorm", ""))
+    second = _add(db, 18, caption=_caption("zorp glorm", ""))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=2)
     # The first keeps the bare name (R-NAME-6, NAME-006.2's 0010 seed).
-    assert _row(db, first)["proposed_path"].endswith("/hushed_glorm.png")
-    assert _row(db, second)["proposed_path"].endswith("/hushed.png")  # not "hushed_hushed"
+    assert _row(db, first)["proposed_path"].endswith("/zorp_glorm.png")
+    assert _row(db, second)["proposed_path"].endswith("/zorp.png")  # not "zorp_hushed"
 
 
 def test_a_broken_stored_template_falls_back_and_logs_only_its_name(
@@ -518,7 +521,7 @@ def test_the_render_runs_the_entity_rule_on_the_stem_only(
     fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
     result = name(db, _entity_ctx(folders, config, fake))
     assert result == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish.png"
+    assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/beside_a_quarbish.png"  # R-NAME-9
     # DOC-007.D1: the model got the normalized stem, never a path, a folder or an extension.
     # (`descriptive` has no {seq} since DOC-026.D2; a template that keeps one is pinned in the
     # NAME-005 / DOC-024 section below.)
@@ -538,15 +541,15 @@ def test_the_render_keeps_a_span_the_entity_keep_list_names(
     assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
-def test_a_placeholder_the_rules_write_twice_stays_once(
+def test_the_placeholders_the_rules_write_are_dropped(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
-    # R-NAME-9, NAME-007.D1: the entity rule writes `person` for each span; the name keeps one.
+    # R-NAME-9 (DOC-027.D2): the entity rule writes `person` for each span; none of them stays.
     config = _with_rules(config, tmp_path, entity=True, keep=[])
     h = _add(db, 34, caption=_caption("Zhyndel", "beside zhyndel"))
     fake = FakeEntityOllama({"zhyndel_beside_zhyndel": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/person_beside.png")  # bare: one row
+    assert _row(db, h)["proposed_path"].endswith("/beside.png")  # bare: one row
     assert fake.stems == ["zhyndel_beside_zhyndel"]
 
 
@@ -794,7 +797,9 @@ def test_a_missing_working_copy_falls_back_to_the_mtime(
 
 PLACEHOLDERS = _caption("[PERSON]", "[PERSON] at [LOCATION]")  # placeholder words only
 PLACEHOLDER_STEM = "person_person_at_location"  # what the entity model sees
-NAMED_STEM = "person_at_location"  # the proposed name: `person` once (R-NAME-9, NAME-007)
+# The proposed name: the rules' placeholder `person` dropped (R-NAME-9, DOC-027.D2). These
+# rules write only `person`, so `location` is a plain caption word here.
+NAMED_STEM = "at_location"
 
 
 @pytest.mark.parametrize("span", ["location_001", "001"])
@@ -827,7 +832,8 @@ def test_a_name_split_by_a_middle_seq_reaches_the_entity_model_whole(
     h = _add(db, 63, caption=_caption("Qorvex", "Zhyndel"))
     fake = FakeEntityOllama({"qorvex001zhyndel": "qorvex001zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/person.png")
+    # The whole stem was one span, and its placeholder is dropped: NAME-001.D4's short hash.
+    assert _row(db, h)["proposed_path"].endswith(f"/{_hash(63)[:8]}.png")
     assert fake.stems == ["qorvex001zhyndel"]
 
 
@@ -846,4 +852,5 @@ def test_a_literal_rule_still_applies_to_a_rendered_seq(
     _assign_template(db, "{subject}_{seq:3}")
     h = _add(db, 62, caption=_caption("glorm", ""))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/hushed.png")
+    # "glorm_001" became "[HUSHED]", which is dropped: NAME-001.D4's short hash.
+    assert _row(db, h)["proposed_path"].endswith(f"/{_hash(62)[:8]}.png")

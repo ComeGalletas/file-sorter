@@ -20,7 +20,7 @@ from datetime import datetime
 from types import MappingProxyType
 
 from classifier.config import NamingConfig
-from classifier.naming.generic import dedupe_checked  # R-NAME-9
+from classifier.naming.generic import prune_checked  # R-NAME-9
 
 # R-NAME-2's tokens.
 TOKENS = frozenset(
@@ -387,9 +387,10 @@ def render(
        (NAME-005.D2; every built-in): see `_trailing_split` and `_sanitized_stem`. Without
        it, with no `{seq}` rendered, or with a `{seq}` before file-derived text (PR #329's
        privacy review), `sanitize` runs over the whole stem, numbers included, as before;
-    3b. a generic word appears at most once (R-NAME-9): `placeholder_words` (the sanitize
-       rules' own, NAME-007.D1) and `config.generic_words`; see `generic.dedupe_checked`.
-       It runs before the prefix and before `unique()`, so neither is dropped or counted;
+    3b. R-NAME-9 (DOC-027.D2): `placeholder_words` (the sanitize rules' own, NAME-007.D1)
+       are dropped, and each of `config.generic_words` is kept once; see
+       `generic.prune_checked`. It runs before the prefix and before `unique()`, so neither
+       is dropped or counted;
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
@@ -402,10 +403,16 @@ def render(
         stem = _sanitized_stem(*split, sanitize, sanitize_generated)
     else:
         stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
-    # R-NAME-9, NAME-007.D6: the re-check after a drop is deterministic when the caller gave
-    # those rules; otherwise the one sanitizer it gave, which fails closed.
-    generic = placeholder_words | config.folded_generic_words()
-    stem = dedupe_checked(stem, generic, sanitize_generated or sanitize, normalize)
+    # R-NAME-9 (DOC-027.D2): placeholders dropped, generic words once. NAME-007.D6: the
+    # re-check after a drop is deterministic when the caller gave those rules; otherwise the
+    # one sanitizer it gave, which fails closed.
+    stem = prune_checked(
+        stem,
+        sanitize_generated or sanitize,
+        normalize,
+        drop=placeholder_words,
+        once=config.folded_generic_words(),
+    )
     if not stem:
         stem = normalize(tokens.short_hash)  # NAME-001.D4
     prefix = config.nsfw_prefix if tokens.branch == "nsfw" else ""
