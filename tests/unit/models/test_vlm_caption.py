@@ -427,3 +427,24 @@ def test_the_recorded_caption_scenario_replays(
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
     assert answer.prompt_version == f"caption_{branch}_v2"
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v1_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v1 regression replay, not a behaviour the caption node uses: the node captions with v2.
+    # CAP-004.D1 keeps the v1 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-001.1.4) so the v1 text stays pinned and no recording is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v1")
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v1"

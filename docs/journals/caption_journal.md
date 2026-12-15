@@ -243,6 +243,8 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - [x] CAP-004.1.1 (fbab5d2) — `caption_safe_v2` and `caption_nsfw_v2` with the R-CAP-4 trait rule (a name in caption and tags only), the v2 `*.example.md` files, unit tests on the prompt text; v1 stays (CAP-004.D1, D2)
   - [x] CAP-004.1.2 (fa27db1) — `eval/caption_eval.py --traits`: drawn figures, v1 against v2 on both branches (CAP-004.D3)
   - [x] CAP-004.1.3 (66590c5) — switch `CAPTION_PROMPTS` to v2, re-record the caption scenario, gpu tier expects v2
+  - [x] CAP-004.1.4 (ddef3cd) — journal Results
+  - [x] CAP-004.1.5 — a v1 regression replay serves the kept v1 recordings, so the orphan check passes (lead's option 1 on #341)
 
 ## CAP-004 — Results
 
@@ -267,7 +269,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
   - The visible-text check (CAP-001.D5, measured, never asserted) came out transcribed on both branches, the same as v1. Sanitize-on-write stays the net.
 - **Tests:**
   - Unit (`tests/unit` + `tests/devtools`): 2773 passed. Lint clean.
-  - The recordings audit passes with the v1 recordings kept.
+  - **CAP-004.1.5, the orphan check (TST-012.1.2):** with the client on v2, a full default run flagged the 10 v1 recordings as never served, which blocked the first push. On the lead's pick (option 1 on #341), the v1 recordings stay. `test_v1_regression_replay_of_the_recorded_caption_scenario` serves them: a v1 regression replay, not a behaviour the node uses. It pins the v1 prompts as loadable and traceable (CAP-004.D1). Acceptance file: 87 passed.
   - The pre-push counts (default tiers + gpu + acceptance) are in the PR.
 - **Status: DONE_WITH_CONCERNS.**
   - **Concern (low):** the eval uses 10 simple drawn figures. Real photos and detailed art may answer differently. Follow-up: the human's readability re-check on the box, plus the local v2 wording (CAP-004.D2).
