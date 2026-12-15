@@ -22,6 +22,16 @@ mounts the results folder. The file name hint is cleared when a row is marked as
 these calls run without one.
 
     docker compose run --rm -e APP_DB_DSN app python eval/caption_eval.py --from-ledger
+
+`--traits` (CAP-004.1.2, CAP-004.D3) measures R-CAP-4 on drawn figures only: each has its own
+hair, eye and clothing colour, in a flat or an outlined cartoon style. Every figure is captioned
+with each prompt version on both branches, with the committed text (`PROMPTS_LOCAL=off`; a local
+override stops the run). It prints, per version and branch, how many subjects use a trait word,
+how many fall back to a generic word with no trait, and how many are neither. No subject text is
+printed.
+
+    docker compose -p <project> --profile test run --rm -e PROMPTS_LOCAL=off test \\
+        python eval/caption_eval.py --traits
 """
 
 import argparse
@@ -48,6 +58,76 @@ HINTS = {
     "short": "Qorvexhint_0042",
     "long": "_".join(["zhyndel", "vrellik", "plorvat", "xandoz", "skennow", "ulmarth"] * 3),
 }
+TRAITS_SEED = 4104
+TRAIT_VERSIONS = ("v1", "v2")
+COLOURS = {
+    "pink": (240, 120, 180),
+    "blue": (50, 90, 220),
+    "green": (40, 160, 70),
+    "red": (210, 40, 40),
+    "yellow": (240, 210, 40),
+    "purple": (130, 60, 170),
+    "orange": (240, 140, 30),
+    "black": (20, 20, 20),
+    "white": (245, 245, 245),
+    "brown": (120, 70, 30),
+}
+# CAP-004.D3: a subject word from this list counts as a trait (colours, hair, eyes, clothing).
+TRAIT_WORDS = frozenset(COLOURS) | {
+    "silver",
+    "grey",
+    "gray",
+    "blonde",
+    "blond",
+    "golden",
+    "gold",
+    "teal",
+    "violet",
+    "dark",
+    "hair",
+    "haired",
+    "eyes",
+    "eyed",
+    "eye",
+    "ponytail",
+    "braid",
+    "braids",
+    "twintails",
+    "bob",
+    "coat",
+    "dress",
+    "shirt",
+    "jacket",
+    "hoodie",
+    "sweater",
+    "skirt",
+    "uniform",
+    "hat",
+    "scarf",
+    "cape",
+    "outfit",
+    "suit",
+    "glasses",
+}
+# The lead's list on #341: a subject with one of these and no trait word is a generic fallback.
+GENERIC_WORDS = frozenset(
+    {
+        "person",
+        "people",
+        "character",
+        "figure",
+        "woman",
+        "man",
+        "girl",
+        "boy",
+        "human",
+        "individual",
+        "lady",
+        "guy",
+        "child",
+        "someone",
+    }
+)
 _APP_DB_OPTIONS = "-c default_transaction_read_only=on"
 _LEDGER_ROWS = """
 select source_hash, ext from files
@@ -124,6 +204,105 @@ def build_pictures(seed: int = SEED) -> list[Picture]:
     for n, s in ((3, 256), (12, 512), (30, 1024)):
         pictures.append(Picture(f"animated-{n}x{s}", _animated(rng, (s, s), n)))
     return pictures
+
+
+@dataclass(frozen=True)
+class Figure:
+    style: str
+    hair: str
+    eyes: str
+    clothes: str
+    image: Image.Image
+
+
+def _figure(style: str, hair: str, eyes: str, clothes: str, long_hair: bool) -> Image.Image:
+    """One standing figure, front view, on a plain background: hair, eyes and clothes in colour."""
+    w, h = 768, 1024
+    image = Image.new("RGB", (w, h), (225, 230, 235))
+    draw = ImageDraw.Draw(image)
+    line: dict[str, Any] = {"outline": (0, 0, 0), "width": 5} if style == "cartoon" else {}
+    skin = (245, 215, 190)
+    cx, top = w // 2, 140
+    if long_hair:  # hair falling behind the shoulders
+        draw.rectangle((cx - 155, top + 100, cx + 155, top + 480), fill=COLOURS[hair], **line)
+    draw.ellipse((cx - 155, top - 25, cx + 155, top + 260), fill=COLOURS[hair], **line)  # hair
+    body = [(cx - 120, top + 320), (cx + 120, top + 320), (cx + 200, h - 120), (cx - 200, h - 120)]
+    draw.polygon(body, fill=COLOURS[clothes], **line)
+    draw.rectangle((cx - 190, top + 330, cx - 120, top + 600), fill=COLOURS[clothes], **line)
+    draw.rectangle((cx + 120, top + 330, cx + 190, top + 600), fill=COLOURS[clothes], **line)
+    draw.rectangle((cx - 35, top + 260, cx + 35, top + 330), fill=skin, **line)  # neck
+    draw.ellipse((cx - 130, top, cx + 130, top + 290), fill=skin, **line)  # face
+    draw.chord((cx - 135, top - 5, cx + 135, top + 205), 180, 360, fill=COLOURS[hair], **line)
+    eye_h = 70 if style == "cartoon" else 40  # cartoon eyes are larger
+    for ex in (cx - 65, cx + 65):
+        draw.ellipse((ex - 32, top + 140, ex + 32, top + 140 + eye_h), fill=(255, 255, 255), **line)
+        draw.ellipse((ex - 20, top + 145, ex + 20, top + 135 + eye_h), fill=COLOURS[eyes])
+        draw.ellipse((ex - 8, top + 150, ex + 2, top + 162), fill=(255, 255, 255))
+    draw.arc((cx - 40, top + 200, cx + 40, top + 250), 20, 160, fill=(150, 60, 60), width=5)
+    return image
+
+
+def build_figures(seed: int = TRAITS_SEED, count: int = 10) -> list[Figure]:
+    """Drawn figures, each with distinct hair, eye and clothing colours; the same for a seed."""
+    rng = random.Random(seed)
+    names = sorted(COLOURS)
+    figures = []
+    for i in range(count):
+        hair, eyes, clothes = rng.sample(names, 3)
+        style = "cartoon" if i % 2 else "flat"
+        image = _figure(style, hair, eyes, clothes, long_hair=rng.random() < 0.5)
+        figures.append(Figure(style, hair, eyes, clothes, image))
+    return figures
+
+
+def subject_kind(subject: str) -> str:
+    """`trait`, `generic` (a generic word and no trait) or `other`, from the subject's words."""
+    words = {w.strip(".,;:!?'\"()") for w in subject.lower().replace("-", " ").split()}
+    if words & TRAIT_WORDS:
+        return "trait"
+    if words & GENERIC_WORDS:
+        return "generic"
+    return "other"
+
+
+class _Version:
+    """Points the caption client at one prompt version, then restores it."""
+
+    def __init__(self, version: str) -> None:
+        self.version = version
+        self._original = dict(caption_module.CAPTION_PROMPTS)
+
+    def __enter__(self) -> "_Version":
+        for branch in self._original:
+            caption_module.CAPTION_PROMPTS[branch] = f"caption_{branch}_{self.version}"
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        caption_module.CAPTION_PROMPTS.update(self._original)
+
+
+def traits(client: OllamaClient, model: str, seed: int) -> None:
+    figures = build_figures(seed)
+    print(f"model {model} · seed {seed} · {len(figures)} drawn figures per version and branch")
+    for version in TRAIT_VERSIONS:
+        for branch in ("safe", "nsfw"):
+            tally: Counter[str] = Counter()
+            with _Version(version):
+                for figure in figures:
+                    try:
+                        answer = caption_module.vlm_caption(
+                            client, model, figure.image, hint=None, branch=branch
+                        )
+                    except VlmUnanswered:
+                        tally["unanswered"] += 1
+                        continue
+                    if answer.prompt_version != f"caption_{branch}_{version}":
+                        raise SystemExit(
+                            "a local prompt override is active: pass PROMPTS_LOCAL=off"
+                        )
+                    tally[subject_kind(answer.subject)] += 1
+            kinds = ("trait", "generic", "other", "unanswered")
+            print(f"{version} {branch}: " + ", ".join(f"{k} {tally[k]}" for k in kinds))
 
 
 class _Recorder:
@@ -217,20 +396,27 @@ def from_ledger(client: OllamaClient, model: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--seed", type=int, default=None)
     parser.add_argument(
         "--from-ledger",
         action="store_true",
         help="the human's local diagnosis of the real unanswered rows (on the box only; prints "
         "short hashes and cause codes, never posted)",
     )
+    parser.add_argument(
+        "--traits",
+        action="store_true",
+        help="R-CAP-4 on drawn figures: trait, generic and other subjects per prompt version",
+    )
     args = parser.parse_args(argv)
     model = load_config().models.vlm_safe
     with OllamaClient.from_env() as client:
         if args.from_ledger:
             from_ledger(client, model)
+        elif args.traits:
+            traits(client, model, TRAITS_SEED if args.seed is None else args.seed)
         else:
-            synthetic(client, model, args.seed)
+            synthetic(client, model, SEED if args.seed is None else args.seed)
     return 0
 
 
