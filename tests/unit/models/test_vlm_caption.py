@@ -21,7 +21,9 @@ from classifier.models.vlm_caption import UNANSWERED_REASON, CaptionAnswer, vlm_
 from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
-CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1")
+# CAP-004.D1: the v1 files stay loadable beside v2, so earlier rows stay traceable (R-CAP-3).
+CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1", "caption_safe_v2", "caption_nsfw_v2")
+V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2")
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
 HINT = "Qorvexhint_Zhyndelname"
@@ -69,10 +71,41 @@ def test_caption_prompt_rules(name: str) -> None:
     assert "first, middle and last frames" in body  # pick_frames on an animated image
 
 
-def test_the_adult_prompt_is_neutral_and_names_franchises() -> None:
-    body = load_prompt("caption_nsfw_v1").render().lower()
+@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2"])
+def test_the_adult_prompt_is_neutral_and_names_franchises(name: str) -> None:
+    body = load_prompt(name).render().lower()
     assert "neutral, non-graphic" in body  # R-CAP-2
     assert "franchise" in body
+
+
+@pytest.mark.parametrize("name", V2_PROMPTS)
+def test_v2_describes_people_and_characters_by_visible_traits(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-4, CAP-004.D1
+    assert "anime or cartoon character" in body and "human-looking figure" in body
+    for trait in ("hair colour and style", "eye colour", "clothing", "distinctive features"):
+        assert trait in body
+    assert "never use a generic word" in body and "on its own as subject" in body
+
+
+@pytest.mark.parametrize("name", V2_PROMPTS)
+def test_v2_never_suggests_a_generic_subject_or_a_name_as_subject(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-4: a name in caption and tags only
+    assert "describe people generically" not in body
+    assert '"a person"' not in body and '"figure", "portrait"' not in body
+    assert "name it in subject" not in body
+    assert "in caption and tags" in body and "never in subject or detail" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v2_keeps_v1s_front_matter(branch: str) -> None:
+    v1, v2 = load_prompt(f"caption_{branch}_v1"), load_prompt(f"caption_{branch}_v2")
+    assert (v2.options, v2.retry_options, v2.output_schema) == (
+        v1.options,
+        v1.retry_options,
+        v1.output_schema,
+    )
+    assert (v2.user, v2.user_alt, v2.max_side) == (v1.user, v1.user_alt, v1.max_side)
+    assert (v2.jpeg_quality, v2.keep_alive) == (v1.jpeg_quality, v1.keep_alive)
 
 
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
