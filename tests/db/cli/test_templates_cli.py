@@ -32,9 +32,9 @@ CONFIG = str(ROOT / "config.yaml")
 runner = CliRunner()
 
 BUILTIN_ROWS = [
-    ("descriptive", True, "{subject}_{detail|max=40}_{seq:3}"),
-    ("reference", True, "{reference|or={subject}}_{seq:3}"),
-    ("dated", True, "{date}_{subject}_{seq:3}"),
+    ("descriptive", True, "{subject}_{detail|max=40}"),
+    ("reference", True, "{reference|or={subject}}"),
+    ("dated", True, "{date}_{subject}"),
     ("category-seq", True, "{category}_{seq:4}"),
     ("keep-original", True, "{original_sanitized}"),
     ("hash", True, "{short_hash}"),
@@ -220,7 +220,7 @@ def test_add_refuses_a_builtin_name(cli: None, schema_dsn: str) -> None:
     assert result.output.strip() == "error: a template with that name already exists"
     assert _rows(
         schema_dsn, "select template, builtin from naming_templates where name = 'descriptive'"
-    ) == [("{subject}_{detail|max=40}_{seq:3}", True)]
+    ) == [("{subject}_{detail|max=40}", True)]
 
 
 def test_duplicate_add_never_echoes_the_key(
@@ -297,7 +297,7 @@ def test_assign_per_category_on_both_axes(cli: None, schema_dsn: str) -> None:
         ("category", "topic", "Vexmoor", "hash"),
     ]
     listed = run("list").output
-    assert "dated\tyes\t{date}_{subject}_{seq:3}\tformat:Glorpic" in listed
+    assert "dated\tyes\t{date}_{subject}\tformat:Glorpic" in listed
     assert "hash\tyes\t{short_hash}\ttopic:Vexmoor" in listed
 
 
@@ -361,7 +361,7 @@ def test_assigned_template_is_listed_once_per_scope(cli: None, schema_dsn: str) 
     for axis, name in (("format", "Glorpic"), ("topic", "Vexmoor")):
         assert run("assign", "descriptive", "--axis", axis, "--category", name).exit_code == 0
     listed = run("list").output
-    assert "descriptive\tyes\t{subject}_{detail|max=40}_{seq:3}\tglobal,format:Glorpic," in listed
+    assert "descriptive\tyes\t{subject}_{detail|max=40}\tglobal,format:Glorpic," in listed
     assert listed.count("topic:Vexmoor") == 1
 
 

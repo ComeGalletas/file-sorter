@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 import psycopg
@@ -164,9 +164,10 @@ def test_a_captioned_row_is_proposed_in_its_folder(
     result = name(db, _ctx(folders, config))
     assert result == NameResult(proposed=1)
     row = _row(db, h)
-    # No topic: the no_topic folder; the default template `descriptive` (D3), seq 1.
+    # No topic: the no_topic folder; the default template `descriptive` (D3), no number: the
+    # name isn't taken (R-NAME-6, DOC-026.D2).
     assert row["status"] == "proposed" and row["template"] == "descriptive"
-    assert row["proposed_path"] == "General/Glorpic-dir/zhyndel_beside_a_quarbish_001.png"
+    assert row["proposed_path"] == "General/Glorpic-dir/zhyndel_beside_a_quarbish.png"
     assert row["error"] is None
     assert _tree(folders[1]) == before  # nothing written under results_root
 
@@ -247,8 +248,10 @@ def test_names_are_unique_within_the_run_and_per_folder(
     a, b, c = _add(db, 10), _add(db, 11), _add(db, 12, topic="Vexmoor")
     name(db, _ctx(folders, config))
     paths = [_row(db, h)["proposed_path"] for h in (a, b, c)]
-    assert paths[0].endswith("_001.png") and paths[1].endswith("_002.png")  # R-NAME-6
-    assert paths[2].endswith("_001.png")  # another folder: the same name is free
+    # R-NAME-6 (DOC-026.D2): the first keeps the bare name, the second gets _002.
+    assert paths[0].endswith("/zhyndel_beside_a_quarbish.png")
+    assert paths[1].endswith("/zhyndel_beside_a_quarbish_002.png")
+    assert paths[2].endswith("/zhyndel_beside_a_quarbish.png")  # another folder: free
 
 
 def test_names_already_on_disk_or_in_the_ledger_are_taken(
@@ -256,7 +259,7 @@ def test_names_already_on_disk_or_in_the_ledger_are_taken(
 ) -> None:
     folder = folders[1] / "General" / "Glorpic-dir"
     folder.mkdir(parents=True)
-    (folder / "Zhyndel_Beside_A_Quarbish_001.PNG").write_bytes(b"")  # NAME-001.D3: casefolded
+    (folder / "Zhyndel_Beside_A_Quarbish.PNG").write_bytes(b"")  # NAME-001.D3: casefolded
     _add(db, 13, status="proposed")  # a name proposed by an earlier run
     db.execute(
         "update files set proposed_path = 'General/Glorpic-dir/zhyndel_beside_a_quarbish_002.png'"
@@ -270,6 +273,49 @@ def test_names_already_on_disk_or_in_the_ledger_are_taken(
     assert _tree(folders[1]) == before
 
 
+def test_a_run_of_one_name_is_bare_then_002_then_003(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-NAME-6 (DOC-026.D2, NAME-006.D1): no number unless the name is taken, in arrival order.
+    rows = [_add(db, 17 + i) for i in range(3)]
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=3)
+    names = [PurePosixPath(str(_row(db, h)["proposed_path"])).name for h in rows]
+    assert names == [
+        "zhyndel_beside_a_quarbish.png",
+        "zhyndel_beside_a_quarbish_002.png",
+        "zhyndel_beside_a_quarbish_003.png",
+    ]
+
+
+BARE = "General/Glorpic-dir/zhyndel_beside_a_quarbish.png"
+
+
+def test_a_rerun_does_not_collide_with_its_own_earlier_proposal(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-NAME-6 as amended (NAME-006.D3): a row named again still carries its earlier
+    # proposal; only `proposed`/`filed` rows feed the ledger's taken names, so it keeps the
+    # bare name instead of taking _002 from itself.
+    h = _add(db, 20)
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, h))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"] == BARE
+
+
+def test_another_rows_proposal_of_the_same_name_is_still_taken(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The control for NAME-006.D3: the same stale proposal on a row being named, but another
+    # row's live proposal holds the bare name, so this one gets _002.
+    other = _add(db, 21, status="proposed")
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, other))
+    h = _add(db, 22)
+    db.execute("update files set proposed_path = %s where source_hash = %s", (BARE, h))
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"] == BARE.replace(".png", "_002.png")
+    assert _row(db, other)["proposed_path"] == BARE  # untouched
+
+
 def test_the_final_name_is_sanitized_again_after_a_suffix(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config
 ) -> None:
@@ -278,7 +324,7 @@ def test_the_final_name_is_sanitized_again_after_a_suffix(
     first = _add(db, 15, caption=_caption("glorm", ""))
     second = _add(db, 16, caption=_caption("glorm", ""))
     name(db, _ctx(folders, config))
-    assert _row(db, first)["proposed_path"].endswith("/glorm_001.png")
+    assert _row(db, first)["proposed_path"].endswith("/glorm.png")
     second_path = _row(db, second)["proposed_path"]
     assert "glorm_002" not in second_path and second_path.endswith(".png")
     assert second_path != _row(db, first)["proposed_path"]
@@ -293,8 +339,8 @@ def test_a_placeholder_the_suffix_recheck_repeats_stays_once(
     first = _add(db, 17, caption=_caption("hushed glorm", ""))
     second = _add(db, 18, caption=_caption("hushed glorm", ""))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=2)
-    # The seeded `descriptive` row keeps its {seq} until NAME-006.2: either form is the first.
-    assert re.search(r"/hushed_glorm(_001)?\.png$", _row(db, first)["proposed_path"])
+    # The first keeps the bare name (R-NAME-6, NAME-006.2's 0010 seed).
+    assert _row(db, first)["proposed_path"].endswith("/hushed_glorm.png")
     assert _row(db, second)["proposed_path"].endswith("/hushed.png")  # not "hushed_hushed"
 
 
@@ -472,10 +518,10 @@ def test_the_render_runs_the_entity_rule_on_the_stem_only(
     fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
     result = name(db, _entity_ctx(folders, config, fake))
     assert result == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish_001.png"
+    assert _row(db, h)["proposed_path"] == "General/Glorpic-dir/person_beside_a_quarbish.png"
     # DOC-007.D1: the model got the normalized stem, never a path, a folder or an extension.
-    # DOC-024 (NAME-005.D2): and never the rendered {seq}, which only the deterministic rules
-    # check. Before DOC-024 the model was asked about "..._quarbish_001".
+    # (`descriptive` has no {seq} since DOC-026.D2; a template that keeps one is pinned in the
+    # NAME-005 / DOC-024 section below.)
     assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
@@ -484,12 +530,11 @@ def test_the_render_keeps_a_span_the_entity_keep_list_names(
 ) -> None:
     # R-SAN-9, SAN-008.D4: the R-SAN-7 re-check of the rendered name applies the keep list. The
     # model calls the made-up word a PERSON in its `_`-joined rendered form; the entry matches.
-    # DOC-024 (NAME-005.D2): the model sees the stem without the rendered {seq} (SAN-009.1).
     config = _with_rules(config, tmp_path, entity=True, keep=[], entity_keep=["ZHYNDEL"])
     h = _add(db, 33)
     fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish.png")
     assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
@@ -501,7 +546,7 @@ def test_a_placeholder_the_rules_write_twice_stays_once(
     h = _add(db, 34, caption=_caption("Zhyndel", "beside zhyndel"))
     fake = FakeEntityOllama({"zhyndel_beside_zhyndel": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert re.search(r"/person_beside(_\d+)?\.png$", _row(db, h)["proposed_path"])
+    assert _row(db, h)["proposed_path"].endswith("/person_beside.png")  # bare: one row
     assert fake.stems == ["zhyndel_beside_zhyndel"]
 
 
@@ -514,7 +559,7 @@ def test_the_config_generic_words_reach_the_name_node(
     config = config.model_copy(update=dict(naming=naming))
     h = _add(db, 35, caption=_caption("quarbish Zhyndel", "beside a quarbish"))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
-    assert re.search(r"/quarbish_zhyndel_beside_a(_\d+)?\.png$", _row(db, h)["proposed_path"])
+    assert _row(db, h)["proposed_path"].endswith("/quarbish_zhyndel_beside_a.png")  # bare
 
 
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
@@ -523,12 +568,18 @@ def test_the_entity_model_is_not_asked_about_an_incremented_seq(
     # NAME-003.D2, D4: the "_002" the node made by incrementing {seq} is checked by the literal
     # and regex rules only, so a span the model would find there is never asked for.
     config = _with_rules(config, tmp_path, entity=True, keep=[])
+    _assign_template(db, SEQ_TEMPLATE)
     first, second = _add(db, 31), _add(db, 32)
     fake = FakeEntityOllama({"zhyndel_beside_a_quarbish_002": "beside"})
     name(db, _entity_ctx(folders, config, fake))
     assert _row(db, first)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_001.png")
     assert _row(db, second)["proposed_path"].endswith("/zhyndel_beside_a_quarbish_002.png")
     assert "zhyndel_beside_a_quarbish_002" not in fake.stems  # the render-time stems only
+
+
+# NAME-005's shape, a trailing {seq}: the old `descriptive`, now a user template's
+# (DOC-026.D2). The tests about a rendered or incremented {seq} assign it explicitly.
+SEQ_TEMPLATE = "{subject}_{detail|max=40}_{seq:3}"
 
 
 def _assign_template(db: psycopg.Connection, template: str) -> None:
@@ -757,6 +808,7 @@ def test_placeholder_names_keep_their_seq_when_the_model_would_eat_it(
     # NAME-005.D1's reproduction: the model calls the digits after label words one more
     # entity. Before DOC-024 the first row's name lost its number and the second got "_001".
     config = _with_rules(config, tmp_path, entity=True, keep=[])
+    _assign_template(db, SEQ_TEMPLATE)
     first, second = _add(db, 60, caption=PLACEHOLDERS), _add(db, 61, caption=PLACEHOLDERS)
     fake = FakeEntityOllama({f"{PLACEHOLDER_STEM}_001": span})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=2)

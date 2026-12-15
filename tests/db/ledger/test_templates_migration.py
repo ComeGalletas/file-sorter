@@ -1,5 +1,7 @@
 """DB-009.1 acceptance: migration 0008 adds `naming_templates` and `template_assignments`.
 
+NAME-006.2 acceptance: migration 0010 drops `{seq}` from three built-in rows (NAME-006.D2).
+
 Isolated like test_runs_migration.py: a throwaway schema per test, dropped with `cascade`.
 Every value is synthetic; refusals are asserted on the constraint name only.
 """
@@ -24,7 +26,7 @@ from tests.db.db_support import require_db_dsn
 INI = Path(__file__).resolve().parents[3] / "classifier" / "db" / "alembic.ini"
 
 # Typed out from NAME-001.D1 and NAME-001.D2 (docs/plans/m5.md), not imported from 0008.
-GOLDEN = {
+GOLDEN_0008 = {
     "descriptive": "{subject}_{detail|max=40}_{seq:3}",
     "reference": "{reference|or={subject}}_{seq:3}",
     "dated": "{date}_{subject}_{seq:3}",
@@ -32,6 +34,14 @@ GOLDEN = {
     "keep-original": "{original_sanitized}",
     "hash": "{short_hash}",
 }
+# The head: R-NAME-1 as amended by DOC-026.D2 (NAME-006.D4), typed out, not imported.
+GOLDEN = {
+    **GOLDEN_0008,
+    "descriptive": "{subject}_{detail|max=40}",
+    "reference": "{reference|or={subject}}",
+    "dated": "{date}_{subject}",
+}
+CHANGED = {"descriptive", "reference", "dated"}
 TEMPLATE_COLUMNS = {
     "id": ("integer", False), "name": ("text", False), "template": ("text", False),
     "builtin": ("boolean", False), "created_at": ("timestamp with time zone", False),
@@ -208,6 +218,7 @@ def test_the_orm_mirrors_the_migration(conn: psycopg.Connection, schema: str) ->
 
 
 def test_the_six_builtins_are_seeded_exactly(conn: psycopg.Connection) -> None:
+    # At head: 0008's seed as 0010 left it.
     assert _seed(conn) == {name: (template, True) for name, template in GOLDEN.items()}
 
 
@@ -425,3 +436,94 @@ def test_downgrade_drops_both_tables_and_upgrade_restores_the_seed(
     command.upgrade(alembic_cfg, "head")
     assert _seed(conn) == {name: (template, True) for name, template in GOLDEN.items()}
     assert conn.execute("select scope from template_assignments").fetchall() == [("global",)]
+
+
+# --- 0010: built-ins without {seq} (NAME-006.2) -------------------------------------------
+
+
+def _assignments(c: psycopg.Connection) -> list[tuple[str, int | None, str]]:
+    return c.execute(
+        "select a.scope, a.category_id, t.name from template_assignments a "
+        "join naming_templates t on t.id = a.template_id order by a.id"
+    ).fetchall()
+
+
+@pytest.fixture
+def at_0009(alembic_cfg: Config, schema: str) -> Iterator[psycopg.Connection]:
+    """A schema at 0009, the revision before 0010."""
+    command.upgrade(alembic_cfg, "0009")
+    with _connect(schema) as c:
+        yield c
+
+
+def test_0010_extends_0009_and_the_chain_has_one_head(alembic_cfg: Config) -> None:
+    script = ScriptDirectory.from_config(alembic_cfg)
+    assert script.get_heads() == ["0010"]
+    assert script.get_revision("0010").down_revision == "0009"
+
+
+def test_0010_changes_exactly_the_three_rows(
+    alembic_cfg: Config, at_0009: psycopg.Connection
+) -> None:
+    before = _seed(at_0009)
+    assert before == {name: (template, True) for name, template in GOLDEN_0008.items()}
+    command.upgrade(alembic_cfg, "0010")
+    after = _seed(at_0009)
+    assert {name for name in after if after[name] != before[name]} == CHANGED
+    assert after == {name: (template, True) for name, template in GOLDEN.items()}
+
+
+def test_0010_leaves_user_templates_and_assignments_alone(
+    alembic_cfg: Config, at_0009: psycopg.Connection
+) -> None:
+    c = at_0009
+    c.execute(ADD_TEMPLATE, ("qorvex", "{subject}_{seq:3}"))  # a user row with {seq}
+    first, second = _category_ids(c)
+    _assign(c, "category", first, _template_id(c, "dated"))
+    _assign(c, "category", second, _template_id(c, "qorvex"))
+    ids = {name: _template_id(c, name) for name in (*GOLDEN, "qorvex")}
+    assignments = _assignments(c)
+
+    command.upgrade(alembic_cfg, "0010")
+    assert _seed(c)["qorvex"] == ("{subject}_{seq:3}", False)
+    assert _assignments(c) == assignments
+    assert {name: _template_id(c, name) for name in ids} == ids  # updated in place
+
+    command.downgrade(alembic_cfg, "0009")
+    assert _seed(c)["qorvex"] == ("{subject}_{seq:3}", False)
+    assert _assignments(c) == assignments
+    assert {name: _template_id(c, name) for name in ids} == ids
+
+
+def test_0010_downgrade_restores_0008s_text(alembic_cfg: Config, conn: psycopg.Connection) -> None:
+    command.downgrade(alembic_cfg, "0009")
+    assert _seed(conn) == {name: (template, True) for name, template in GOLDEN_0008.items()}
+    assert conn.execute("select version_num from alembic_version").fetchall() == [("0009",)]
+    command.upgrade(alembic_cfg, "head")
+    assert _seed(conn) == {name: (template, True) for name, template in GOLDEN.items()}
+
+
+def test_0010_does_not_recreate_a_deleted_builtin(
+    alembic_cfg: Config, at_0009: psycopg.Connection
+) -> None:
+    # DB-009.D2: an unassigned built-in can be deleted; 0010 matches by name and doesn't add it.
+    at_0009.execute("delete from naming_templates where name = 'reference'")
+    command.upgrade(alembic_cfg, "0010")
+    seed = _seed(at_0009)
+    assert "reference" not in seed
+    assert seed == {
+        name: (template, True) for name, template in GOLDEN.items() if name != "reference"
+    }
+    command.downgrade(alembic_cfg, "0009")
+    assert "reference" not in _seed(at_0009)
+
+
+def test_0010_only_touches_builtin_rows(alembic_cfg: Config, at_0009: psycopg.Connection) -> None:
+    # Matched by name AND builtin: a non-builtin row of the same name (possible only if the
+    # built-in was deleted first) keeps its text.
+    at_0009.execute("delete from naming_templates where name = 'dated'")
+    at_0009.execute(ADD_TEMPLATE, ("dated", "{subject}_Zhyndel"))
+    command.upgrade(alembic_cfg, "0010")
+    assert _seed(at_0009)["dated"] == ("{subject}_Zhyndel", False)
+    command.downgrade(alembic_cfg, "0009")
+    assert _seed(at_0009)["dated"] == ("{subject}_Zhyndel", False)
