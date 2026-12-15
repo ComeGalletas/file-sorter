@@ -77,3 +77,72 @@ def test_from_ledger_prints_a_fixed_line_when_no_row_matches(
     monkeypatch.setattr(ce, "_ledger_rows", lambda dsn: iter(()))
     ce.from_ledger(scripted(), "m")
     assert capsys.readouterr().out == "no matching rows\n"
+
+
+# --- CAP-004.1.2: --traits ----------------------------------------------------------------------
+
+
+def test_figures_are_pinned_with_distinct_colours_in_both_styles() -> None:
+    first, again = ce.build_figures(), ce.build_figures()
+    assert all(a.image.tobytes() == b.image.tobytes() for a, b in zip(first, again, strict=True))
+    assert all(len({f.hair, f.eyes, f.clothes}) == 3 for f in first)
+    assert {f.style for f in first} == {"flat", "cartoon"}
+
+
+@pytest.mark.parametrize(
+    ("subject", "kind"),
+    [
+        ("pink hair", "trait"),
+        ("blue-eyed girl", "trait"),
+        ("girl in red coat", "trait"),
+        ("cartoon character", "generic"),
+        ("Woman.", "generic"),
+        ("someone", "generic"),
+        ("drawing", "other"),
+        ("zhyndel", "other"),
+    ],
+)
+def test_subject_kind(subject: str, kind: str) -> None:
+    assert ce.subject_kind(subject) == kind
+
+
+def test_the_version_switch_restores_the_prompts() -> None:
+    original = dict(caption_module.CAPTION_PROMPTS)
+    with ce._Version("v9"):
+        assert caption_module.CAPTION_PROMPTS == {
+            "safe": "caption_safe_v9",
+            "nsfw": "caption_nsfw_v9",
+        }
+    assert caption_module.CAPTION_PROMPTS == original
+
+
+def test_traits_prints_counts_and_no_subject_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PROMPTS_LOCAL", "off")
+    monkeypatch.setattr(
+        ce, "build_figures", lambda seed, build=ce.build_figures: build(seed, count=2)
+    )
+    plant = "plorvat"
+    answers = [GOOD | {"subject": f"{plant} hair"}, GOOD | {"subject": f"{plant} person"}] * 4
+    ce.traits(scripted(*answers), "m", ce.TRAITS_SEED)
+    out = capsys.readouterr().out
+    assert plant not in out
+    for version in ce.TRAIT_VERSIONS:
+        for branch in ("safe", "nsfw"):
+            assert f"{version} {branch}: trait 1, generic 1, other 0, unanswered 0" in out
+
+
+def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ce, "build_figures", lambda seed, build=ce.build_figures: build(seed, count=1)
+    )
+    real = caption_module.vlm_caption
+
+    def overridden(*args: object, **kwargs: object) -> caption_module.CaptionAnswer:
+        answer = real(*args, **kwargs)
+        return caption_module.CaptionAnswer("a", "b", "c", (), answer.prompt_version + ":abc123")
+
+    monkeypatch.setattr(caption_module, "vlm_caption", overridden)
+    with pytest.raises(SystemExit, match="PROMPTS_LOCAL=off"):
+        ce.traits(scripted(GOOD), "m", ce.TRAITS_SEED)

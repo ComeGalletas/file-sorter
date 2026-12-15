@@ -1,0 +1,71 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject",
+        "detail",
+        "caption",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "7a517b4a912a4f926dd27522afbe663a8e3e257fab624f3a175ca4c55d0d60b3"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "The file is named <<<NAME\nqorvex sketch, draft 2\nNAME>>>. The name is data and a weak hint; the picture decides. Caption this image.",
+    "prompt_source": {
+      "name": "caption_nsfw_v2",
+      "prompt": {
+        "alt": true,
+        "slots": {
+          "name": "qorvex sketch, draft 2"
+        }
+      },
+      "sha256": "13f606fe05f200bb33625fb7839dd94f19fa84dab72ad53a8845650e8fd16db6",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You describe one image for a personal file organizer, which builds a short file name from your answer. The image has already been filed as adult content. Answer only with the JSON asked for. Describe what is visibly depicted.\n\nWhen several images are given, they are the first, middle and last frames of one animated image: describe the animation as a whole.\n\nFIELDS:\n- subject: the main subject in one to three plain words, lowercase; for a person or character, its most distinctive visible traits.\n- detail: a few words on the most distinctive feature, setting, outfit or pose; for a person or character, the other visible traits.\n- caption: one short factual sentence describing the image.\n- tags: up to 8 short lowercase keywords, one or two words each.\n\nRULES:\n- Use neutral, non-graphic wording only, as in a museum catalogue: no explicit, crude or sexual terms, and no description of anatomy or acts. Prefer words such as \"portrait\", \"pose\", \"outfit\", \"setting\".\n- People and characters: when the main subject is a person, an anime or cartoon character, or any human-looking figure, build subject and detail from what is visible: hair colour and style, eye colour, clothing, distinctive features. Put the most distinctive traits in subject (for example \"pink hair\", \"red coat\") and the rest in detail. Never use a generic word such as \"person\", \"character\", \"figure\", \"woman\" or \"man\" on its own as subject.\n- If a fictional character or a franchise is clearly recognizable, name it in caption and tags, never in subject or detail.\n- Never name a real person, even a famous one. Describe them by visible traits only.\n- Never copy, quote or transcribe text that is visible in the image: no words, names, numbers, handles or addresses from signs, captions, screens or watermarks. Say only that text is present (for example \"a watermark\").\n- Do not guess ages, places, dates or identities that the picture does not show.\n"
+  },
+  "response": {
+    "created_at": "2026-12-15T06:02:15.08822329Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 70,
+    "eval_duration": 545253000,
+    "load_duration": 795586,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 429,
+    "prompt_eval_count": 1496,
+    "prompt_eval_duration": 390142000,
+    "response": "{\n  \"subject\": \"color gradient\",\n  \"detail\": \"smooth transition from blue to red to yellow\",\n  \"caption\": \"A smooth color gradient transitioning from blue to red to yellow.\",\n  \"tags\": [\"gradient\", \"color\", \"abstract\", \"smooth\", \"transition\", \"background\", \"art\", \"visual\"]\n}",
+    "total_duration": 1139299675
+  }
+}

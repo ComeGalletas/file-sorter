@@ -21,7 +21,9 @@ from classifier.models.vlm_caption import UNANSWERED_REASON, CaptionAnswer, vlm_
 from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
-CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1")
+# CAP-004.D1: the v1 files stay loadable beside v2, so earlier rows stay traceable (R-CAP-3).
+CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1", "caption_safe_v2", "caption_nsfw_v2")
+V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2")
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
 HINT = "Qorvexhint_Zhyndelname"
@@ -69,10 +71,41 @@ def test_caption_prompt_rules(name: str) -> None:
     assert "first, middle and last frames" in body  # pick_frames on an animated image
 
 
-def test_the_adult_prompt_is_neutral_and_names_franchises() -> None:
-    body = load_prompt("caption_nsfw_v1").render().lower()
+@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2"])
+def test_the_adult_prompt_is_neutral_and_names_franchises(name: str) -> None:
+    body = load_prompt(name).render().lower()
     assert "neutral, non-graphic" in body  # R-CAP-2
     assert "franchise" in body
+
+
+@pytest.mark.parametrize("name", V2_PROMPTS)
+def test_v2_describes_people_and_characters_by_visible_traits(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-4, CAP-004.D1
+    assert "anime or cartoon character" in body and "human-looking figure" in body
+    for trait in ("hair colour and style", "eye colour", "clothing", "distinctive features"):
+        assert trait in body
+    assert "never use a generic word" in body and "on its own as subject" in body
+
+
+@pytest.mark.parametrize("name", V2_PROMPTS)
+def test_v2_never_suggests_a_generic_subject_or_a_name_as_subject(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-4: a name in caption and tags only
+    assert "describe people generically" not in body
+    assert '"a person"' not in body and '"figure", "portrait"' not in body
+    assert "name it in subject" not in body
+    assert "in caption and tags" in body and "never in subject or detail" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v2_keeps_v1s_front_matter(branch: str) -> None:
+    v1, v2 = load_prompt(f"caption_{branch}_v1"), load_prompt(f"caption_{branch}_v2")
+    assert (v2.options, v2.retry_options, v2.output_schema) == (
+        v1.options,
+        v1.retry_options,
+        v1.output_schema,
+    )
+    assert (v2.user, v2.user_alt, v2.max_side) == (v1.user, v1.user_alt, v1.max_side)
+    assert (v2.jpeg_quality, v2.keep_alive) == (v1.jpeg_quality, v1.keep_alive)
 
 
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
@@ -140,7 +173,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v1")
+    prompt = load_prompt(f"caption_{branch}_v2")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -149,7 +182,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v1"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v2"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -231,7 +264,7 @@ BAD_ANSWERS = [
 
 @pytest.mark.parametrize("bad", BAD_ANSWERS)
 def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
-    prompt = load_prompt("caption_safe_v1")
+    prompt = load_prompt("caption_safe_v2")
     client, seen = scripted(bad, reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert answer.subject == "red square"
@@ -334,7 +367,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v1')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v2')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -360,7 +393,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v1"
+    name = f"caption_{branch}_v2"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -387,6 +420,27 @@ def test_the_recorded_caption_scenario_replays(
 ) -> None:
     # Recorded by tests/gpu/models/test_vlm_caption.py with the committed prompts. Replay is
     # exact, so a changed prompt, hint or frame misses its recording and fails here.
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v2"
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v1_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v1 regression replay, not a behaviour the caption node uses: the node captions with v2.
+    # CAP-004.D1 keeps the v1 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-001.1.4) so the v1 text stays pinned and no recording is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v1")
     model = load_config().models.vlm_safe
     with OllamaClient(HOST, transport=ollama_transport("models")) as client:
         answer = vlm_caption(
