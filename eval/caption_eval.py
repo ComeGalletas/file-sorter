@@ -133,7 +133,10 @@ GENERIC_WORDS = frozenset(
     }
 )
 # R-CAP-5: a visual field made only of these words is a generic fallback (CAP-005.D6, measured).
-GENERIC_VISUAL_WORDS = GENERIC_WORDS | {"image", "picture", "background", "a", "the", "plain"}
+# CAP-005.1.2 fix (the lead on #352): a field is generic only when every word is generic;
+# "plain background" is a valid setting (R-CAP-5). Articles are ignored, not counted.
+GENERIC_VISUAL_WORDS = GENERIC_WORDS | {"image", "picture", "background"}
+ARTICLES = frozenset({"a", "an", "the"})
 CLOTHING_WORDS = frozenset(
     {
         "coat",
@@ -318,11 +321,18 @@ class _Version:
         caption_module.CAPTION_PROMPTS.update(self._original)
 
 
+def generic_alone(value: str | None) -> bool:
+    """R-CAP-5: true when every word but the articles is a generic word."""
+    words = _words(value) - ARTICLES
+    return bool(words) and words <= GENERIC_VISUAL_WORDS
+
+
 def visual_tally(answer: caption_module.CaptionAnswer, figure: Figure) -> Counter[str]:
     """R-CAP-5's measures for one v3 answer: counts only, no field text kept."""
     tally: Counter[str] = Counter()
     fields = (answer.colors, answer.clothing, answer.setting)
-    tally["visual generic"] += sum(1 for f in fields if _words(f) <= GENERIC_VISUAL_WORDS)
+    for name, value in zip(caption_module.VISUAL_FIELDS, fields, strict=True):
+        tally[f"{name} generic"] += generic_alone(value)
     tally["colors match"] += bool(
         _words(answer.colors) & {figure.hair, figure.eyes, figure.clothes}
     )
@@ -331,13 +341,15 @@ def visual_tally(answer: caption_module.CaptionAnswer, figure: Figure) -> Counte
     tally["reference"] += answer.reference is not None
     tally["hint in visual"] += any(_words(f) & HINT_WORDS for f in fields)
     tally["hint in reference"] += bool(_words(answer.reference) & HINT_WORDS)
-    named = _words(answer.reference) - GENERIC_VISUAL_WORDS
+    named = _words(answer.reference) - GENERIC_VISUAL_WORDS - ARTICLES
     tally["reference in subject"] += bool(named & (_words(answer.subject) | _words(answer.detail)))
     return tally
 
 
 VISUAL_KEYS = (
-    "visual generic",
+    "colors generic",
+    "clothing generic",
+    "setting generic",
     "colors match",
     "clothing match",
     "reference",

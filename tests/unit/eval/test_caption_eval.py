@@ -144,7 +144,8 @@ def test_traits_prints_counts_and_no_field_text(
     out = capsys.readouterr().out
     assert plant not in out and "Zorblax" not in out
     visual = (
-        "visual generic 1, colors match 1, clothing match 2, reference 1, hint in visual 1, "
+        "colors generic 0, clothing generic 0, setting generic 0, colors match 1, "
+        "clothing match 2, reference 1, hint in visual 1, "
         "hint in reference 1, reference in subject 0"
     )
     for branch in ("safe", "nsfw"):
@@ -161,7 +162,8 @@ def test_visual_tally_flags_a_reference_in_the_subject() -> None:
         "zorblax hair", "d", "c", (), "caption_safe_v3", "teal", "a coat", "image", "Zorblax"
     )
     tally = ce.visual_tally(answer, figure)
-    assert tally["reference in subject"] == 1 and tally["visual generic"] == 1
+    assert tally["reference in subject"] == 1 and tally["setting generic"] == 1
+    assert tally["colors generic"] == 0 and tally["clothing generic"] == 0
     assert tally["hint in visual"] == 0 and tally["hint in reference"] == 1
 
 
@@ -178,3 +180,19 @@ def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(caption_module, "vlm_caption", overridden)
     with pytest.raises(SystemExit, match="PROMPTS_LOCAL=off"):
         ce.traits(scripted(GOOD), "m", ce.TRAITS_SEED)
+
+
+@pytest.mark.parametrize(
+    ("value", "generic"),
+    [
+        ("background", True),
+        ("the background", True),
+        ("a person", True),
+        ("plain background", False),  # R-CAP-5's own example of a setting
+        ("night sky", False),
+        ("teal gold", False),
+        ("", False),
+    ],
+)
+def test_generic_alone(value: str, generic: bool) -> None:
+    assert ce.generic_alone(value) is generic
