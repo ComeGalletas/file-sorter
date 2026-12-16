@@ -307,7 +307,10 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-005 — Tasks
 
-- [ ] CAP-005.1 — `caption_safe_v3` and `caption_nsfw_v3` with `colors`, `clothing`, `setting` and `reference`; the client on v3; v2 replay; an `eval/` run; the `gpu` tier · #352 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+- [x] CAP-005.1 — `caption_safe_v3` and `caption_nsfw_v3` with `colors`, `clothing`, `setting` and `reference`; the client on v3; v2 replay; an `eval/` run; the `gpu` tier · #352 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` · merged in PR #362 (head `5d9e7fc`)
 - [ ] CAP-005.2 — The caption node: the in-memory name hint on a cleared file, the new fields' sanitize, `reference` per clearing, `naming.fictional_names` · #353 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py` · depends on SAN-010.3, CAP-005.1
 
 ## CAP-005 — Results
+
+- **Lead, at merge (CAP-005.1, PR #362, 2026-12-16):** Reviewer APPROVE (full, at `5d9e7fc`), Privacy PASS. Synthetic eval (10 drawn figures, seed 4104): traits kept in every subject, colors and clothing match the drawings, no visual field is generic alone, no hint word in a visual field, no invented reference without a hint; with a coined hint, `reference` took it safe 0/10 and adult 3/10 after two wording passes (accepted, CAP-005.D7). Two gpu-scenario failures shaped D9 and D10 before merge. The lead allowed test-only edits to three Pipeline test files and a one-line reshape of `scripts/gate_5.py`'s caption replay to the v3 schema (no criterion or seeded-field change). Note: the client detects v3 by the schema's `colors` key.
+
