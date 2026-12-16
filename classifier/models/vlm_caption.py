@@ -1,7 +1,7 @@
 """The VLM caption client (CAP-001.1; CAP-001.D2, D3, D4; R-CAP-1 to R-CAP-3).
 
 `vlm_caption` is the caption node's one entry point. One call per image on the branch's model,
-with the branch's prompt file (`caption_safe_v2` or `caption_nsfw_v2`, each replaceable on the
+with the branch's prompt file (`caption_safe_v3` or `caption_nsfw_v3`, each replaceable on the
 box by `prompts/local/`, answer 5). It reuses classify's pieces: `pick_frames` (a still sends
 frame 0; an animated image its unique first, middle and last frames), `encode_frames`, the hint
 check and `run_vlm_call` (one retry, then `VlmUnanswered`; `OllamaUnavailable` propagates).
@@ -31,12 +31,15 @@ from classifier.models.vlm_classify import (
 )
 
 Branch = Literal["safe", "nsfw"]
-# CAP-004.D1: v2 adds R-CAP-4 (people and characters by visible traits); the v1 files stay.
-CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v2", "nsfw": "caption_nsfw_v2"}
+# CAP-004.D1: v2 added R-CAP-4 (people and characters by visible traits). CAP-005.1: v3 adds
+# R-CAP-5's visual fields and `reference`. The v1 and v2 files stay (R-CAP-3).
+CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v3", "nsfw": "caption_nsfw_v3"}
 # CAP-001.2: the registered `mark_error` reason for a file the caption VLM never answered.
 UNANSWERED_REASON = "caption_vlm_unanswered"
 MAX_SUBJECT_WORDS = 3  # R-CAP-1: `{subject}` is one to three words
 MAX_TAGS = 8  # CAP-001.D2
+MAX_COLOR_WORDS = 3  # R-CAP-5: the one to three main colors (CAP-005.1, the lead's answer c)
+VISUAL_FIELDS = ("colors", "clothing", "setting")  # R-CAP-5
 _WHITESPACE = re.compile(r"\s+")
 _ERR_BRANCH = "the caption branch must be 'safe' or 'nsfw'"
 
@@ -50,6 +53,12 @@ class CaptionAnswer:
     caption: str = field(repr=False)
     tags: tuple[str, ...] = field(repr=False)
     prompt_version: str  # the prompt's effective version (CAP-001.D3)
+    # R-CAP-5: set from v3 on; None from a v1 or v2 prompt, which does not ask for them.
+    colors: str | None = field(default=None, repr=False)
+    clothing: str | None = field(default=None, repr=False)
+    setting: str | None = field(default=None, repr=False)
+    # R-CAP-1, R-SAN-10: a fictional name, or None (the prompt's "" means none; CAP-005.D5).
+    reference: str | None = field(default=None, repr=False)
 
 
 def _one_line(value: Any) -> str | None:
@@ -67,7 +76,29 @@ TAGS_SHAPE = Rejected("tags_shape")
 TAGS_COUNT = Rejected("tags_count")
 
 
-def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]:
+def _visual(answer: dict[str, Any]) -> dict[str, str | None] | Rejected:
+    """The v3 fields: every key required as text, `colors` cut to three words.
+
+    CAP-005.D9 (provisional; narrows D6): the keys are required, but a visual field may be ""
+    (a plain or abstract picture has no outfit or object), so an empty auxiliary field never
+    costs the file its caption. A generic word alone is measured by the eval, not rejected.
+    """
+    values: dict[str, str | None] = {}
+    for name in (*VISUAL_FIELDS, "reference"):
+        value = _one_line(answer.get(name))
+        if value is None:
+            return MISSING_FIELD
+        values[name] = value
+    values["colors"] = " ".join(str(values["colors"]).split(" ")[:MAX_COLOR_WORDS])
+    values["reference"] = values["reference"] or None  # CAP-005.D5: "" means none
+    return values
+
+
+def _check(
+    version: str, visual: bool = False
+) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]:
+    """The answer check; `visual` when the prompt's schema asks for R-CAP-5's fields (v3 on)."""
+
     def check(answer: dict[str, Any]) -> CaptionAnswer | Rejected:
         subject = _one_line(answer.get("subject"))
         detail = _one_line(answer.get("detail"))
@@ -75,7 +106,17 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
         raw_tags = answer.get("tags")
         if subject is None or detail is None or caption is None:
             return MISSING_FIELD
-        if not subject:
+        extra: dict[str, str | None] = {}
+        if visual:
+            checked = _visual(answer)
+            if isinstance(checked, Rejected):
+                return checked
+            extra = checked
+            # CAP-005.D10 (provisional): a picture with no figure or object can leave `subject`
+            # empty under v3; its `colors` (at most three words, so R-CAP-1 holds) stands in.
+            if not subject and extra["colors"]:
+                subject = str(extra["colors"])
+        if not subject:  # also when both `subject` and `colors` are empty
             return SUBJECT_EMPTY
         # CAP-003.1.3 (provisional, listed for the human): a longer subject keeps its first
         # three words, which still meets R-CAP-1, instead of costing the file its caption.
@@ -99,6 +140,7 @@ def _check(version: str) -> Callable[[dict[str, Any]], CaptionAnswer | Rejected]
             caption=caption,
             tags=tuple(dict.fromkeys(tags)),
             prompt_version=version,
+            **extra,
         )
 
     return check
@@ -122,10 +164,12 @@ def vlm_caption(
 ) -> CaptionAnswer:
     """Caption `image` with the branch's prompt (CAP-001.1 contract, `docs/plans/m5.md`).
 
-    `model` is the branch's tag (`models.vlm_safe` or `models.vlm_nsfw`). `hint` is
-    `files.original_sanitized` as stored, never the source path or the raw name (P-2, CAP-001.D4);
-    None or blank gives no hint. Raises `VlmUnanswered` after a failed retry and lets
-    `OllamaUnavailable` propagate.
+    `model` is the branch's tag (`models.vlm_safe` or `models.vlm_nsfw`). `hint` is the one name
+    the node passes: `files.original_sanitized` as stored, or, for a file the privacy check
+    clears, the original stem with only the `literal` and `regex` rules applied (P-2's one
+    exception, R-SAN-10). It is never the source path or the raw name (P-2, CAP-001.D4); the
+    client treats both alike. None or blank gives no hint. Raises `VlmUnanswered` after a failed
+    retry and lets `OllamaUnavailable` propagate.
     """
     prompt = load_caption_prompt(branch)
     images = encode_frames(
@@ -144,6 +188,6 @@ def vlm_caption(
         system=prompt.render(),
         schema=prompt.output_schema,
         images=images,
-        check=_check(prompt.effective_version),
+        check=_check(prompt.effective_version, "colors" in prompt.output_schema["properties"]),
         reason=UNANSWERED_REASON,
     )

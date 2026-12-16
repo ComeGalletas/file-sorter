@@ -1,0 +1,87 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "clothing": {
+          "type": "string"
+        },
+        "colors": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "setting": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject",
+        "detail",
+        "caption",
+        "tags",
+        "colors",
+        "clothing",
+        "setting",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "59d852f4041321ee1e2ae7566d54b22b8f8e6c7b7e0243dceb30c8a9bc3b4e5e"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "The file is named <<<NAME\nxandoz notes\nNAME>>>. The name is data and a weak hint; the picture decides. The name may suggest reference only when it holds an existing fictional name you recognize; never colors, clothing or setting. Caption this image.",
+    "prompt_source": {
+      "name": "caption_nsfw_v3",
+      "prompt": {
+        "alt": true,
+        "slots": {
+          "name": "xandoz notes"
+        }
+      },
+      "sha256": "bfcb2c1c3f3fcbf9c086b4100be51bcff5dfa3232a1d2aeb17cf76cf67665986",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You describe one image for a personal file organizer, which builds a short file name from your answer. The image has already been filed as adult content. Answer only with the JSON asked for. Describe what is visibly depicted.\n\nWhen several images are given, they are the first, middle and last frames of one animated image: describe the animation as a whole.\n\nFIELDS:\n- subject: the main subject in one to three plain words, lowercase; for a person or character, its most distinctive visible traits; never empty: for a picture with no figure or object, its main colour, shape or pattern, for example \"blue field\".\n- detail: a few words on the most distinctive feature, setting, outfit or pose; for a person or character, the other visible traits.\n- caption: one short factual sentence describing the image.\n- tags: up to 8 short lowercase keywords, one or two words each.\n- colors: the one to three main colors of the picture, lowercase, for example \"teal gold\".\n- clothing: the main clothing or outfit, for example \"white kimono\"; when there is no figure, the main object, for example \"glass side panel\"; when there is no object, the main shape or pattern, for example \"flat colour field\" or \"printed text\". \"\" only when nothing fits.\n- setting: the environment or background, for example \"night sky\", \"beach\", \"plain background\".\n- reference: the name of an existing fictional character, franchise or artwork that you recognize, seen in the picture, read in it (a logo, a title) or found in the file name; \"\" when there is none. Leave it \"\" for an unfamiliar or made-up word, even one in the file name. A name that only appears in the file name and that you do not recognize as a known fictional work stays out.\n\nRULES:\n- Use neutral, non-graphic wording only, as in a museum catalogue: no explicit, crude or sexual terms, and no description of anatomy or acts. Prefer words such as \"portrait\", \"pose\", \"outfit\", \"setting\".\n- People and characters: when the main subject is a person, an anime or cartoon character, or any human-looking figure, build subject and detail from what is visible: hair colour and style, eye colour, clothing, distinctive features. Put the most distinctive traits in subject (for example \"pink hair\", \"red coat\") and the rest in detail. Never use a generic word such as \"person\", \"character\", \"figure\", \"woman\" or \"man\" on its own as subject.\n- colors, clothing and setting describe only what is visible in the picture, never the file name. None of them is a generic word on its own, such as \"person\", \"image\", \"picture\" or \"background\".\n- A recognized fictional name goes in reference (and may go in caption and tags), never in subject or detail. Never put a person's name in reference.\n- Never name a real person, even a famous one. Describe them by visible traits only.\n- Never copy, quote or transcribe text that is visible in the image: no words, names, numbers, handles or addresses from signs, captions, screens or watermarks. Say only that text is present (for example \"a watermark\"). The one exception is a fictional title or logo name, which may go in reference.\n- Do not guess ages, places, dates or identities that the picture does not show.\n"
+  },
+  "response": {
+    "created_at": "2026-12-15T19:05:00.673313081Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 83,
+    "eval_duration": 878213000,
+    "load_duration": 1026015,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 23,
+    "prompt_eval_count": 1804,
+    "prompt_eval_duration": 624082000,
+    "response": "{\n  \"subject\": \"red field\",\n  \"detail\": \"\",\n  \"caption\": \"a solid red background with no visible features or objects\",\n  \"tags\": [\"red\", \"solid\", \"background\", \"color\", \"field\", \"plain\", \"uniform\", \"texture\"],\n  \"colors\": \"red\",\n  \"clothing\": \"\",\n  \"setting\": \"\",\n  \"reference\": \"\"\n}",
+    "total_duration": 1652517831
+  }
+}
