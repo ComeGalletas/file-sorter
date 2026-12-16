@@ -762,40 +762,59 @@ Then a fresh readability check before `m5-approved`.
 
 ## DOC-028 — Requirement (human, 2026-12-15)
 
-**Objective:** Make the artist a first-class reference. An artist's original character often has no name or references, so the artist is the useful label for the image. The sorter should find the artist by itself, from a signature or the file name confirmed by a web search, so it stays independent and quick to understand. The human controls the result afterwards: which handles are named, which may be sent outside the box, and known artists as tags for custom sorting.
+**Objective:** Record who made each image and where it comes from. The sorter finds this by itself from every clue it can, and the human controls the result.
+1. An artist's original character often has no name or references, so the author or the source is the useful label.
+2. The sorter should find it on its own, from the file name or any sign in the picture, with a web search to confirm, so it stays independent and quick to understand.
+3. The face check keeps its own job, deciding whether a character's or person's name may be used. Attribution is separate, and it gets naming conditions: a template that adds the author or source for certain images.
+4. The local VLM gets a visual test of reading clues: a title, a name, a signature, anything that helps.
+5. An option to send the image to an external AI is recorded as a future milestone only. Everything stays local for now.
 
-**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No pixels leave the box (P-3). Real handles live only in the git-ignored `sanitize.yaml` and the local database, never in the repo. No gate criterion, threshold or model tag changes.
+**Constraint:**
+- This is a human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1). The index row and the build tasks are the lead's (RUN-002.D13).
+- No pixels leave the box (P-3).
+- Real handles and names live only in the git-ignored `sanitize.yaml` and the local database, never in the repo.
+- No gate criterion, threshold or model tag changes.
 
 ## DOC-028 — Confirmed reading
 
-- **DOC-028.D1: the caption's artist (R-CAP-6, M5).** An optional `artist` field. It is filled only from a legible signature or watermark, or from a creator tag in the file-name hint. It is never guessed from style, never holds the depicted subject's name, and stays empty when unsure. It has the same clearing, `entity` exemption and discard rules as `reference` (R-SAN-10). (human, 2026-12-15: "the artist's name could be used as reference")
-- **DOC-028.D2: naming order (R-NAME-1, R-NAME-7).** `descriptive` becomes `{reference|or={artist}}_{subject}_{detail|max=40}`: a recognized character or franchise first, else the artist, else traits only. `artists.names: false` turns the artist off in names. Q-14, whether to carry both, is open; provisional: the character only.
-- **DOC-028.D3: the lookup (R-NAME-15, R-NAME-11, M6).**
-  - The final check resolves a cleared file's handle against local `artist` references first, then by web search with **the handle text alone**. The judge confirms it, and the result is written back as an `artist` reference, so the next image resolves locally.
-  - `artists.web_lookup: searxng` is the default (human, 2026-12-15: "allow via searxng"). `any` also allows `brave`/`claude` through the egress override, and `off` keeps every handle on the box. (human: "add the option to allow handles to be sent to the outside")
-  - This narrows DOC-027.D8 for the handle alone.
-  - Q-13, adult files' handles, is open; provisional: not looked up until `final_check.nsfw` has a specified mode.
-  - Text search can't trace an unsigned picture with no handle in its name; reverse image search stays out of scope.
-- **DOC-028.D4: the human's lists (R-NAME-16).** The lists live in the git-ignored `sanitize.yaml` under `artists:`, with placeholders only in the example:
-  - `block`: never named, looked up or stored; treated as a literal value;
-  - `allow`: looked up with any enabled backend and kept past the `entity` rule, still only on cleared files;
-  - `known`: seeded as `artist` references with aliases.
-
-  Every found artist is listed for review: confirm, rename, merge aliases or block, with the `refs` CLI in M6 and the UI in M8. (human, 2026-12-15: "black/whitelist certain ones specifically by the user's needs"; "a control for the artist but that has to be retrieved first"; "add known tags and include the artist")
-- **DOC-028.D5: sorting by artist (R-NAME-17).** `{artist}` works in templates and in `folders.layout` with an `|or=` fallback. Artist rules in the UI are M8 scope. (human, 2026-12-15: "sort images in customized ways")
-- **What doesn't change:** the face check and the clearing conditions; the `reference` fail-open risk the human accepted (DOC-027.D5), which now also covers `artist`; and everything else that leaves the box still passes the full `entity` rule.
+- **DOC-028.D1: the record (R-NAME-15, M5).** A new `attribute` node writes one local `attributions` row per file. It holds the author, the source, the source ID, a title, the evidence kinds, a confidence, and from M6 the author reference. It is never logged or committed. The API and UI may show it. (human, 2026-12-15: "consider adding the artist's name, source or author more specifically to any picture")
+- **DOC-028.D2: clues from the file (R-NAME-16, M5).** Configurable file-name patterns with named groups, generic in the repo, the human's own in a git-ignored file. Also the original's creator metadata (EXIF, XMP, IPTC), read before stripping. Both are held in memory for the `attribute` node only. (human: "either through the file name, or any sign of information")
+- **DOC-028.D3: the clue pass (R-NAME-17, M5).** A dedicated local VLM call (`prompts/clues_v1.md`, image only). It returns a title, a signature, handles, sites and logos, each empty when nothing is legible, and never guesses from style. It is evaluated visually on synthetic pictures with drawn clues and on decoys, for recall and for invented clues. Its raw text is never stored or named (R-SAN-5). (human: "add a visual test for the local VLM to read the image for any clue")
+- **DOC-028.D4: the privacy split (R-NAME-18).**
+  - **Cleared files:** any evidence counts, and the author and source get the `entity` exemption in the name.
+  - **Real-face or otherwise uncleared files:** only strong evidence counts, which means the human's `known` or `allow` lists or a strong file-name pattern. Metadata authors count only when listed, and nothing is looked up outside the box.
+  - **`personal_data` or `people`:** only the lists count.
+  - The `block` list always wins.
+  - A low-confidence author is recorded but not named, unless a rule asks for it.
+  - (human: "the face check is to find the character or person in the image ... however, there should also be a way to ... add the author's or source name")
+- **DOC-028.D5: lookup and lists (R-NAME-19).**
+  - **Lookup (M6):** the local `author` and `source` references are checked first, then a web search with the handle or ID text alone. The judge confirms, and the result is written back.
+  - **Where it may go:** `attribution.web_lookup: searxng` is the default (human: "allow via searxng"). `any` also allows `brave` and `claude` through egress (human: "add the option to allow handles to be sent to the outside"). `off` keeps everything on the box.
+  - **The lists:** `block`, `allow` and `known` live in the git-ignored `sanitize.yaml` (human: "black/whitelist certain ones specifically by the user's needs"; "add known tags").
+  - **Review:** every author and source found is listed for review (human: "a control for the artist but that has to be retrieved first").
+  - This is the one exception to DOC-027.D8.
+  - Q-13, whether adult files' handles may be looked up, is open. Provisional: not looked up.
+- **DOC-028.D6: naming by condition (R-NAME-20, R-NAME-1).** `naming.rules` is an ordered list of `{when, template}` entries, and the first match wins. A condition can test the author or source and its confidence, a known author, the topic, format and branch, or clearing. New tokens: `{author}`, `{source}`, `{source_id}`, `{title}`, also usable in folder layouts. `descriptive` becomes `{reference|or={author}}_{subject}_{detail|max=40}`. Q-14, whether to carry both names, is open. Provisional: the character only. (human: "a template for renaming certain images or files")
+- **DOC-028.D7: writing the record into copies (R-NAME-21, R-SAN-8, M7).** `attribution.write_metadata: false` by default. When it's on, the copy gets XMP `dc:creator` and `dc:source`.
+- **DOC-028.D8: external AI vision is parked (R-NAME-21, P-3, Q-15).** It is a future, unscheduled milestone. `attribution.external_vision` accepts only `off`. Building it takes the human's rule change to P-3 and CLAUDE.md first. (human: "allow for an option to pass the image to an external AI ... for now just keep that option as a milestone and keep everything local")
+- **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which now also covers an author on a cleared file; and everything else that leaves the box still passes the full `entity` rule.
 
 ## DOC-028 — Plan
 
-Rule text in DESIGN.md (R-SAN-10, R-CAP-1, R-CAP-6, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-7, R-NAME-11, R-NAME-15 to R-NAME-17, §5, §6, §11, C-35, Q-13, Q-14), human-side; no code.
+The rule text goes in DESIGN.md: §1, §3, R-SAN-5, R-SAN-8, R-SAN-10, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-15 to R-NAME-21, §5, §6, §11, C-35, and Q-13 to Q-15. It is a human-side change, with no code.
 
-Once it merges, the lead allocates:
-- **M5:** the caption `artist` field (ML, with the next caption prompt version and an `eval/` run on synthetic signed drawings), the `{artist}` token, and the `descriptive` fallback (Pipeline). It folds into the open CAP-005 and NAME-008 work where possible.
-- **M6 G0:** the lookup, the `artist` references, the lists and the `refs` commands.
+The build tasks wait for the next work session:
+- **M5:**
+  - the `attributions` table and the `attribute` node, with the file-name patterns and the metadata clues (Pipeline);
+  - the clue-pass prompt and its visual eval (ML);
+  - `naming.rules` and the new tokens (Pipeline).
+- **M6 G0:** the lookup, the `author` and `source` references, the lists and the `refs` commands.
+- **M7:** writing the record into copies.
 
 ## DOC-028 — Tasks
 
-- [x] DOC-028.1 — DESIGN.md artist rules: caption field, naming order, lookup, the human's lists, sorting · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+- [x] DOC-028.1 — DESIGN.md artist rules, first draft (4b9a3ef) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+- [x] DOC-028.2 — attribution rewrite: author and source, the record, file-name and metadata clues, the clue pass and its visual eval, the privacy split, the lookup and lists, naming by condition, the M7 and future options
 
 ## DOC-028 — Results
 
