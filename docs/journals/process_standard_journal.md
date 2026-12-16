@@ -759,3 +759,45 @@ Then a fresh readability check before `m5-approved`.
 
 - **Status:** in review.
 - **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
+
+## DOC-028 — Requirement (human, 2026-12-15)
+
+**Objective:** Make the artist a first-class reference. An artist's original character often has no name or references, so the artist is the useful label for the image. The sorter should find the artist by itself, from a signature or the file name confirmed by a web search, so it stays independent and quick to understand. The human controls the result afterwards: which handles are named, which may be sent outside the box, and known artists as tags for custom sorting.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No pixels leave the box (P-3). Real handles live only in the git-ignored `sanitize.yaml` and the local database, never in the repo. No gate criterion, threshold or model tag changes.
+
+## DOC-028 — Confirmed reading
+
+- **DOC-028.D1: the caption's artist (R-CAP-6, M5).** An optional `artist` field. It is filled only from a legible signature or watermark, or from a creator tag in the file-name hint. It is never guessed from style, never holds the depicted subject's name, and stays empty when unsure. It has the same clearing, `entity` exemption and discard rules as `reference` (R-SAN-10). (human, 2026-12-15: "the artist's name could be used as reference")
+- **DOC-028.D2: naming order (R-NAME-1, R-NAME-7).** `descriptive` becomes `{reference|or={artist}}_{subject}_{detail|max=40}`: a recognized character or franchise first, else the artist, else traits only. `artists.names: false` turns the artist off in names. Q-14, whether to carry both, is open; provisional: the character only.
+- **DOC-028.D3: the lookup (R-NAME-15, R-NAME-11, M6).**
+  - The final check resolves a cleared file's handle against local `artist` references first, then by web search with **the handle text alone**. The judge confirms it, and the result is written back as an `artist` reference, so the next image resolves locally.
+  - `artists.web_lookup: searxng` is the default (human, 2026-12-15: "allow via searxng"). `any` also allows `brave`/`claude` through the egress override, and `off` keeps every handle on the box. (human: "add the option to allow handles to be sent to the outside")
+  - This narrows DOC-027.D8 for the handle alone.
+  - Q-13, adult files' handles, is open; provisional: not looked up until `final_check.nsfw` has a specified mode.
+  - Text search can't trace an unsigned picture with no handle in its name; reverse image search stays out of scope.
+- **DOC-028.D4: the human's lists (R-NAME-16).** The lists live in the git-ignored `sanitize.yaml` under `artists:`, with placeholders only in the example:
+  - `block`: never named, looked up or stored; treated as a literal value;
+  - `allow`: looked up with any enabled backend and kept past the `entity` rule, still only on cleared files;
+  - `known`: seeded as `artist` references with aliases.
+
+  Every found artist is listed for review: confirm, rename, merge aliases or block, with the `refs` CLI in M6 and the UI in M8. (human, 2026-12-15: "black/whitelist certain ones specifically by the user's needs"; "a control for the artist but that has to be retrieved first"; "add known tags and include the artist")
+- **DOC-028.D5: sorting by artist (R-NAME-17).** `{artist}` works in templates and in `folders.layout` with an `|or=` fallback. Artist rules in the UI are M8 scope. (human, 2026-12-15: "sort images in customized ways")
+- **What doesn't change:** the face check and the clearing conditions; the `reference` fail-open risk the human accepted (DOC-027.D5), which now also covers `artist`; and everything else that leaves the box still passes the full `entity` rule.
+
+## DOC-028 — Plan
+
+Rule text in DESIGN.md (R-SAN-10, R-CAP-1, R-CAP-6, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-7, R-NAME-11, R-NAME-15 to R-NAME-17, §5, §6, §11, C-35, Q-13, Q-14), human-side; no code.
+
+Once it merges, the lead allocates:
+- **M5:** the caption `artist` field (ML, with the next caption prompt version and an `eval/` run on synthetic signed drawings), the `{artist}` token, and the `descriptive` fallback (Pipeline). It folds into the open CAP-005 and NAME-008 work where possible.
+- **M6 G0:** the lookup, the `artist` references, the lists and the `refs` commands.
+
+## DOC-028 — Tasks
+
+- [x] DOC-028.1 — DESIGN.md artist rules: caption field, naming order, lookup, the human's lists, sorting · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+
+## DOC-028 — Results
+
+- **Status:** in review.
+- **Privacy:** generic wording and synthetic examples only; no handles, names, captions or counts from the human's images.
