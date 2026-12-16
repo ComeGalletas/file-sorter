@@ -485,7 +485,10 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-008 — Tasks
 
-- [ ] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`; the fill works end to end once CAP-005.2 stores the visual fields
+- [x] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`; the fill works end to end once CAP-005.2 stores the visual fields · `3833282`, `04ad178`, `31a7a74`, NAME-008.1.4 · merged in PR #360 (head `7eb334d`)
 - [ ] NAME-008.2 — `{reference}` in names: `BUILTINS` and migration `0012` for `descriptive`, `{reference}` from a cleared file's caption, the R-SAN-7 exception, `naming.fictional_names` · #355 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-008.1, SAN-010.3, CAP-005.2
 
 ## NAME-008 — Results
+
+- **Lead, at merge (NAME-008.1, PR #360, 2026-12-15):** Reviewer APPROVE (full, at `7eb334d`), Privacy PASS. DONE_WITH_CONCERNS (low): `thin` is counted before the 120-character cap and the suffix re-check, so a name can be thinner than flagged, never unsafe; the recount on the final stem is added to NAME-008.2 (#355). The fill reads only `original_sanitized`, with the full `entity` re-check (DOC-027.D7). An emptied stem now falls back to the short hash instead of the unchecked text.
+

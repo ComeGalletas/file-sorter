@@ -298,6 +298,12 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 - **CAP-005.D2 — the hint's slot** (lead, provisional): the hint replaces `original_sanitized` in the user message that carries it today, and nowhere else. The client never learns whether the text is the hint or the sanitized name.
 - **CAP-005.D3 — logging** (lead): the new fields' redactions go to `sanitize_log` as `caption:colors`, `caption:clothing`, `caption:setting` and `caption:reference` (migration `0011`, SAN-010.2); hashes only, as R-SAN-6.
 - **CAP-005.D4 — `naming.fictional_names: false`** turns off the hint and the `reference` exception; `reference` is then discarded like on a file that isn't cleared.
+- **CAP-005.D5 — `reference` in the schema** (lead, on #352, provisional): a required string where `""` means none; the client turns it into None.
+- **CAP-005.D6 — the visual fields' checks** (lead, on #352, provisional; narrowed by D9): the generic-alone rule is measured in the eval, not enforced; `colors` is cut to its first 3 words.
+- **CAP-005.D7 — `reference` wording** (lead, on #352, provisional; for the human): `reference` holds only a name the model recognizes as an existing fictional character, franchise or artwork, never a person's name, and stays empty for an unfamiliar word even in the hint. The synthetic eval's coined hint reached `reference` 10/10 before, then safe 0/10 and adult 3/10 after two wording passes; the rest is accepted under DOC-027.D5 and flagged to the human.
+- **CAP-005.D8 — the hint fails closed** (lead, on #353, provisional): if the deterministic pass changes the original stem at all, the row is treated as not cleared for that call (`original_sanitized` is sent, `reference` dropped); no log row is written for the hint pass.
+- **CAP-005.D9 — empty visual fields** (lead, on #352, provisional; for the human): the three keys are required, but any value may be `""`, so a picture with no figure or object never loses its whole caption. The prompts ask for the main object, shape or pattern when there's no outfit.
+- **CAP-005.D10 — the subject is never empty** (lead, on #352, provisional): both v3 prompts say so (a plain picture gets its main colour, shape or pattern), and the client falls back to `colors` (at most 3 words) when `subject` still comes back empty; both empty still fails.
 
 ## CAP-005 — Tasks
 

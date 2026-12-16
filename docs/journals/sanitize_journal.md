@@ -736,6 +736,11 @@ Decisions:
 - **SAN-010.D3 — the eval** (lead, provisional): public numbers come from synthetic drawn figures only (expect `none`). A photorealistic face can't be drawn in code, so the `real`/`identifiable` side is pinned by the fail-safe unit tests; any look at the labelled fixtures stays on the box and is never published (no gate criterion covers it).
 - **SAN-010.D4 — rows without an answer** (lead, provisional): a row classified before `0011` has a null `real_face` and is not cleared.
 - **Q-12** (open, DESIGN §14): a `real` face blocks like `identifiable` until the human answers.
+- **SAN-010.D5 — failures** (lead, on #349, provisional): `OllamaUnavailable` propagates and the node rolls back, like classify and caption; the fail-safe covers per-file failures only. The schema's first field, `observation`, is discarded and never returned, stored, logged or shown.
+- **SAN-010.D6 — `0011`'s downgrade** (lead, on #350, provisional): it refuses only while a row holds `thin_name` or one of the four new `caption:` fields, not over non-null privacy columns (a reclassify recomputes them).
+- **SAN-010.D7 — sensitive text** (lead, on #351, provisional; for the human): `cleared()` requires `has_sensitive_text is not true`. OCR is optional and off (R-SAN-5), so the column is null on every row; a strict `= false` would clear nothing.
+- **SAN-010.D8 — which redactions block** (lead, on #351, provisional): any `filename` or `path_segment` row in `sanitize_log` whose `rule_id` isn't a loaded `entity` rule counts as a deterministic redaction, so a renamed or removed rule still blocks (fails closed).
+- **Scope addition (the human's session, on #351):** the box-only dry-run CSV carries `real_face`, `personal_data` and `cleared`, so the human can check the real-face cases on the box.
 
 ## SAN-010 — Plan
 
@@ -743,8 +748,15 @@ Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the n
 
 ## SAN-010 — Tasks
 
-- [ ] SAN-010.1 — The privacy-check client and `prompts/privacy_v1.md`, synthetic recordings, an `eval/` run, the `gpu` tier · #349 · ML · acceptance: `tests/unit/models/test_privacy.py`
-- [ ] SAN-010.2 — Migration `0011`: `files.real_face`, `files.personal_data`, `files.privacy_prompt_version`; `review_reason` gains `thin_name`; `sanitize_log.field` gains `caption:colors|clothing|setting|reference` · #350 · Pipeline · acceptance: `tests/db/ledger/test_privacy_columns_migration.py`
-- [ ] SAN-010.3 — The classify node runs the privacy check; one `cleared()` rule · #351 · Pipeline · acceptance: `tests/db/graph/test_classify_node.py` · depends on SAN-010.1, SAN-010.2
+- [x] SAN-010.1 — The privacy-check client and `prompts/privacy_v1.md`, synthetic recordings, an `eval/` run, the `gpu` tier · #349 · ML · acceptance: `tests/unit/models/test_privacy.py` · `c1619b2`, `6e9f0f3`, `feca224` · merged in PR #358
+- [x] SAN-010.2 — Migration `0011`: `files.real_face`, `files.personal_data`, `files.privacy_prompt_version`; `review_reason` gains `thin_name`; `sanitize_log.field` gains `caption:colors|clothing|setting|reference` · #350 · Pipeline · acceptance: `tests/db/ledger/test_privacy_columns_migration.py` · `0190a26` · merged in PR #359
+- [x] SAN-010.3 — The classify node runs the privacy check; one `cleared()` rule · #351 · Pipeline · acceptance: `tests/db/graph/test_classify_node.py` · depends on SAN-010.1, SAN-010.2 · merged in PR #361 (head `4518d7f`)
 
 ## SAN-010 — Results
+
+- **Lead, at merge:**
+  - SAN-010.1 (PR #358, 2026-12-15): Reviewer APPROVE (full, at `feca224`), Privacy PASS. Eval on 16 synthetic drawn pictures: every expectation met (drawn figures, scenes and busts `none`; the coined-text card and chat screen `personal_data` true); the fail-safe never fired. Real and identifiable faces aren't measurable synthetically; the human reads them in the box-only CSV.
+  - SAN-010.2 (PR #359, 2026-12-15): Reviewer APPROVE (full, at `0190a26`, no findings), Privacy PASS.
+  - SAN-010.3 (PR #361, 2026-12-15): Reviewer APPROVE (full, at `4518d7f`, no findings), Privacy PASS. Note: the resident model may swap per chunk if `models.vlm` differs from `vlm_safe`; watch it on the box.
+  - SAN-010 is done.
+
