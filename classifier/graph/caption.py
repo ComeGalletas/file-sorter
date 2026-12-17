@@ -132,10 +132,11 @@ class CaptionFields:
     caption: str = field(repr=False)
     tags: tuple[str, ...] = field(repr=False)
     prompt_version: str  # CAP-001.D3: the effective version, not text about the image
-    # CAP-005.2 (R-CAP-5): the visual fields, and the optional fictional reference (R-SAN-10).
-    colors: str = field(default="", repr=False)
-    clothing: str = field(default="", repr=False)
-    setting: str = field(default="", repr=False)
+    # CAP-005.2 (R-CAP-5): the visual fields (None from a pre-v3 prompt, which doesn't ask for
+    # them), and the optional fictional reference (R-SAN-10).
+    colors: str | None = field(default=None, repr=False)
+    clothing: str | None = field(default=None, repr=False)
+    setting: str | None = field(default=None, repr=False)
     reference: str | None = field(default=None, repr=False)
 
     def __str__(self) -> str:
@@ -147,7 +148,8 @@ def sanitize_caption(
 ) -> tuple[CaptionFields, list[Redaction]]:
     """Redact every text field of `raw` (CAP-001.D1) and return it with the redactions.
 
-    A tag that ends up empty is dropped; a visual field that ends up empty is kept as `""`. A
+    A tag that ends up empty is dropped; a visual field that ends up empty is kept as `""`, and
+    one the prompt didn't ask for (None) stays None. A
     caption that ends up empty raises `CaptionEmptyError`: the row errors rather than storing
     nothing. An entity backend that can't answer raises `EntityUnavailableError`, so no caption
     is stored unsanitized.
@@ -166,9 +168,13 @@ def sanitize_caption(
     detail = clean(raw.detail, FIELD_DETAIL)
     caption = clean(raw.caption, FIELD_CAPTION)
     tags = tuple(t for t in (clean(tag, FIELD_TAG) for tag in raw.tags) if t)
-    colors = clean(raw.colors, FIELD_COLORS)
-    clothing = clean(raw.clothing, FIELD_CLOTHING)
-    setting = clean(raw.setting, FIELD_SETTING)
+
+    def visual(text: str | None, field_name: str) -> str | None:
+        return None if text is None else clean(text, field_name)  # lead on #353: "" stays ""
+
+    colors = visual(raw.colors, FIELD_COLORS)
+    clothing = visual(raw.clothing, FIELD_CLOTHING)
+    setting = visual(raw.setting, FIELD_SETTING)
     reference = None
     if cleared and raw.reference:  # R-SAN-7's exception: deterministic rules only
         reference = clean(raw.reference, FIELD_REFERENCE, None) or None
