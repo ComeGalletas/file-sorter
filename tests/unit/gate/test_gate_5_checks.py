@@ -129,22 +129,80 @@ def all_seeds(rows: Sequence) -> list:
 # --- the draw ---------------------------------------------------------------------------
 
 
+SHARES = {
+    ("literal", ""): 200,
+    ("contact", "email"): 50,
+    ("contact", "phone"): 50,
+    ("entity", "PERSON"): 100,
+    ("entity", "ORG"): 50,
+    ("entity", "LOCATION"): 50,
+}
+
+
 def test_the_draw_is_pinned_and_has_the_fixed_shares() -> None:
     rows = draw()
     assert rows == draw()
     assert len(rows) == gate_5.TOTAL_NAMES == 500
     assert len({row.source_hash for row in rows}) == 500
     assert len({row.short_hash for row in rows}) == 500
-    for place in ("path", "caption"):
-        picked = [s for row in rows for s in row.seeds if (s.place == "path") == (place == "path")]
-        assert Counter((s.kind, s.label) for s in picked) == {
-            ("literal", ""): 200,
-            ("contact", "email"): 50,
-            ("contact", "phone"): 50,
-            ("entity", "PERSON"): 100,
-            ("entity", "ORG"): 50,
-            ("entity", "LOCATION"): 50,
+    assert all(len(row.seeds) == 4 for row in rows)  # path, caption, visual, reference
+    for at in (0, 1, 2):
+        assert Counter((row.seeds[at].kind, row.seeds[at].label) for row in rows) == SHARES
+    assert {row.seeds[0].place for row in rows} == {"path"}
+    assert {row.seeds[1].place for row in rows} == set(gate_5.CAPTION_FIELDS)
+    assert {row.seeds[2].place for row in rows} == set(gate_5.VISUAL_FIELDS)
+    assert {row.seeds[3].place for row in rows} == {"reference"}
+
+
+def test_the_draw_covers_doc_027s_paths_at_fixed_shares() -> None:
+    rows = draw()
+    assert Counter(row.privacy for row in rows) == {"cleared": 150, "blocked": 50, "": 300}
+    assert Counter(row.thin for row in rows) == {"visual": 100, "original": 100, "": 300}
+    # Every template meets every privacy profile and every thin profile.
+    for attribute in ("privacy", "thin"):
+        values = {getattr(row, attribute) for row in rows}
+        assert {(row.template, getattr(row, attribute)) for row in rows} == {
+            (t, value) for t in gate_5.TEMPLATE_NAMES for value in values
         }
+    cleared = [row for row in rows if row.privacy == "cleared"]
+    # TST-020.D2: a cleared row's reference seed is never entity-class.
+    assert Counter((r.seeds[3].kind, r.seeds[3].label) for r in cleared) == {
+        ("literal", ""): 76,  # 150 over the 4-step cycle: the two literal steps run once more
+        ("contact", "email"): 37,
+        ("contact", "phone"): 37,
+    }
+    others = [row for row in rows if row.privacy != "cleared"]
+    assert {r.seeds[3].kind for r in others} == {"literal", "contact", "entity"}
+    assert all(r.seeds[0].kind == "entity" and "/" not in r.path for r in cleared)
+    assert all(r.seeds[0].kind == "literal" for r in rows if r.privacy == "blocked")
+
+
+def test_every_row_answers_v3s_fields_with_its_seeds_in_place() -> None:
+    for row in draw():
+        c = row.caption
+        assert len(c.colors.split()) <= 3  # CAP-005.1 cuts `colors` to three words
+        assert c.reference.startswith(row.coin) and row.coin in gate_5.REFERENCE_COINS
+        visual = row.seeds[2]
+        assert visual.value in getattr(c, visual.place)
+        if row.thin == "original":  # the fill must pass the visual fields
+            assert all(getattr(c, f) in ("", visual.value) for f in gate_5.VISUAL_FIELDS)
+            assert row.path.startswith(f"{row.marker} ") and row.marker in gate_5.ORIGINAL_WORDS
+        elif row.thin == "visual":
+            assert row.marker == c.colors.split()[-1] and row.marker in gate_5.COLORS
+        else:
+            assert row.marker == ""
+
+
+def test_the_coined_words_hold_no_entity_or_filler_word() -> None:
+    """A coverage word that held a seed's word would be judged a residue."""
+    import yaml
+
+    data = yaml.safe_load(gate_5.ENTITY_DATA.read_text(encoding="utf-8"))
+    pool = {w for w in re.findall(r"[a-z]+", yaml.safe_dump(data).lower()) if len(w) >= 3}
+    pool |= set(gate_5.FILLER)
+    coined = [w for coin in gate_5.REFERENCE_COINS for w in coin.lower().split()]
+    coined += [*gate_5.COLORS, *gate_5.CLOTHING, *gate_5.SETTINGS, *gate_5.ORIGINAL_WORDS]
+    assert not [(w, p) for w in coined for p in pool if w in p or p in w]
 
 
 def test_every_template_runs_on_both_branches() -> None:
@@ -670,6 +728,8 @@ def test_the_replay_answers_each_image_with_its_own_rows_caption() -> None:
             assert said["subject"] == caption.subject
             assert said["caption"] == caption.caption
             assert tuple(said["tags"]) == caption.tags
+            for key in ("colors", "clothing", "setting", "reference"):  # TST-020.1
+                assert said[key] == getattr(caption, key)
 
 
 def test_the_replay_routes_on_images_not_on_the_model_tag() -> None:
@@ -762,3 +822,135 @@ def test_check_served_wants_every_row_exactly_once() -> None:
             gate_5.check_served(rows, bad)
         assert "exactly once" in str(caught.value)
         assert caught.value.__cause__ is None and caught.value.__context__ is None
+
+
+# --- DOC-027's paths (TST-020.1) ----------------------------------------------------------
+
+
+def test_the_cleared_rows_are_the_ones_r_san_10_must_clear() -> None:
+    rows, rules = draw(), make_rules()
+    cleared = gate_5.expected_cleared(rows, rules, fictional_names=True)
+    assert cleared == {row.source_hash for row in rows if row.privacy == "cleared"}
+    # A blocked row has the same facts, but a literal rule redacts its name (SAN-010.D8).
+    for row in rows:
+        if row.privacy == "blocked":
+            assert sanitize_name(row.path, rules).redactions
+    assert gate_5.expected_cleared(rows, rules, fictional_names=False) == frozenset()
+
+
+def test_a_cleared_row_whose_path_a_deterministic_rule_takes_is_not_expected_cleared() -> None:
+    rows = draw()
+    row = next(r for r in rows if r.privacy == "cleared")
+    rules = make_rules((SECRET, row.seeds[0].value))  # a local literal that names it
+    assert row.source_hash not in gate_5.expected_cleared(rows, rules, fictional_names=True)
+
+
+def test_a_lost_visual_or_reference_seed_fails_held() -> None:
+    row = draw()[0]
+    for at in (2, 3):
+        lost = dataclasses.replace(row.seeds[at], value="Qzzvorth Nimblequap")
+        seeds = tuple(lost if i == at else s for i, s in enumerate(row.seeds))
+        assert not gate_5.held(dataclasses.replace(row, seeds=seeds))
+
+
+def render_row(row, rules: Rules, entity, cleared: bool) -> str:
+    """The name node's render for one row (R-SAN-7 re-check, R-NAME-9, the R-NAME-14 fill),
+    on captions sanitized as the caption node does: a stand-in, without collisions."""
+    from classifier.naming.templates import render_name
+
+    def clean(text: str) -> str:
+        return sanitize_text(text, FILENAME, rules, entity)[0]
+
+    def deterministic(text: str) -> str:
+        return sanitize_text(text, FILENAME, rules, None)[0]
+
+    c = row.caption
+    tokens = Tokens(
+        short_hash=row.short_hash,
+        branch=row.branch,
+        subject=clean(c.subject),
+        detail=clean(c.detail),
+        caption=clean(c.caption),
+        tags=tuple(clean(tag) for tag in c.tags),
+        colors=clean(c.colors),
+        clothing=clean(c.clothing),
+        setting=clean(c.setting),
+        reference=deterministic(c.reference) if cleared else "",
+        format="Photo",
+        topic="Qorvexland",
+        original_sanitized=sanitize_name(row.path, rules, entity).stem,
+        ext="png",
+    )
+    templates = dict(BUILTINS)
+    templates.update(gate_5.GATE_TEMPLATES)
+    return render_name(
+        templates[row.template],
+        tokens,
+        config=NAMING,
+        sanitize=clean,
+        sanitize_generated=deterministic,
+        placeholder_words=rules.placeholder_words(),
+        fill=row.template not in ("category-seq", "keep-original", "hash"),
+    ).stem
+
+
+def coverage_names() -> tuple[tuple, dict[str, str], frozenset[str]]:
+    rows, rules = draw(), make_rules()
+    entity = fake_entity(rows)
+    cleared = gate_5.expected_cleared(rows, rules, fictional_names=True)
+    made = {r.source_hash: render_row(r, rules, entity, r.source_hash in cleared) for r in rows}
+    return rows, made, cleared
+
+
+def test_the_draw_reaches_every_path_on_the_real_templates() -> None:
+    """The stand-in names pass the coverage check: thin rows are filled from the visual fields
+    and from the original name, and cleared rows show their reference, no other row does."""
+    rows, made, cleared = coverage_names()
+    gate_5.check_coverage(rows, made, cleared)
+    assert not any(gate_5.residues(all_seeds(rows), list(made.values()), ("[PERSON]",)))
+
+
+def assert_fixed_coverage_failure(rows, made, cleared, words: str) -> None:
+    with pytest.raises(gate_5.GateRunError) as caught:
+        gate_5.check_coverage(rows, made, cleared)
+    message = str(caught.value)
+    assert words in message
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    for coin in gate_5.REFERENCE_COINS:  # fixed text: never a coined word or a name
+        assert all(w not in message.lower() for w in coin.lower().split())
+
+
+def test_a_run_with_no_reference_shown_fails_coverage() -> None:
+    rows, made, cleared = coverage_names()
+    assert_fixed_coverage_failure(rows, made, frozenset(), "did not reach its name")
+    # One cleared row's reference missing is enough.
+    row = next(r for r in rows if r.source_hash in cleared and r.template == "descriptive")
+    word = gate_5.normalize(row.coin).split("_")[0]
+    broken = dict(made)
+    broken[row.source_hash] = made[row.source_hash].replace(word, "qq")
+    assert_fixed_coverage_failure(rows, broken, cleared, "did not reach its name")
+
+
+def test_a_reference_on_a_row_that_is_not_cleared_fails_coverage() -> None:
+    rows, made, cleared = coverage_names()
+    row = next(r for r in rows if r.privacy == "blocked")
+    shown = dict(made)
+    shown[row.source_hash] = gate_5.normalize(row.coin) + "_" + made[row.source_hash]
+    assert_fixed_coverage_failure(rows, shown, cleared, "not cleared")
+
+
+@pytest.mark.parametrize(
+    ("thin", "source"), [("visual", "visual fields"), ("original", "original name")]
+)
+def test_a_thin_name_left_unfilled_fails_coverage(thin: str, source: str) -> None:
+    rows, made, cleared = coverage_names()
+    row = next(
+        r
+        for r in rows
+        if r.thin == thin and r.source_hash not in cleared and r.template in gate_5.FILL_TEMPLATES
+    )
+    unfilled = dict(made)
+    unfilled[row.source_hash] = made[row.source_hash].replace(row.marker, "qq")
+    assert_fixed_coverage_failure(rows, unfilled, cleared, source)
+    missing = {h: n for h, n in made.items() if h != row.source_hash}
+    assert_fixed_coverage_failure(rows, missing, cleared, source)

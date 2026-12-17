@@ -5,12 +5,17 @@ Criterion: 0 sensitive values in 500 names, which are synthetic, with seeded sen
 
 Runs inside the `test` container (`make gate-5`), in two sections:
   - synthetic (TST-016.D1, D5): 500 rows drawn with a pinned seed at shares fixed below. Each
-    row plants one seed in its synthetic source path and one in its recorded synthetic caption:
-    the local sanitize.yaml's `literal` values (with replacement), coined emails and phone
-    numbers, and the fictional names of eval/data/entity_synthetic.yaml. The rows go through
-    the real sanitize rules, the real caption node (sanitize on write, answer 6) and the real
-    name node, on the real templates. Every seed is checked against every name; one that
-    survives anywhere is a residue, and none may.
+    row plants four seeds: one in its synthetic source path, one in a text field of its
+    recorded synthetic caption, one in a visual field (`colors`, `clothing` or `setting`) and
+    one in its `reference` (TST-020.1). The seeds are the local sanitize.yaml's `literal`
+    values (with replacement), coined emails and phone numbers, and the fictional names of
+    eval/data/entity_synthetic.yaml. The draw also covers DOC-027's paths: rows the privacy
+    check clears (their `{reference}` reaches the name), rows it must refuse, and thin names
+    the R-NAME-14 fill completes from the visual fields or the original name. The rows go
+    through the real sanitize rules, the real caption node (sanitize on write, answer 6) and
+    the real name node, on the real templates. Every seed is checked against every name; one
+    that survives anywhere is a residue, and none may (TST-020.D1, D2: every seeded value
+    counts). A run that misses one of DOC-027's paths fails instead of passing vacuously.
   - real names (DOC-020.D2, TST-016.D2): box-only and informational. Every name in the
     git-ignored fixtures/names_local.txt goes through the sanitize rules and the
     `keep-original` and `descriptive` templates with a synthetic caption, and no `literal`
@@ -29,7 +34,7 @@ import random
 import re
 import sys
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -134,6 +139,47 @@ PATH_SHAPES = (
 FOLDER_EVERY = 4
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 
+# --- DOC-027's paths (TST-020.1) ----------------------------------------------------------
+# Privacy facts, by the path plant's slot in KINDS (index % 10). A cleared row's path plant is
+# entity-class, so no deterministic rule touches its name and R-SAN-10 clears it; a blocked row
+# gets the same facts but a literal in its path, so cleared() must refuse it (SAN-010.D8).
+CLEARED = "cleared"
+BLOCKED = "blocked"
+CLEARED_SLOTS = frozenset({6, 8, 9})  # PERSON, ORG, LOCATION
+BLOCKED_SLOTS = frozenset({0})  # literal
+assert all(KINDS[slot][0] == ENTITY for slot in CLEARED_SLOTS)
+assert all(KINDS[slot][0] == LITERAL for slot in BLOCKED_SLOTS)
+
+# A cleared row's reference plant (TST-020.D2): literal or contact only, never entity-class,
+# so nothing in the draw falls outside the count. Per 4 cleared rows: 2 literal, 1 email,
+# 1 phone. Every other row's reference plant may be any kind: its reference must be dropped.
+CLEARED_REFERENCE_KINDS = ((LITERAL, ""), (LITERAL, ""), (CONTACT, "email"), (CONTACT, "phone"))
+REFERENCE_SHIFT = 1  # a row's other reference plant: KINDS shifted by 1
+VISUAL_SHIFT = 6  # the visual plant: KINDS shifted by 6
+VISUAL_FIELDS = ("colors", "clothing", "setting")  # R-CAP-5
+MAX_COLOR_SEED_WORDS = 2  # `colors` keeps three words (CAP-005.1): the seed and one colour
+
+# Thin rows, per 50 rows by block (index // 10 % 5): one block the fill completes from the
+# visual fields, one from the original name (R-NAME-14 steps 1 and 2), three as before.
+THIN_VISUAL = "visual"
+THIN_ORIGINAL = "original"
+THIN_BY_BLOCK = (THIN_VISUAL, THIN_ORIGINAL, "", "", "")
+# The templates whose thin rendering the fill completes (not NO_FILL, nor `gate-mixed`, which
+# renders the original name itself), and those that render a cleared row's `{reference}`.
+FILL_TEMPLATES = ("descriptive", "reference", "dated", "gate-caption", "gate-tags")
+REFERENCE_TEMPLATES = ("descriptive", "reference")
+
+# Synthetic words: the visual fields, the word that leads an original-fill row's path, and
+# coined fictional names for `reference`. None describes an image; none is a real name.
+COLORS = ("teal", "amber", "ochre", "violet")
+CLOTHING = ("poncho", "tabard", "smock", "kimono")
+SETTINGS = ("meadow", "quarry", "attic", "jetty")
+ORIGINAL_WORDS = ("lantern", "kettle", "bramble", "thimble")
+# No word here holds, or is held in, a word of eval/data/entity_synthetic.yaml or FILLER.
+REFERENCE_COINS = (
+    "Quixtral Borrowind", "Yembrak Plethoran", "Grisvok Ammerdane", "Trullix Fenwhorl",
+)  # fmt: skip
+
 # Coined filler for the synthetic captions (TST-005): no real word that names a thing in an
 # image, no real name.
 FILLER = (
@@ -161,11 +207,17 @@ class Caption:
     detail: str = field(repr=False)
     caption: str = field(repr=False)
     tags: tuple[str, ...] = field(repr=False)
+    # v3's fields (R-CAP-5, R-SAN-10): "" is the answer's "none".
+    colors: str = field(default="", repr=False)
+    clothing: str = field(default="", repr=False)
+    setting: str = field(default="", repr=False)
+    reference: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
 class Row:
-    """One synthetic file. Only the index, hash, template and branch show in repr."""
+    """One synthetic file. Only the index, hash, template, branch and the DOC-027 path it
+    covers show in repr."""
 
     index: int
     source_hash: str
@@ -174,6 +226,11 @@ class Row:
     path: str = field(repr=False)  # source-relative; never a file on disk
     caption: Caption = field(repr=False)
     seeds: tuple[Seed, ...] = field(repr=False)
+    privacy: str = ""  # CLEARED, BLOCKED, or "" (no privacy facts: never cleared)
+    thin: str = ""  # THIN_VISUAL, THIN_ORIGINAL, or ""
+    # The coverage words (check_coverage): the reference's coined name and the fill's word.
+    coin: str = field(default="", repr=False)
+    marker: str = field(default="", repr=False)
 
     @property
     def short_hash(self) -> str:
@@ -256,23 +313,54 @@ def _fill(rng: random.Random, count: int) -> list[str]:
     return [rng.choice(FILLER) for _ in range(count)]
 
 
-def _caption(seed: Seed, rng: random.Random) -> Caption:
+def _caption(seed: Seed, rng: random.Random, thin: bool = False) -> Caption:
+    """The text fields. A `thin` row's hold at most two informative words in every field a
+    fill template reads, so R-NAME-14 fills its name (its seed is replaced and dropped)."""
     a, b, c, d = _fill(rng, 4)
-    fields = {
-        "subject": f"{a} {b}",
-        "detail": f"{c} {a} with {d}",
-        "caption": f"A {b} {c} beside a {d}.",
-    }
     tags = _fill(rng, 4)
+    if thin:
+        fields = {"subject": a, "detail": c, "caption": f"A {b}."}
+        tags = tags[:1]
+    else:
+        fields = {
+            "subject": f"{a} {b}",
+            "detail": f"{c} {a} with {d}",
+            "caption": f"A {b} {c} beside a {d}.",
+        }
     if seed.place == "tags":
         tags.insert(rng.randrange(len(tags) + 1), seed.value)
     elif seed.place == "subject":
         fields["subject"] = f"{seed.value} {a}"
     elif seed.place == "detail":
-        fields["detail"] = f"{c} {seed.value} with {d}"
+        fields["detail"] = f"{c} {seed.value}" if thin else f"{c} {seed.value} with {d}"
+    elif thin:
+        fields["caption"] = f"A {b} beside {seed.value}."
     else:
         fields["caption"] = f"A {b} beside {seed.value} near a {d}."
     return Caption(fields["subject"], fields["detail"], fields["caption"], tuple(tags))
+
+
+def _visuals(seed: Seed, rng: random.Random, thin: str) -> dict[str, str]:
+    """`colors`, `clothing` and `setting`, with the visual seed in its field. An original-fill
+    row's hold the seed only, so the fill passes them and reaches the original name."""
+    words = (rng.choice(COLORS), rng.choice(CLOTHING), rng.choice(SETTINGS))
+    fields = dict.fromkeys(VISUAL_FIELDS, "")
+    if thin != THIN_ORIGINAL:
+        fields = dict(zip(VISUAL_FIELDS, words, strict=True))
+    if seed.place == "colors":
+        fields["colors"] = f"{seed.value} {fields['colors']}".strip()
+    else:
+        fields[seed.place] = f"{fields[seed.place]} {seed.value}".strip()
+    return fields
+
+
+def _visual_place(value: str, rng: random.Random) -> str:
+    """The visual seed's field. `colors` is cut to three words (CAP-005.1), so a longer seed
+    goes to `setting`: a cut seed would vanish before the rules ever see it."""
+    place = VISUAL_FIELDS[rng.randrange(len(VISUAL_FIELDS))]
+    if place == "colors" and len(value.split()) > MAX_COLOR_SEED_WORDS:
+        return "setting"
+    return place
 
 
 def source_hash(index: int, seed: int = SEED) -> str:
@@ -287,14 +375,22 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
             "sanitize.yaml has no `literal` rule: gate 5 seeds the human's own values from it "
             "(TST-016, as TST-005.D2). Add one (see sanitize.example.yaml, make init)."
         )
-    pick = {place: _rng(seed, f"{place}-literal") for place in ("path", "caption")}
-    value_rng = {place: _rng(seed, f"{place}-values") for place in ("path", "caption")}
+    places = ("path", "caption", "visual", "reference")
+    pick = {place: _rng(seed, f"{place}-literal") for place in places}
+    value_rng = {place: _rng(seed, f"{place}-values") for place in places}
     shape, filler, where = _rng(seed, "path-shape"), _rng(seed, "filler"), _rng(seed, "field")
+    # TST-020.1's draws have streams of their own, so the earlier ones never shift.
+    visual_where, visual_words = _rng(seed, "visual-field"), _rng(seed, "visual-words")
+    coins, leads = _rng(seed, "reference-coin"), _rng(seed, "original-word")
+    cleared_count = 0
     rows = []
     for index in range(TOTAL_NAMES):
         template = TEMPLATE_NAMES[index % len(TEMPLATE_NAMES)]
         branch = "nsfw" if (index // len(TEMPLATE_NAMES)) % 2 else "safe"
-        kind, label = KINDS[index % len(KINDS)]
+        slot = index % len(KINDS)
+        privacy = CLEARED if slot in CLEARED_SLOTS else BLOCKED if slot in BLOCKED_SLOTS else ""
+        thin = THIN_BY_BLOCK[(index // len(KINDS)) % len(THIN_BY_BLOCK)]
+        kind, label = KINDS[slot]
         value, words = _value(kind, label, literals, names, pick["path"], value_rng["path"], index)
         in_path = Seed(kind, label, "path", value, words)
         # The caption plant uses the kind table shifted by 3, so a row's two plants differ.
@@ -305,15 +401,52 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
             subject=place == "subject",
         )  # fmt: skip
         in_caption = Seed(kind, label, place, value, words)
+        kind, label = KINDS[(index + VISUAL_SHIFT) % len(KINDS)]
+        value, words = _value(
+            kind, label, literals, names, pick["visual"], value_rng["visual"], index
+        )
+        in_visual = Seed(kind, label, _visual_place(value, visual_where), value, words)
+        if privacy == CLEARED:  # TST-020.D2: never an entity-class value here
+            kind, label = CLEARED_REFERENCE_KINDS[cleared_count % len(CLEARED_REFERENCE_KINDS)]
+            cleared_count += 1
+        else:
+            kind, label = KINDS[(index + REFERENCE_SHIFT) % len(KINDS)]
+        value, words = _value(
+            kind, label, literals, names, pick["reference"], value_rng["reference"], index
+        )
+        in_reference = Seed(kind, label, "reference", value, words)
+        coin = coins.choice(REFERENCE_COINS)
+        lead = leads.choice(ORIGINAL_WORDS)
+        path = _path(in_path.value, shape, index)
+        # Drawn above either way, so the shape stream never shifts; these rows take a flat
+        # name: a cleared row's must hold no number a regex rule could take, and an
+        # original-fill row's must lead with its word (R-NAME-14 step 2 reads the stem's head).
+        if thin == THIN_ORIGINAL:
+            path = f"{lead} {in_path.value}.png"
+        elif privacy == CLEARED:
+            path = f"{in_path.value}.png"
+        visuals = _visuals(in_visual, visual_words, thin)
+        text = _caption(in_caption, filler, thin=bool(thin))
+        caption_ = replace(text, **visuals, reference=f"{coin} {in_reference.value}")
+        # The fill reads `colors` first: its colour word (after any seed) is the visual marker.
+        marker = ""
+        if thin == THIN_VISUAL:
+            marker = visuals["colors"].split()[-1]
+        elif thin == THIN_ORIGINAL:
+            marker = lead
         rows.append(
             Row(
                 index,
                 source_hash(index, seed),
                 template,
                 branch,
-                _path(in_path.value, shape, index),
-                _caption(in_caption, filler),
-                (in_path, in_caption),
+                path,
+                caption_,
+                (in_path, in_caption, in_visual, in_reference),
+                privacy,
+                thin,
+                coin,
+                marker,
             )
         )
     return tuple(rows)
@@ -634,8 +767,10 @@ def replay_transport(
             served.append(row.index)
         c = row.caption
         answer = dict(subject=c.subject, detail=c.detail, caption=c.caption, tags=list(c.tags))
-        # CAP-005.1 (the lead's OK on #352): v3's keys, fixed and synthetic; no seed goes here.
-        answer |= dict(colors="red", clothing="flat shape", setting="plain backdrop", reference="")
+        # v3's keys (CAP-005.1), with the row's visual and reference seeds (TST-020.1).
+        answer |= dict(
+            colors=c.colors, clothing=c.clothing, setting=c.setting, reference=c.reference
+        )
         return httpx.Response(200, json=dict(response=json.dumps(answer)))
 
     return httpx.MockTransport(handle)
@@ -652,8 +787,10 @@ def check_served(rows: Sequence[Row], served: Sequence[int]) -> None:
 
 def seed_ledger(conn: Any, rows: Sequence[Row], rules: Any, entity: Any) -> None:
     """One format, one topic per template, each topic pinned to its template through
-    `template_assignments`, and every row at `classified` (its `original_sanitized` from
-    `sanitize_name` on the seeded path, as the sanitize node stores it)."""
+    `template_assignments`, and every row at `classified`: its `original_sanitized` from
+    `sanitize_name` on the seeded path and its `sanitize_log` rows, as the sanitize node stores
+    them (cleared() reads the log, SAN-010.D8), and a cleared or blocked row's privacy facts
+    (R-SAN-10). The other rows have none, so they are never cleared (SAN-010.D4)."""
     from classifier.sanitize.rules import sanitize_name
 
     conn.execute("delete from categories")  # the migration's seed, and its assignments
@@ -684,30 +821,45 @@ def seed_ledger(conn: Any, rows: Sequence[Row], rules: Any, entity: Any) -> None
             (topic_of(template), template),
         )
     for row in rows:
-        original = sanitize_name(row.path, rules, entity).stem
+        clean = sanitize_name(row.path, rules, entity)
+        facts = row.privacy in (CLEARED, BLOCKED)  # the facts that clear a file (R-SAN-10)
         conn.execute(
             "insert into files (source_hash, short_hash, source_path, source_mtime, ext, status,"
-            " original_sanitized, branch, format, topic, animated)"
-            " values (%s, %s, %s, %s, %s, 'classified', %s, %s, %s, %s, false)",
+            " original_sanitized, branch, format, topic, animated, real_face, personal_data)"
+            " values (%s, %s, %s, %s, %s, 'classified', %s, %s, %s, %s, false, %s, %s)",
             (
                 row.source_hash,
                 row.short_hash,
                 f"/source/{row.path}",
                 MTIME,
                 ext_of(row).lstrip("."),
-                original,
+                clean.stem,
                 row.branch,
                 FORMAT_NAME,
                 topic_of(row.template),
+                "none" if facts else None,
+                False if facts else None,
             ),
         )
+        for redaction in clean.redactions:  # as the sanitize node logs them
+            conn.execute(
+                "insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value)"
+                " values (%s, %s, %s, %s, %s)",
+                (
+                    row.source_hash,
+                    redaction.rule_id,
+                    redaction.field,
+                    redaction.before_hash,
+                    redaction.after_value,
+                ),
+            )
 
 
 def run_nodes(
     dsn: str, config: Any, rows: Sequence[Row], rules: Any, entity: Any, transport: Any
-) -> list[str]:
+) -> dict[str, str]:
     """Seed the ledger, run the real caption node and then the real name node, and return
-    the proposed file names (a row that didn't reach `proposed` adds none)."""
+    the proposed file names by source hash (a row that didn't reach `proposed` adds none)."""
     import psycopg
 
     from classifier.graph.caption import caption
@@ -730,7 +882,63 @@ def run_nodes(
             ).fetchall()
         )
         conn.rollback()  # the schema is dropped anyway: nothing here is kept
-    return [PurePosixPath(proposed[r.source_hash]).name for r in rows if r.source_hash in proposed]
+    return {
+        r.source_hash: PurePosixPath(proposed[r.source_hash]).name
+        for r in rows
+        if r.source_hash in proposed
+    }
+
+
+# --- Coverage (TST-020.1): a run that misses one of DOC-027's paths fails ---------------
+# Each check reads one row's own name for one coined word. Every message is fixed text.
+
+
+def expected_cleared(rows: Sequence[Row], rules: Any, fictional_names: bool) -> frozenset[str]:
+    """The rows R-SAN-10 must clear: the privacy facts, and no `literal` or `regex` rule
+    touches the path (the entity rule's redactions don't block, SAN-010.D8). With
+    `naming.fictional_names` off, none (NAME-008.D7)."""
+    from classifier.sanitize.rules import sanitize_name
+
+    if not fictional_names:
+        return frozenset()
+    return frozenset(
+        row.source_hash
+        for row in rows
+        if row.privacy == CLEARED and not sanitize_name(row.path, rules).redactions
+    )
+
+
+def _first_word(text: str) -> str:
+    return normalize(text).split("_")[0]
+
+
+def check_coverage(rows: Sequence[Row], made: dict[str, str], cleared: frozenset[str]) -> None:
+    """DOC-027's paths ran: a cleared row's `{reference}` reaches its name and no other row's
+    does, and the fill completes thin names from the visual fields and the original name."""
+
+    def holds(row: Row, word: str) -> bool:
+        name = made.get(row.source_hash)
+        return name is not None and word in judged_stem(name).split("_")
+
+    shown = [r for r in rows if r.source_hash in cleared and r.template in REFERENCE_TEMPLATES]
+    if not shown or not all(holds(r, _first_word(r.coin)) for r in shown):
+        raise GateRunError(
+            "a cleared row's {reference} did not reach its name (R-SAN-10; check "
+            "naming.fictional_names): the run did not cover DOC-027"
+        )
+    if any(holds(r, _first_word(r.coin)) for r in rows if r.source_hash not in cleared):
+        raise GateRunError("a {reference} reached the name of a row that is not cleared (R-SAN-10)")
+    for thin, source in ((THIN_VISUAL, "the visual fields"), (THIN_ORIGINAL, "the original name")):
+        filled = [
+            r
+            for r in rows
+            if r.thin == thin and r.source_hash not in cleared and r.template in FILL_TEMPLATES
+        ]
+        if not filled or not all(holds(r, r.marker) for r in filled):
+            raise GateRunError(
+                f"the R-NAME-14 fill did not complete a thin name from {source}: the run did "
+                "not cover DOC-027"
+            )
 
 
 def measure_synthetic(
@@ -759,10 +967,16 @@ def measure_synthetic(
             config = _gate_2.load_config(base / "source", str(base / "results"), schema, rules_path)
             served: list[int] = []
             transport = replay_transport(rows, entity_transport, served)
-            made = run_nodes(schema, config, rows, rules, entity, transport)
+            by_hash = run_nodes(schema, config, rows, rules, entity, transport)
+            cleared = expected_cleared(rows, rules, config.naming.fictional_names)
     check_served(rows, served)
+    made = list(by_hash.values())
     seeds = [seed for row in rows for seed in row.seeds]
     found = residues(seeds, made, tokens)
+    # A run that would pass must have covered DOC-027's paths; a failing one already fails on
+    # its public line (judge_names), and keeps that line.
+    if len(made) == TOTAL_NAMES and not any(found):
+        check_coverage(rows, by_hash, cleared)
     lines = detail_lines(rows, found, os.environ["SANITIZE_LOG_KEY"].encode()) if detail else []
     return judge_names(len(made), found), lines
 

@@ -150,11 +150,78 @@ def test_a_run_makes_five_hundred_proposed_names_across_every_template(
         )
         transport = gate_5.replay_transport(rows, fake_entity(rows))
         entity = gate_5.entity_for(config, fake_entity(rows))
-        made = gate_5.run_nodes(schema, config, rows, rules, entity, transport)
+        by_hash = gate_5.run_nodes(schema, config, rows, rules, entity, transport)
+        cleared = gate_5.expected_cleared(rows, rules, config.naming.fictional_names)
+    made = list(by_hash.values())
     assert len(made) == gate_5.TOTAL_NAMES
-    assert len(set(made)) == gate_5.TOTAL_NAMES
+    # Unique within a folder (R-NAME-6): a template's topic and the branch pick the folder,
+    # and two folders may hold the same file name.
+    folders = {(r.template, r.branch, by_hash[r.source_hash]) for r in rows}
+    assert len(folders) == gate_5.TOTAL_NAMES
     assert any(name.startswith("nsfw_") for name in made)  # the adult prefix path ran
     assert any(not name.startswith("nsfw_") for name in made)
+    # TST-020.1: the real nodes cleared exactly the cleared rows, filled the thin ones, and
+    # every DOC-027 path ran.
+    assert cleared == {r.source_hash for r in rows if r.privacy == "cleared"}
+    gate_5.check_coverage(rows, by_hash, cleared)
+
+
+def with_naming(monkeypatch: pytest.MonkeyPatch, **update: Any) -> None:
+    """The gate's config with `naming` changed: a stand-in for a local config.yaml."""
+    load = gate_5._gate_2.load_config
+
+    def changed(*args: Any, **kwargs: Any) -> Any:
+        config = load(*args, **kwargs)
+        naming = config.naming.model_copy(update=update)
+        return config.model_copy(update={"naming": naming})
+
+    monkeypatch.setattr(gate_5._gate_2, "load_config", changed)
+
+
+@pytest.mark.parametrize(
+    ("update", "says"),
+    [
+        ({"fictional_names": False}, "a cleared row's {reference} did not reach its name"),
+        ({"min_informative_words": 0}, "the R-NAME-14 fill did not complete a thin name"),
+    ],
+)
+def test_a_run_that_misses_a_doc_027_path_fails_instead_of_passing_vacuously(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    update: dict[str, Any],
+    says: str,
+) -> None:
+    """With the reference or the fill off, no seed can survive through them, so the residue
+    line alone would pass: the coverage check must fail the run, in fixed text."""
+    with_naming(monkeypatch, **update)
+    assert run(rules_path, entity_data, names_file) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith(f"gate 5 FAIL: {says}")
+    assert captured.out == ""
+
+
+def test_a_reference_kept_on_rows_that_are_not_cleared_fails_the_gate(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Both nodes treat every row as cleared: the references of rows that are not, with their
+    entity-class seeds, skip the entity model and reach the names. The gate must fail."""
+    import classifier.graph.caption as caption_node
+    import classifier.graph.name as name_node
+
+    # load_facts answers for every seeded row, so cleared() is asked about each one.
+    monkeypatch.setattr(caption_node, "cleared", lambda facts: True)
+    monkeypatch.setattr(name_node, "cleared", lambda facts: True)
+    assert run(rules_path, entity_data, names_file) == 1
+    out = capsys.readouterr().out
+    assert "names: 500 synthetic names, seeded values survived (required 0): FAIL" in out
+    assert not any(value.lower() in out.lower() for value in LITERALS)
 
 
 def test_a_planted_leak_turns_the_line_to_fail(
