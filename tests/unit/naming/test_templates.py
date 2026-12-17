@@ -68,7 +68,7 @@ def test_every_builtin_parses() -> None:
 
 def test_builtins_match_the_decisions() -> None:
     # NAME-001.D1 and NAME-001.D2, as amended by DOC-026.D2 (NAME-006.D4), exactly.
-    assert BUILTINS["descriptive"] == "{subject}_{detail|max=40}"
+    assert BUILTINS["descriptive"] == "{reference}_{subject}_{detail|max=40}"
     assert BUILTINS["reference"] == "{reference|or={subject}}"
     assert BUILTINS["dated"] == "{date}_{subject}"
     assert BUILTINS["category-seq"] == "{category}_{seq:4}"
@@ -82,12 +82,14 @@ def test_only_category_seq_numbers_every_file() -> None:
     assert numbered == {"category-seq"}
 
 
-def test_builtins_that_use_reference_declare_a_fallback() -> None:
-    # R-NAME-7: until M6, a built-in using {reference} must declare an `|or=` fallback.
+def test_builtins_that_use_reference_declare_a_fallback_or_render_without_it() -> None:
+    # R-NAME-7: a built-in using {reference} declares an `|or=` fallback, or lets it render
+    # nothing (`descriptive`, DOC-027.D4): then another field still names the file.
     for template in BUILTINS.values():
-        for part in parse(template).parts:
-            if isinstance(part, Field) and part.ref.name == "reference":
-                assert any(f.kind == "or" for f in part.filters)
+        fields = [part for part in parse(template).parts if isinstance(part, Field)]
+        for part in fields:
+            if part.ref.name == "reference" and not any(f.kind == "or" for f in part.filters):
+                assert any(other.ref.name != "reference" for other in fields)
 
 
 @pytest.mark.parametrize(
@@ -234,6 +236,18 @@ def go(template: str, row: Tokens | None = None, **config: object) -> str:
 
 def test_descriptive() -> None:
     assert go(BUILTINS["descriptive"]) == "zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_descriptive_leads_with_the_reference() -> None:
+    # DOC-027.D4 (NAME-008.2): {reference} first; empty, it renders nothing and the separators
+    # collapse (test_descriptive above).
+    row = tokens(reference="Qorvex Plimmerland")
+    assert go(BUILTINS["descriptive"], row) == (
+        "qorvex_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+    )
+    assert go(BUILTINS["descriptive"], tokens(reference="  ")) == (
+        "zhyndel_vorp_a_plimmer_beside_the_krandle"
+    )
 
 
 def test_descriptive_caps_detail_at_40() -> None:
