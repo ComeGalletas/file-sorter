@@ -990,3 +990,99 @@ def test_the_fill_reaches_the_entity_model_and_a_redacted_word_is_dropped(
     assert fake.stems == ["zorp", "zorp_zhyndel_hat"]
     assert _row(db, h)["proposed_path"].endswith("/zorp_hat.png")  # one attempt: kept thin
     assert _review(db, h) == (True, "thin_name")
+
+
+# --- NAME-008.2.3: a cleared file's {reference} in the name (R-NAME-7, R-SAN-7, R-SAN-10) -----
+
+REFERENCE_STEM = "qorvex_zhyndel_beside_a_quarbish"  # what the entity model would see whole
+
+
+def _referenced(subject: str = "Zhyndel", detail: str = "beside a quarbish", **more: str) -> dict:
+    return {**_caption(subject, detail), "reference": "Qorvex", **more}
+
+
+def _clear(db: psycopg.Connection, source_hash: str, **facts: object) -> None:
+    """The privacy facts `cleared()` passes (R-SAN-10), with `facts` overriding them."""
+    values: dict[str, object] = {"real_face": "none", "personal_data": False, **facts}
+    db.execute(
+        "update files set real_face = %(real_face)s, personal_data = %(personal_data)s,"
+        " has_sensitive_text = %(sensitive)s where source_hash = %(hash)s",
+        {**values, "sensitive": values.get("has_sensitive_text"), "hash": source_hash},
+    )
+
+
+def test_a_cleared_files_reference_skips_the_entity_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 80, caption=_referenced())
+    _clear(db, h)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel", REFERENCE_STEM: "qorvex"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["template"] == "descriptive"
+    assert _row(db, h)["proposed_path"].endswith("/qorvex_beside_a_quarbish.png")
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]  # the reference never reached it
+
+
+def test_the_deterministic_rules_still_check_a_cleared_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The fixture's literal rule redacts `glorm_002`; a reference that holds it loses it, and
+    # R-NAME-9 then drops the rule's placeholder word (`hushed`).
+    h = _add(db, 81, caption={**_caption("Zhyndel", ""), "reference": "glorm 002"})
+    _clear(db, h)
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel.png")
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        pytest.param({"real_face": None}, id="never-checked"),
+        pytest.param({"real_face": "real"}, id="real-face"),
+        pytest.param({"real_face": "identifiable"}, id="identifiable-face"),
+        pytest.param({"personal_data": True}, id="personal-data"),
+        pytest.param({"personal_data": None}, id="personal-data-unknown"),
+        pytest.param({"has_sensitive_text": True}, id="sensitive-text"),
+    ],
+)
+def test_a_file_that_isnt_cleared_renders_no_reference(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    tmp_path: Path,
+    facts: dict[str, object],
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 82, caption=_referenced())
+    _clear(db, h, **facts)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/beside_a_quarbish.png")
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]
+
+
+def test_fictional_names_off_renders_no_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # NAME-008.D7: `false` treats every row as not cleared, as the caption node does.
+    naming = config.naming.model_copy(update=dict(fictional_names=False))
+    config = config.model_copy(update=dict(naming=naming))
+    h = _add(db, 83, caption=_referenced())
+    _clear(db, h)
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish.png")
+
+
+def test_a_fill_word_beside_a_cleared_reference_still_gets_the_entity_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # DOC-027.D7: the exception is the reference's only; the fill is checked in full.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
+    h = _add(db, 84, caption=_referenced("zorp", "", colors="teal gold"))
+    _clear(db, h)
+    fake = FakeEntityOllama({"zorp_teal_gold": "teal"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert fake.stems == ["zorp", "zorp_teal_gold"]
+    assert _row(db, h)["proposed_path"].endswith("/qorvex_zorp_gold.png")
+    assert _review(db, h) == (False, None)  # qorvex, zorp, gold: three words
