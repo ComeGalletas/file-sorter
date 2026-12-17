@@ -2,6 +2,8 @@
 
 NAME-006.2 acceptance: migration 0010 drops `{seq}` from three built-in rows (NAME-006.D2).
 
+NAME-008.2 acceptance: migration 0012 puts `{reference}` first in `descriptive` (DOC-027.D4).
+
 Isolated like test_runs_migration.py: a throwaway schema per test, dropped with `cascade`.
 Every value is synthetic; refusals are asserted on the constraint name only.
 """
@@ -34,14 +36,16 @@ GOLDEN_0008 = {
     "keep-original": "{original_sanitized}",
     "hash": "{short_hash}",
 }
-# The head: R-NAME-1 as amended by DOC-026.D2 (NAME-006.D4), typed out, not imported.
-GOLDEN = {
+# 0010: R-NAME-1 as amended by DOC-026.D2 (NAME-006.D4), typed out, not imported.
+GOLDEN_0010 = {
     **GOLDEN_0008,
     "descriptive": "{subject}_{detail|max=40}",
     "reference": "{reference|or={subject}}",
     "dated": "{date}_{subject}",
 }
 CHANGED = {"descriptive", "reference", "dated"}
+# The head: 0012 puts {reference} first in descriptive (DOC-027.D4, NAME-008.2).
+GOLDEN = {**GOLDEN_0010, "descriptive": "{reference}_{subject}_{detail|max=40}"}
 TEMPLATE_COLUMNS = {
     "id": ("integer", False), "name": ("text", False), "template": ("text", False),
     "builtin": ("boolean", False), "created_at": ("timestamp with time zone", False),
@@ -218,7 +222,7 @@ def test_the_orm_mirrors_the_migration(conn: psycopg.Connection, schema: str) ->
 
 
 def test_the_six_builtins_are_seeded_exactly(conn: psycopg.Connection) -> None:
-    # At head: 0008's seed as 0010 left it.
+    # At head: 0008's seed as 0010 and 0012 left it.
     assert _seed(conn) == {name: (template, True) for name, template in GOLDEN.items()}
 
 
@@ -470,7 +474,7 @@ def test_0010_changes_exactly_the_three_rows(
     command.upgrade(alembic_cfg, "0010")
     after = _seed(at_0009)
     assert {name for name in after if after[name] != before[name]} == CHANGED
-    assert after == {name: (template, True) for name, template in GOLDEN.items()}
+    assert after == {name: (template, True) for name, template in GOLDEN_0010.items()}
 
 
 def test_0010_leaves_user_templates_and_assignments_alone(
@@ -481,7 +485,7 @@ def test_0010_leaves_user_templates_and_assignments_alone(
     first, second = _category_ids(c)
     _assign(c, "category", first, _template_id(c, "dated"))
     _assign(c, "category", second, _template_id(c, "qorvex"))
-    ids = {name: _template_id(c, name) for name in (*GOLDEN, "qorvex")}
+    ids = {name: _template_id(c, name) for name in (*GOLDEN_0010, "qorvex")}
     assignments = _assignments(c)
 
     command.upgrade(alembic_cfg, "0010")
@@ -512,7 +516,7 @@ def test_0010_does_not_recreate_a_deleted_builtin(
     seed = _seed(at_0009)
     assert "reference" not in seed
     assert seed == {
-        name: (template, True) for name, template in GOLDEN.items() if name != "reference"
+        name: (template, True) for name, template in GOLDEN_0010.items() if name != "reference"
     }
     command.downgrade(alembic_cfg, "0009")
     assert "reference" not in _seed(at_0009)
@@ -527,3 +531,88 @@ def test_0010_only_touches_builtin_rows(alembic_cfg: Config, at_0009: psycopg.Co
     assert _seed(at_0009)["dated"] == ("{subject}_Zhyndel", False)
     command.downgrade(alembic_cfg, "0009")
     assert _seed(at_0009)["dated"] == ("{subject}_Zhyndel", False)
+
+
+# --- 0012: descriptive leads with {reference} (NAME-008.2) --------------------------------
+
+
+@pytest.fixture
+def at_0011(alembic_cfg: Config, schema: str) -> Iterator[psycopg.Connection]:
+    """A schema at 0011, the revision before 0012."""
+    command.upgrade(alembic_cfg, "0011")
+    with _connect(schema) as c:
+        yield c
+
+
+def test_0012_extends_0011_and_the_chain_has_one_head(alembic_cfg: Config) -> None:
+    script = ScriptDirectory.from_config(alembic_cfg)
+    assert len(script.get_heads()) == 1
+    assert script.get_revision("0012").down_revision == "0011"
+
+
+def test_0012_changes_exactly_descriptive(alembic_cfg: Config, at_0011: psycopg.Connection) -> None:
+    before = _seed(at_0011)
+    assert before == {name: (template, True) for name, template in GOLDEN_0010.items()}
+    command.upgrade(alembic_cfg, "0012")
+    after = _seed(at_0011)
+    assert {name for name in after if after[name] != before[name]} == {"descriptive"}
+    assert after == {name: (template, True) for name, template in GOLDEN.items()}
+
+
+def test_0012_leaves_user_templates_and_assignments_alone(
+    alembic_cfg: Config, at_0011: psycopg.Connection
+) -> None:
+    c = at_0011
+    c.execute(ADD_TEMPLATE, ("qorvex", "{subject}_{detail|max=40}"))  # 0010's text, a user row
+    first, _second = _category_ids(c)
+    _assign(c, "category", first, _template_id(c, "qorvex"))
+    ids = {name: _template_id(c, name) for name in (*GOLDEN, "qorvex")}
+    assignments = _assignments(c)
+
+    command.upgrade(alembic_cfg, "0012")
+    assert _seed(c)["qorvex"] == ("{subject}_{detail|max=40}", False)
+    assert _assignments(c) == assignments  # the global row still points at descriptive
+    assert {name: _template_id(c, name) for name in ids} == ids  # updated in place
+
+    command.downgrade(alembic_cfg, "0011")
+    assert _seed(c)["qorvex"] == ("{subject}_{detail|max=40}", False)
+    assert _assignments(c) == assignments
+    assert {name: _template_id(c, name) for name in ids} == ids
+
+
+def test_0012_downgrade_restores_0010s_text(alembic_cfg: Config, conn: psycopg.Connection) -> None:
+    command.downgrade(alembic_cfg, "0011")
+    assert _seed(conn) == {name: (template, True) for name, template in GOLDEN_0010.items()}
+    assert conn.execute("select version_num from alembic_version").fetchall() == [("0011",)]
+    command.upgrade(alembic_cfg, "head")
+    assert _seed(conn) == {name: (template, True) for name, template in GOLDEN.items()}
+
+
+def test_0012_does_not_recreate_a_deleted_builtin(
+    alembic_cfg: Config, at_0011: psycopg.Connection
+) -> None:
+    # DB-009.D2: descriptive is the global default, so move the assignment off it first.
+    at_0011.execute(
+        "update template_assignments set template_id = %s where scope = 'global'",
+        (_template_id(at_0011, "dated"),),
+    )
+    at_0011.execute("delete from naming_templates where name = 'descriptive'")
+    command.upgrade(alembic_cfg, "0012")
+    assert "descriptive" not in _seed(at_0011)
+    command.downgrade(alembic_cfg, "0011")
+    assert "descriptive" not in _seed(at_0011)
+
+
+def test_0012_only_touches_the_builtin_row(
+    alembic_cfg: Config, at_0011: psycopg.Connection
+) -> None:
+    at_0011.execute(
+        "update template_assignments set template_id = %s where scope = 'global'",
+        (_template_id(at_0011, "dated"),),
+    )
+    at_0011.execute("delete from naming_templates where name = 'descriptive'")
+    at_0011.execute(ADD_TEMPLATE, ("descriptive", "{subject}_Zhyndel"))
+    command.upgrade(alembic_cfg, "0012")
+    assert _seed(at_0011)["descriptive"] == ("{subject}_Zhyndel", False)
+    command.downgrade(alembic_cfg, "0011")
+    assert _seed(at_0011)["descriptive"] == ("{subject}_Zhyndel", False)
