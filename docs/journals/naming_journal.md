@@ -480,15 +480,21 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **NAME-008.D4 — migration `0012`:** updates the builtin `descriptive` row by name, as `0010` did (NAME-006.D2); the downgrade restores `0010`'s text; assignments untouched.
 - **NAME-007.D5, D6 still hold:** numbers are never generic, and a drop gets one more deterministic re-check.
 - **NAME-008.D5 — the fill's unit** (lead, on #354, provisional): the fill appends each whole visual field minus the words the name already holds, then counts, so a field such as `white_kimono` stays together; the original-name fallback also skips held words, after the cut.
+- **NAME-008.D7 — `fictional_names: false`** (lead, on #355, provisional): every row is treated as not cleared, so `{reference}` renders empty.
+- **NAME-008.D8 — a mid-text `{reference}`** (lead, on #355, provisional): takes the full path with no exception, failing closed like a mid-name `{seq}` (PR #329).
+- **NAME-008.D9 — `|or=` fallbacks** (lead, on #355, provisional): the exception follows the value, not the field.
+- **NAME-008.D10 — the thin recount** (lead, on #355, provisional): informative words are recounted on the final stem (after the cap and the suffix re-check, without `nsfw_` and the extension), replacing the render's flag, for filled templates only.
 - **NAME-008.D6 — the no-fill exemption** (lead, on #354, provisional): keyed by the resolved template name (`category-seq`, `keep-original`, `hash`), so an edit to those rows' stored text doesn't turn the fill on.
 - **Config keys:** CAP-005.2 adds `naming.fictional_names`; NAME-008.1 adds `min_informative_words`, `original_fallback_chars` and `camera_words`.
 
 ## NAME-008 — Tasks
 
 - [x] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`; the fill works end to end once CAP-005.2 stores the visual fields · `3833282`, `04ad178`, `31a7a74`, NAME-008.1.4 · merged in PR #360 (head `7eb334d`)
-- [ ] NAME-008.2 — `{reference}` in names: `BUILTINS` and migration `0012` for `descriptive`, `{reference}` from a cleared file's caption, the R-SAN-7 exception, `naming.fictional_names` · #355 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-008.1, SAN-010.3, CAP-005.2
+- [x] NAME-008.2 — `{reference}` in names: `BUILTINS` and migration `0012` for `descriptive`, `{reference}` from a cleared file's caption, the R-SAN-7 exception, `naming.fictional_names` · #355 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-008.1, SAN-010.3, CAP-005.2 · plus the thin recount on the final stem (reviewer on #360) · NAME-008.2.1 to .4, head `c3fb211` · merged in PR #365
 
 ## NAME-008 — Results
 
 - **Lead, at merge (NAME-008.1, PR #360, 2026-12-15):** Reviewer APPROVE (full, at `7eb334d`), Privacy PASS. DONE_WITH_CONCERNS (low): `thin` is counted before the 120-character cap and the suffix re-check, so a name can be thinner than flagged, never unsafe; the recount on the final stem is added to NAME-008.2 (#355). The fill reads only `original_sanitized`, with the full `entity` re-check (DOC-027.D7). An emptied stem now falls back to the short hash instead of the unchecked text.
+
+- **Lead, at merge (NAME-008.2, PR #365, 2026-12-17):** Reviewer APPROVE (full, at `c3fb211`), Privacy PASS. Migration `0012` sets the builtin `descriptive` to `{reference}_{subject}_{detail|max=40}`; a new "kept" run kind carries a cleared file's reference past the `entity` model while the deterministic rules still run over the whole stem; fill words stay file-derived (DOC-027.D7); `thin` is recounted on the final stem. Follow-up proposed by the desk: `templates preview` never shows `{reference}` (a CLI item, for later). NAME-008 is done.
 
