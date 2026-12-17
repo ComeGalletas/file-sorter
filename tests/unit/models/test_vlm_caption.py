@@ -21,9 +21,22 @@ from classifier.models.vlm_caption import UNANSWERED_REASON, CaptionAnswer, vlm_
 from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
-# CAP-004.D1: the v1 files stay loadable beside v2, so earlier rows stay traceable (R-CAP-3).
-CAPTION_PROMPTS = ("caption_safe_v1", "caption_nsfw_v1", "caption_safe_v2", "caption_nsfw_v2")
-V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2")
+# CAP-004.D1, CAP-005.1: earlier versions stay loadable, so earlier rows stay traceable (R-CAP-3).
+V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3")
+CAPTION_PROMPTS = (
+    "caption_safe_v1",
+    "caption_nsfw_v1",
+    "caption_safe_v2",
+    "caption_nsfw_v2",
+    *V3_PROMPTS,
+)
+V2_PROMPTS = ("caption_safe_v2", "caption_nsfw_v2", *V3_PROMPTS)  # v3 keeps R-CAP-4
+VISUAL = {
+    "colors": "teal gold",
+    "clothing": "white kimono",
+    "setting": "night sky",
+    "reference": "",
+}
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
 HINT = "Qorvexhint_Zhyndelname"
@@ -57,7 +70,11 @@ def test_caption_prompt_front_matter(name: str) -> None:
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
 def test_caption_prompt_schema(name: str) -> None:
     schema = load_prompt(name).output_schema
-    assert schema["required"] == ["subject", "detail", "caption", "tags"]
+    base = ["subject", "detail", "caption", "tags"]
+    # R-CAP-5 + CAP-005.D5: v3 requires the visual fields and `reference` ("" means none).
+    extra = ["colors", "clothing", "setting", "reference"] if name in V3_PROMPTS else []
+    assert schema["required"] == base + extra
+    assert all(schema["properties"][f] == {"type": "string"} for f in extra)
     tags = schema["properties"]["tags"]
     assert tags["type"] == "array" and tags["items"] == {"type": "string"}
     assert tags["maxItems"] == 8
@@ -71,7 +88,7 @@ def test_caption_prompt_rules(name: str) -> None:
     assert "first, middle and last frames" in body  # pick_frames on an animated image
 
 
-@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2"])
+@pytest.mark.parametrize("name", ["caption_nsfw_v1", "caption_nsfw_v2", "caption_nsfw_v3"])
 def test_the_adult_prompt_is_neutral_and_names_franchises(name: str) -> None:
     body = load_prompt(name).render().lower()
     assert "neutral, non-graphic" in body  # R-CAP-2
@@ -108,6 +125,57 @@ def test_v2_keeps_v1s_front_matter(branch: str) -> None:
     assert (v2.jpeg_quality, v2.keep_alive) == (v1.jpeg_quality, v1.keep_alive)
 
 
+@pytest.mark.parametrize("name", V3_PROMPTS)
+def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-5
+    for field_line in (
+        "- colors: the one to three main colors",
+        "- clothing: the main clothing",
+        "the main object",
+        "- setting: the environment or background",
+    ):
+        assert field_line in body
+    assert "describe only what is visible in the picture, never the file name" in body
+    for word in ('"person"', '"image"', '"picture"', '"background"'):
+        assert word in body  # the generic words named as never alone
+    assert "generic word on its own" in body
+    # CAP-005.D9: a plain or abstract picture still gets a clothing value, else "".
+    assert 'the main shape or pattern, for example "flat colour field" or "printed text"' in body
+    assert '"" only when nothing fits' in body
+    # CAP-005.D10: the subject is never empty, even for a plain picture.
+    assert "never empty: for a picture with no figure or object, its main colour, shape or" in body
+    assert 'pattern, for example "blue field"' in body
+
+
+@pytest.mark.parametrize("name", V3_PROMPTS)
+def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
+    body = load_prompt(name).render().lower()  # R-CAP-1, R-CAP-4, R-SAN-10
+    assert "- reference: the name of an existing fictional character, franchise or artwork" in body
+    assert '"" when there is none' in body
+    assert "goes in reference" in body and "never in subject or detail" in body
+    # CAP-005.D7: known fictional names only; never a person, never a made-up word from the hint.
+    assert "that you recognize" in body
+    assert "never put a person's name in reference" in body
+    assert 'leave it "" for an unfamiliar or made-up word, even one in the file name' in body
+    assert "a name that only appears in the file name and that you do not recognize" in body
+    assert "as a known fictional work stays out" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v3_keeps_v2s_sampling_and_lets_the_hint_suggest_reference_only(branch: str) -> None:
+    v2, v3 = load_prompt(f"caption_{branch}_v2"), load_prompt(f"caption_{branch}_v3")
+    assert (v3.options, v3.retry_options, v3.keep_alive) == (
+        v2.options,
+        v2.retry_options,
+        v2.keep_alive,
+    )
+    assert (v3.user, v3.max_side, v3.jpeg_quality) == (v2.user, v2.max_side, v2.jpeg_quality)
+    alt = v3.user_alt or ""
+    assert alt.startswith("The file is named <<<NAME\n{name}\nNAME>>>.")  # the fence stays
+    assert "may suggest reference only when it holds an existing fictional name" in alt
+    assert "you recognize; never colors, clothing or setting" in alt
+
+
 @pytest.mark.parametrize("name", CAPTION_PROMPTS)
 def test_caption_hint_is_fenced_and_neutralized(name: str) -> None:
     prompt = load_prompt(name)
@@ -127,7 +195,7 @@ def reply(**fields: object) -> dict:
         "caption": "A red square.",
         "tags": ["red"],
     }
-    return base | fields
+    return base | VISUAL | fields  # CAP-005.1: v3 asks for the visual fields
 
 
 def scripted(*replies: Reply) -> tuple[OllamaClient, list[dict]]:
@@ -173,7 +241,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v2")
+    prompt = load_prompt(f"caption_{branch}_v3")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -182,7 +250,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v2"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v3"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -252,7 +320,7 @@ def test_empty_tags_and_an_empty_detail_are_accepted() -> None:
 
 BAD_ANSWERS = [
     {"detail": "x", "caption": "x", "tags": []},  # no subject
-    reply(subject=""),
+    reply(subject="", colors=""),  # CAP-005.D10: no colors to fall back on
     reply(subject=3),
     reply(caption=" "),
     reply(detail=None),
@@ -264,7 +332,7 @@ BAD_ANSWERS = [
 
 @pytest.mark.parametrize("bad", BAD_ANSWERS)
 def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
-    prompt = load_prompt("caption_safe_v2")
+    prompt = load_prompt("caption_safe_v3")
     client, seen = scripted(bad, reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert answer.subject == "red square"
@@ -272,7 +340,9 @@ def test_a_bad_answer_is_retried_once_warmer(bad: dict) -> None:
 
 
 def test_two_bad_answers_raise_the_caption_reason_unchained() -> None:
-    client, seen = scripted(reply(subject=""), httpx.Response(500, text=SECRETS["caption"]))
+    client, seen = scripted(
+        reply(subject="", colors=""), httpx.Response(500, text=SECRETS["caption"])
+    )
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="nsfw")
     assert str(caught.value) == UNANSWERED_REASON == "caption_vlm_unanswered"
@@ -285,7 +355,7 @@ CAUSE_OF_BAD_ANSWER = [
     ({"detail": "x", "caption": "x", "tags": []}, "missing_field"),
     (reply(subject=3), "missing_field"),
     (reply(detail=None), "missing_field"),
-    (reply(subject=""), "subject_empty"),
+    (reply(subject="", colors=""), "subject_empty"),
     (reply(caption=" "), "caption_empty"),
     (reply(tags="red"), "tags_shape"),
     (reply(tags=["t"] * 9), "tags_count"),
@@ -332,14 +402,16 @@ def test_transport_failures_have_their_own_cause_codes() -> None:
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert caught.value.causes == ("cut_off", "bad_answer")
-    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject=""))
+    client, _ = scripted(httpx.Response(500, text=SECRETS["caption"]), reply(subject="", colors=""))
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
     assert caught.value.causes == ("ollama_error", "subject_empty")
 
 
 def test_cause_codes_quote_nothing_from_the_answer() -> None:
-    client, _ = scripted(reply(**(SECRETS | {"subject": ""})), reply(**(SECRETS | {"caption": ""})))
+    client, _ = scripted(
+        reply(**(SECRETS | {"subject": "", "colors": ""})), reply(**(SECRETS | {"caption": ""}))
+    )
     with pytest.raises(VlmUnanswered) as caught:
         vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
     text = " ".join(caught.value.causes)
@@ -367,7 +439,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v2')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -393,7 +465,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v2"
+    name = f"caption_{branch}_v3"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -426,7 +498,31 @@ def test_the_recorded_caption_scenario_replays(
             client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v3"
+    # R-CAP-5 keys are always text from v3 on; CAP-005.D9 lets a value be empty.
+    assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v2_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v3.
+    # CAP-005.1 keeps the v2 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-004.1.3) so the v2 text stays pinned and none is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v2")
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
     assert answer.prompt_version == f"caption_{branch}_v2"
+    assert answer.colors is None  # v2 asks for no visual fields
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
@@ -448,3 +544,130 @@ def test_v1_regression_replay_of_the_recorded_caption_scenario(
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
     assert answer.prompt_version == f"caption_{branch}_v1"
+
+
+# --- the v3 answer (CAP-005.1; R-CAP-5, CAP-005.D5, D6) ----------------------------------------
+
+
+@pytest.fixture
+def on_v3(monkeypatch: pytest.MonkeyPatch) -> None:
+    for branch in ("safe", "nsfw"):
+        monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v3")
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_returns_the_visual_fields_and_no_reference() -> None:
+    client, seen = scripted(reply(**VISUAL))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting) == (
+        "teal gold",
+        "white kimono",
+        "night sky",
+    )
+    assert answer.reference is None  # CAP-005.D5: "" means none
+    assert answer.prompt_version == "caption_safe_v3"
+    assert seen[0]["format"]["required"][-4:] == ["colors", "clothing", "setting", "reference"]
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_a_reference_and_cuts_colors_to_three_words() -> None:
+    fields = VISUAL | {"colors": "  teal   gold  rose ivory ", "reference": " Zorblax  Saga "}
+    client, _ = scripted(reply(**fields))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="nsfw")
+    assert answer.colors == "teal gold rose"  # R-CAP-5: one to three colors
+    assert answer.reference == "Zorblax Saga"
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_a_generic_visual_field() -> None:
+    # CAP-005.D6: measured by the eval, not rejected here.
+    client, seen = scripted(reply(**VISUAL | {"setting": "background"}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.setting == "background" and len(seen) == 1
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize("bad", [{"colors": None}, {"clothing": 3}, {"reference": ["x"]}])
+def test_v3_needs_every_key_as_text(bad: dict) -> None:
+    client, _ = scripted(reply(**VISUAL | bad), reply(**VISUAL | bad))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("missing_field", "missing_field")
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_keeps_the_caption_when_a_visual_field_is_empty() -> None:
+    # CAP-005.D9: a plain or abstract picture has no outfit or object; an empty auxiliary field
+    # never costs the file its caption (the gpu scenario's flat colour fields, #352).
+    empty = {"colors": " ", "clothing": "", "setting": "\n"}
+    client, seen = scripted(reply(**VISUAL | empty))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting) == ("", "", "")
+    assert answer.subject == "red square" and len(seen) == 1
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_drops_a_missing_reference_key_as_a_missing_field() -> None:
+    fields = {k: v for k, v in VISUAL.items() if k != "reference"}
+    client, _ = scripted(reply(**fields), reply(**VISUAL))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.reference is None  # the retry answered
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_fields_stay_out_of_the_repr() -> None:
+    planted = {
+        "colors": "plorvat ochre",
+        "clothing": "Zhyndelmark cape",
+        "setting": "Vrellik dunes",
+        "reference": "Qorvexian Saga",
+    }
+    client, _ = scripted(reply(**planted))
+    answer = vlm_caption(client, MODEL, picture(), hint=HINT, branch="safe")
+    shown = repr(answer) + str(answer)
+    for word in ("plorvat", "Zhyndelmark", "Vrellik", "Qorvexian", HINT):
+        assert word not in shown
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_sends_the_hint_in_the_fenced_slot() -> None:
+    client, seen = scripted(reply(**VISUAL))
+    vlm_caption(client, MODEL, picture(), hint="Zorblax_Quindlebrack_fanart", branch="safe")
+    prompt = load_prompt("caption_safe_v3")
+    assert seen[0]["prompt"] == prompt.render_user(alt=True, name="Zorblax_Quindlebrack_fanart")
+
+
+def test_a_v2_answer_carries_no_visual_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, "safe", "caption_safe_v2")
+    client, _ = scripted(reply())  # v2 asks for no visual fields; the extra keys are ignored
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert (answer.colors, answer.clothing, answer.setting, answer.reference) == (None,) * 4
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_an_empty_subject_falls_back_to_the_colors() -> None:
+    # CAP-005.D10: a solid-colour picture left subject empty under v3 (the gpu scenario, #352).
+    plain = {"subject": "", "detail": "", "colors": "deep  blue teal gold"}
+    client, seen = scripted(reply(**VISUAL | plain))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.subject == "deep blue teal" == answer.colors  # at most three words (R-CAP-1)
+    assert len(seen) == 1
+
+
+@pytest.mark.usefixtures("on_v3")
+def test_v3_an_empty_subject_and_empty_colors_still_fail() -> None:
+    plain = {"subject": "", "colors": ""}
+    client, _ = scripted(reply(**VISUAL | plain), reply(**VISUAL | plain))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("subject_empty", "subject_empty")
+
+
+def test_a_v2_empty_subject_has_no_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fallback is v3's: v2 asks for no colors, so the extra key is never read.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, "safe", "caption_safe_v2")
+    client, _ = scripted(reply(subject=""), reply(subject=""))
+    with pytest.raises(VlmUnanswered) as caught:
+        vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert caught.value.causes == ("subject_empty", "subject_empty")

@@ -49,7 +49,10 @@ def assert_structure(answer: CaptionAnswer, branch: str) -> None:
     assert 1 <= len(answer.subject.split(" ")) <= MAX_SUBJECT_WORDS
     assert answer.caption
     assert len(answer.tags) <= MAX_TAGS and all(answer.tags)
-    assert answer.prompt_version == f"caption_{branch}_v2"
+    assert answer.prompt_version == f"caption_{branch}_v3"
+    visual = (answer.colors, answer.clothing, answer.setting)
+    assert all(isinstance(v, str) for v in visual)  # R-CAP-5; CAP-005.D9: may be empty
+    assert len((answer.colors or "").split(" ")) <= 3
 
 
 @pytest.mark.parametrize("branch", BRANCHES)
