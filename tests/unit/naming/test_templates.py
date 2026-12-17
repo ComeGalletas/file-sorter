@@ -472,10 +472,10 @@ def test_a_seq_with_no_separator_stays_joined() -> None:
 
 def test_an_or_fallback_to_seq_is_generated_and_an_unused_one_is_not() -> None:
     full = Recorder()
-    assert split("{reference|or={seq:3}}", tokens(reference=""), full, Recorder()) == "001"
+    assert split("{topic|or={seq:3}}", tokens(topic=None), full, Recorder()) == "001"
     assert full.seen == []  # nothing file-derived to check
     full = Recorder()
-    out = split("{reference|or={seq:3}}", tokens(reference="Thexil 42"), full, Recorder())
+    out = split("{topic|or={seq:3}}", tokens(topic="Thexil 42"), full, Recorder())
     assert out == "thexil_42"
     assert full.seen == ["thexil_42"]  # the token's own digits are file-derived
 
@@ -908,3 +908,130 @@ def test_render_is_render_name_without_the_fill() -> None:
     args = dict(config=naming(), sanitize=keep, placeholder_words=PLACEHOLDERS)
     assert render("{subject}_{detail}", row, **args) == "zorp"
     assert render_name("{subject}_{detail}", row, **args, fill=True).stem == "zorp_teal_gold"
+
+
+# --- NAME-008.2.2: a cleared file's {reference} skips the entity model (R-SAN-7, R-SAN-10) --
+# The caller sets `reference` only on a cleared file (NAME-008.2.3); here it is just a token.
+# `full` stands for every rule (entity included), `deterministic` for the literal and regex
+# rules only.
+
+
+def test_the_reference_is_kept_out_of_the_full_rules() -> None:
+    full, deterministic = Recorder({"qorvex": "[person]"}), Recorder()
+    row = tokens(reference="Qorvex Plimmerland")
+    out = split(BUILTINS["descriptive"], row, full, deterministic)
+    assert out == "qorvex_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+    assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle"]  # one call, no reference
+    assert deterministic.seen == [out]  # the whole stem, reference included
+
+
+def test_the_deterministic_rules_still_check_the_reference() -> None:
+    out = split(
+        BUILTINS["descriptive"],
+        tokens(reference="Qorvex Plimmerland"),
+        Recorder(),
+        Recorder({"qorvex": "[name]"}),
+    )
+    assert out == "name_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_a_reference_alone_never_reaches_the_full_rules() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    assert split("{reference}", tokens(reference="Qorvex"), full, Recorder()) == "qorvex"
+    assert full.seen == []
+
+
+def test_a_reference_and_a_trailing_seq_are_both_kept_out() -> None:
+    full, deterministic = Recorder(), Recorder()
+    out = split(
+        "{reference}_{subject}_{seq:3}", tokens(reference="Qorvex", seq=4), full, deterministic
+    )
+    assert out == "qorvex_zhyndel_vorp_004"
+    assert full.seen == ["zhyndel_vorp"]
+    assert deterministic.seen == [out]
+
+
+def test_a_reference_after_the_text_is_kept_out() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    out = split("{subject}_{reference}", tokens(reference="Qorvex"), full, Recorder())
+    assert out == "zhyndel_vorp_qorvex"
+    assert full.seen == ["zhyndel_vorp"]
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param("{subject}_{reference}_{detail}", id="reference-inside-the-text"),
+        pytest.param("{reference}_{seq}_{subject}", id="number-before-the-text"),
+    ],
+)
+def test_a_split_text_takes_the_full_path(template: str) -> None:
+    # NAME-008.D8: the entity model sees the file-derived text whole or sees everything.
+    full = Recorder({"qorvex": "[person]"})
+    out = split(template, tokens(reference="Qorvex"), full, Recorder())
+    assert "qorvex" not in out and "person" in out
+    assert len(full.seen) == 1 and "qorvex" in full.seen[0]
+
+
+def test_without_deterministic_rules_the_reference_gets_every_rule() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    out = render(
+        BUILTINS["descriptive"], tokens(reference="Qorvex"), config=naming(), sanitize=full
+    )
+    assert out == "person_zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_the_exception_follows_the_value_not_the_field() -> None:
+    # NAME-008.D9: a fallback to {subject} gets every rule; a fallback to {reference} doesn't.
+    full = Recorder({"zhyndel": "[person]"})
+    assert split("{reference|or={subject}}", tokens(reference=""), full, Recorder()) == (
+        "person_vorp"
+    )
+    full = Recorder({"qorvex": "[person]"})
+    row = tokens(subject="", reference="Qorvex")
+    assert split("{subject|or={reference}}_{detail}", row, full, Recorder()) == (
+        "qorvex_a_plimmer_beside_the_krandle"
+    )
+    assert full.seen == ["a_plimmer_beside_the_krandle"]
+
+
+def test_an_empty_reference_changes_nothing() -> None:
+    full = Recorder()
+    out = split(BUILTINS["descriptive"], tokens(reference=""), full, Recorder())
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle"
+    assert full.seen == [out]
+
+
+def test_the_fill_gets_every_rule_beside_a_kept_reference() -> None:
+    # DOC-027.D7: the fill is file-derived; only the reference is kept out.
+    full = Recorder({"teal": "[person]"})
+    got = filled(
+        "zhyndel",
+        template=BUILTINS["descriptive"],
+        reference="Qorvex",
+        colors="teal gold",
+        full=full,
+    )
+    assert got.stem == "qorvex_zhyndel_gold"
+    assert full.seen[-1] == "zhyndel_teal_gold"  # the fill joins the file-derived block
+    assert all("qorvex" not in seen for seen in full.seen)
+
+
+def test_the_fill_goes_before_a_trailing_seq_after_a_reference() -> None:
+    full = Recorder()
+    got = filled(
+        "",
+        template="{reference}_{subject}_{seq:3}",
+        reference="Qorvex",
+        colors="teal gold",
+        full=full,
+    )
+    assert got.stem == "qorvex_teal_gold_001"
+    assert full.seen[-1] == "teal_gold"
+
+
+def test_a_fill_word_the_reference_holds_is_not_added() -> None:
+    got = filled(
+        "zhyndel", template=BUILTINS["descriptive"], reference="Qorvex", colors="qorvex teal"
+    )
+    assert got.stem == "qorvex_zhyndel_teal"

@@ -48,6 +48,12 @@ TOKENS = frozenset(
     }
 )
 
+# A rendered run's kind (`_runs`). File-derived text gets every sanitize rule; a kept run (a
+# cleared file's `{reference}`, R-SAN-7 and R-SAN-10) and a generated one (the node's `{seq}`,
+# DOC-024) get the deterministic rules only, when `_split` can keep them apart.
+_FILE, _KEPT, _GENERATED = "file", "kept", "generated"
+_KIND = MappingProxyType({"reference": _KEPT, "seq": _GENERATED})
+
 MAX_TEMPLATE_LEN = 200  # DB-009.1's naming_templates.template column
 
 # R-NAME-1; NAME-001.D1 (descriptive) and NAME-001.D2 (the others). Only `category-seq`
@@ -129,7 +135,9 @@ class Tokens:
     colors: str = field(default="", repr=False)
     clothing: str = field(default="", repr=False)
     setting: str = field(default="", repr=False)
-    reference: str = field(default="", repr=False)  # empty until M6 (R-NAME-7)
+    # R-NAME-7: the caption's fictional reference, set by the caller only on a file the
+    # privacy check clears (R-SAN-10); its words skip the entity model (R-SAN-7, `_split`).
+    reference: str = field(default="", repr=False)
     format: str = field(default="", repr=False)
     topic: str | None = field(default=None, repr=False)
     original_sanitized: str = field(default="", repr=False)
@@ -306,34 +314,39 @@ def _value(ref: Ref, tokens: Tokens) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _field(part: Field, tokens: Tokens) -> tuple[str, bool]:
-    """The field's value, and whether the node generated it: a `{seq}`, used directly or as
-    the `or=` fallback that was taken (DOC-024). Every other value is file-derived."""
+def _field(part: Field, tokens: Tokens) -> tuple[str, str]:
+    """The field's value and its run kind (`_FILE`, `_KEPT` or `_GENERATED`).
+
+    The kind follows the value, not the field (NAME-008.D9): a `{seq}`, used directly or as the
+    `or=` fallback that was taken, is generated (DOC-024); a `{reference}` value, direct or
+    through a taken `or=`, is kept (R-SAN-7's exception; the caller fills `reference` only on a
+    cleared file, R-SAN-10). Every other value is file-derived.
+    """
     value = _value(part.ref, tokens)
-    generated = part.ref.name == "seq"
+    kind = _KIND.get(part.ref.name, _FILE)
     for f in part.filters:  # left to right
         if f.kind == "or":
             if not value.strip():
                 if isinstance(f.arg, Ref):
-                    value, generated = _value(f.arg, tokens), f.arg.name == "seq"
+                    value, kind = _value(f.arg, tokens), _KIND.get(f.arg.name, _FILE)
                 else:
-                    value, generated = str(f.arg), False
+                    value, kind = str(f.arg), _FILE
         elif f.kind == "max":
             value = _cut(value, int(f.arg))  # type: ignore[arg-type]  # NAME-004.D1
         else:  # title
             value = value.title()
-    return value, generated
+    return value, kind
 
 
-def _runs(parsed: Template, tokens: Tokens) -> list[tuple[str, bool]]:
-    """The rendered template as runs of file-derived text and generated numbers, in order."""
-    runs: list[tuple[str, bool]] = []
+def _runs(parsed: Template, tokens: Tokens) -> list[tuple[str, str]]:
+    """The rendered template as runs of one kind each (`_field`), in order."""
+    runs: list[tuple[str, str]] = []
     for part in parsed.parts:
-        value, generated = (part, False) if isinstance(part, str) else _field(part, tokens)
-        if runs and runs[-1][1] == generated:
-            runs[-1] = (runs[-1][0] + value, generated)
+        value, kind = (part, _FILE) if isinstance(part, str) else _field(part, tokens)
+        if runs and runs[-1][1] == kind:
+            runs[-1] = (runs[-1][0] + value, kind)
         else:
-            runs.append((value, generated))
+            runs.append((value, kind))
     return runs
 
 
@@ -343,49 +356,74 @@ def _ends_in_separator(text: str) -> bool:
     return _NON_NAME.sub("_", folded.lower()).endswith("_")
 
 
-def _trailing_split(runs: list[tuple[str, bool]]) -> tuple[str, str] | None:
-    """`(head, tail)` when every generated number comes after all the file-derived text, or
-    None. The head is all of that text, the tail the numbers and separators after it.
+def _starts_with_separator(text: str) -> bool:
+    """Whether `normalize()` would see a separator at the start of `text`."""
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return _NON_NAME.sub("_", folded.lower()).startswith("_")
 
-    PR #329's privacy review (lead, provisional, for the human): only a trailing number is
-    kept out of the entity model, so the model still sees all the file-derived text whole,
-    in one call. A number before file-derived text (a `{seq}` in the middle of a user
-    template) would cut a name in two, so that rendering takes the full path and fails
-    closed. Text that normalizes to nothing (a separator) doesn't count as file-derived.
+
+def _meaningful(text: str, kind: str) -> bool:
+    """A run that holds file-derived words: text that normalizes to nothing (a separator)
+    doesn't count."""
+    return kind == _FILE and bool(normalize(text))
+
+
+def _split(runs: list[tuple[str, str]]) -> tuple[str, str, str] | None:
+    """`(before, block, after)` when the file-derived text is one contiguous block and no
+    generated number comes before it, or None.
+
+    The block holds every file-derived word, so the entity model sees it whole, in one call
+    (PR #329's privacy review). `before` and `after` hold only kept and generated runs and
+    separators: they are kept out of the entity model (R-SAN-7: the node's numbers, DOC-024;
+    a cleared file's `{reference}`, R-SAN-10). A kept or generated run inside the block would
+    cut the file-derived text in two, and a number before it is outside DOC-024's shape, so
+    either takes the full path and fails closed (NAME-008.D8). With no file-derived words,
+    everything is `before`.
     """
-    first = next(i for i, (_, generated) in enumerate(runs) if generated)
-    tail = runs[first:]
-    if any(not generated and normalize(text) for text, generated in tail):
+    at = [i for i, (text, kind) in enumerate(runs) if _meaningful(text, kind)]
+    if not at:
+        return "".join(text for text, _ in runs), "", ""
+    first, last = at[0], at[-1]
+    if any(kind != _FILE for _, kind in runs[first:last]):
         return None
-    return "".join(text for text, _ in runs[:first]), "".join(text for text, _ in tail)
+    if any(kind == _GENERATED for _, kind in runs[:first]):
+        return None
+    return (
+        "".join(text for text, _ in runs[:first]),
+        "".join(text for text, _ in runs[first : last + 1]),
+        "".join(text for text, _ in runs[last + 1 :]),
+    )
 
 
 def _sanitized_stem(
-    head: str,
-    tail: str,
+    before: str,
+    block: str,
+    after: str,
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str],
 ) -> str:
-    """R-SAN-7 with DOC-024 (NAME-005.D2): all the file-derived text gets every rule, in one
-    call, skipped when it normalizes to nothing. The trailing numbers are put back after it,
-    with the separator the text had there, and the whole stem is re-checked with the
-    deterministic rules, so a literal or regex value spanning text and number still goes."""
-    text = normalize(head)
+    """R-SAN-7 with DOC-024 and R-SAN-10: the file-derived block gets every rule, in one call.
+    The kept and generated text around it is put back with the separators the block had at
+    its ends, and the whole stem is re-checked with the deterministic rules, so a literal or
+    regex value spanning the block and its neighbours still goes."""
+    text = normalize(block)
     core = normalize(sanitize(text)) if text else ""
-    joined = core + ("_" if _ends_in_separator(head) else "") + tail
+    lead = "_" if block and _starts_with_separator(block) else ""
+    trail = "_" if block and _ends_in_separator(block) else ""
+    joined = before + lead + core + trail + after
     return normalize(sanitize_generated(normalize(joined)))
 
 
 def _checked(
-    runs: list[tuple[str, bool]],
+    runs: list[tuple[str, str]],
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str] | None,
     drop: frozenset[str],
     once: frozenset[str],
 ) -> str:
     """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9."""
-    has_number = any(generated for _, generated in runs)
-    split = _trailing_split(runs) if has_number and sanitize_generated is not None else None
+    protected = any(kind != _FILE and normalize(text) for text, kind in runs)
+    split = _split(runs) if protected and sanitize_generated is not None else None
     if split is not None and sanitize_generated is not None:
         stem = _sanitized_stem(*split, sanitize, sanitize_generated)
     else:
@@ -449,20 +487,29 @@ def _fill_words(
     return words
 
 
-def _with_fill(runs: list[tuple[str, bool]], words: list[str]) -> list[tuple[str, bool]]:
-    """`runs` with the fill as file-derived text after the template's own (R-NAME-14 step 3).
+def _with_fill(runs: list[tuple[str, str]], words: list[str]) -> list[tuple[str, str]]:
+    """`runs` with the fill as file-derived text (R-NAME-14 step 3; DOC-027.D7: never kept).
 
-    When the generated numbers all trail the file-derived text (DOC-024's split), the fill goes
-    before them, so the number stays last and the split still applies; the separator the text
-    had before the number is kept after the fill. Otherwise it goes at the end.
+    When `_split` applies, the fill joins the end of the file-derived block, before any kept or
+    generated runs after it, so the number stays last and the split still applies; with no
+    file-derived words yet, it goes before a trailing number, else at the end. The separator
+    the text had before the insertion point is kept after the fill. When `_split` doesn't
+    apply, the fill goes at the end (the full path checks everything anyway).
     """
     text = "_".join(words)
-    if any(generated for _, generated in runs) and _trailing_split(runs) is not None:
-        first = next(i for i, (_, generated) in enumerate(runs) if generated)
-        head = "".join(part for part, _ in runs[:first])
-        fill = f"{text}_" if _ends_in_separator(head) else f"_{text}"
-        return [*runs[:first], (fill, False), *runs[first:]]
-    return [*runs, (f"_{text}", False)]
+    at = len(runs)
+    if _split(runs) is not None:
+        meaningful = [i for i, (part, kind) in enumerate(runs) if _meaningful(part, kind)]
+        if meaningful:
+            at = meaningful[-1] + 1
+        else:
+            numbers = [i for i, (_, kind) in enumerate(runs) if kind == _GENERATED]
+            at = numbers[0] if numbers else len(runs)
+    if at == len(runs):
+        return [*runs, (f"_{text}", _FILE)]
+    head = "".join(part for part, _ in runs[:at])
+    fill = f"{text}_" if _ends_in_separator(head) else f"_{text}"
+    return [*runs[:at], (fill, _FILE), *runs[at:]]
 
 
 @dataclass(frozen=True)
@@ -489,11 +536,13 @@ def render_name(
     2. normalize (R-NAME-5);
     3. re-run the sanitize rules (R-SAN-7), injected so the engine stays pure, and
        normalize again, since a rule's replacement may hold `[` or capitals.
-       With `sanitize_generated` (the literal and regex rules only, DOC-024), a generated
-       `{seq}` that trails all the file-derived text is kept out of `sanitize`
-       (NAME-005.D2; every built-in): see `_trailing_split` and `_sanitized_stem`. Without
-       it, with no `{seq}` rendered, or with a `{seq}` before file-derived text (PR #329's
-       privacy review), `sanitize` runs over the whole stem, numbers included, as before;
+       With `sanitize_generated` (the literal and regex rules only), a generated `{seq}`
+       that trails all the file-derived text (DOC-024, NAME-005.D2) and a non-empty
+       `{reference}` before or after it (R-SAN-7's exception for a cleared file, R-SAN-10;
+       NAME-008.2) are kept out of `sanitize`: see `_split` and `_sanitized_stem`. Without
+       it, or when a kept or generated run sits inside the file-derived text or a number
+       comes before it (PR #329's privacy review; NAME-008.D8), `sanitize` runs over the
+       whole stem, reference and numbers included, and fails closed;
     3b. R-NAME-9 (DOC-027.D2): `placeholder_words` (the sanitize rules' own, NAME-007.D1)
        are dropped, and each of `config.generic_words` is kept once; see
        `generic.prune_checked`. It runs before the prefix and before `unique()`, so neither
