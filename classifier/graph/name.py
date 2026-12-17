@@ -56,7 +56,7 @@ from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
 from classifier.naming.generic import prune
 from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
-from classifier.naming.templates import Tokens, normalize, render_name
+from classifier.naming.templates import Tokens, is_thin, normalize, render_name
 from classifier.sanitize.clearing import cleared, load_facts
 from classifier.sanitize.entity import EntityUnavailableError, entity_detector
 from classifier.sanitize.exif import MetadataStripError, is_allowed, read_tags
@@ -418,7 +418,12 @@ def _propose(
     reference: str = "",
 ) -> tuple[str | None, bool]:
     """The unique final name for one row, or None when it can't be made stable, and whether
-    R-NAME-14 left it thin."""
+    R-NAME-14 left it thin.
+
+    NAME-008.D10: for a filled template, `thin` is counted again on the final stem, after the
+    cap and the collision step's suffix re-check, without the extension or the `nsfw_`
+    prefix, and replaces the render's flag. The `NO_FILL` templates are never thin.
+    """
     tokens = Tokens(
         short_hash=row.short_hash,
         branch="nsfw" if row.branch == "nsfw" else "safe",
@@ -438,6 +443,7 @@ def _propose(
         taken_at=taken_at,  # R-NAME-3: the kept DateTimeOriginal, else mtime
         mtime=row.mtime,
     )
+    filled = chosen.name not in NO_FILL
     # DOC-024 (NAME-005.D2): the rendered {seq} is generated, so only the deterministic rules
     # check it; the file-derived text still gets every rule (R-SAN-7).
     # R-NAME-5's order: re-check, R-NAME-9, the R-NAME-14 fill, then collisions (_final_name,
@@ -449,7 +455,7 @@ def _propose(
         sanitize=clean,
         sanitize_generated=clean_rules,
         placeholder_words=placeholder_words,  # R-NAME-9: with config.naming.generic_words
-        fill=chosen.name not in NO_FILL,  # NAME-008.D6: by the resolved template's name
+        fill=filled,  # NAME-008.D6: by the resolved template's name
     )
     ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
     final = _final_name(
@@ -463,7 +469,13 @@ def _propose(
         drop=placeholder_words,  # R-NAME-9 (DOC-027.D2)
         once=config.naming.folded_generic_words(),
     )
-    return final, rendered.thin
+    if final is None or not filled:
+        return final, False
+    stem = final[: len(final) - len(ext)] if ext else final
+    thin = is_thin(
+        stem, config=config.naming, placeholder_words=placeholder_words, nsfw=row.branch == "nsfw"
+    )
+    return final, thin
 
 
 def _batch(

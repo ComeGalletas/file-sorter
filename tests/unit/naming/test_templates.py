@@ -23,6 +23,7 @@ from classifier.naming.templates import (
     TemplateError,
     Tokens,
     _original_head,
+    is_thin,
     normalize,
     parse,
     render,
@@ -1035,3 +1036,35 @@ def test_a_fill_word_the_reference_holds_is_not_added() -> None:
         "zhyndel", template=BUILTINS["descriptive"], reference="Qorvex", colors="qorvex teal"
     )
     assert got.stem == "qorvex_zhyndel_teal"
+
+
+# --- NAME-008.2.4: thin counted on the final stem (R-NAME-14, NAME-008.D10) ------------------
+
+
+@pytest.mark.parametrize(
+    ("stem", "nsfw", "thin"),
+    [
+        pytest.param("zorp_teal_gold", False, False, id="three-words"),
+        pytest.param("zorp_teal", False, True, id="two-words"),
+        pytest.param("zorp_teal_002", False, True, id="a-suffix-never-counts"),
+        pytest.param("nsfw_zorp_teal", True, True, id="the-prefix-never-counts"),
+        pytest.param("nsfw_zorp_teal", False, False, id="the-word-counts-on-a-safe-row"),
+        pytest.param("nsfw_zorp_teal_gold", True, False, id="three-after-the-prefix"),
+        pytest.param("zorp_person_img_photo", False, True, id="excluded-words"),
+    ],
+)
+def test_is_thin(stem: str, nsfw: bool, thin: bool) -> None:
+    config = naming(camera_words=["img", "photo"])
+    assert is_thin(stem, config=config, placeholder_words=PLACEHOLDERS, nsfw=nsfw) is thin
+
+
+def test_is_thin_is_off_with_no_minimum() -> None:
+    assert is_thin("zorp", config=naming(min_informative_words=0)) is False
+
+
+def test_is_thin_matches_render_names_count() -> None:
+    row = tokens(subject="zorp", detail="", colors="teal", original_sanitized="0042")
+    args = dict(config=naming(), sanitize=keep, placeholder_words=PLACEHOLDERS)
+    got = render_name("{subject}_{detail}", row, **args, fill=True)
+    assert (got.stem, got.thin) == ("zorp_teal_0042", True)  # the digits never count
+    assert is_thin(got.stem, config=naming(), placeholder_words=PLACEHOLDERS) is True

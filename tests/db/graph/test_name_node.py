@@ -1086,3 +1086,31 @@ def test_a_fill_word_beside_a_cleared_reference_still_gets_the_entity_model(
     assert fake.stems == ["zorp", "zorp_teal_gold"]
     assert _row(db, h)["proposed_path"].endswith("/qorvex_zorp_gold.png")
     assert _review(db, h) == (False, None)  # qorvex, zorp, gold: three words
+
+
+# --- NAME-008.2.4: thin counted on the final name (NAME-008.D10; #360's review) ----------------
+
+
+def test_a_word_the_suffix_recheck_drops_makes_the_row_thin(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The fill brings both rows to "zorp_teal_glorm" (three words). The second gets "_002",
+    # the literal rule hides "glorm_002", and R-NAME-9 drops the placeholder: "zorp_teal",
+    # two words. The render counted three; the final name has two, so it is flagged.
+    caption = _visual_caption("zorp", colors="teal glorm")
+    first, second = _add(db, 90, caption=caption), _add(db, 91, caption=caption)
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=2, thin=1)
+    assert _row(db, first)["proposed_path"].endswith("/zorp_teal_glorm.png")
+    assert _review(db, first) == (False, None)
+    assert _row(db, second)["proposed_path"].endswith("/zorp_teal.png")
+    assert _review(db, second) == (True, "thin_name")
+
+
+def test_the_nsfw_prefix_never_counts_as_a_word(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, 92, caption=_visual_caption("zorp", colors="teal"), branch="nsfw")
+    db.execute("update files set original_sanitized = '0042' where source_hash = %s", (h,))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1, adult=1, thin=1)
+    assert _row(db, h)["proposed_path"].endswith("/nsfw_zorp_teal_0042.png")
+    assert _review(db, h) == (True, "thin_name")

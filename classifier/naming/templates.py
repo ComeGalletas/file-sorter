@@ -512,6 +512,33 @@ def _with_fill(runs: list[tuple[str, str]], words: list[str]) -> list[tuple[str,
     return [*runs[:at], (fill, _FILE), *runs[at:]]
 
 
+def _excluded(config: NamingConfig, placeholder_words: frozenset[str]) -> frozenset[str]:
+    """The words R-NAME-14 doesn't count: placeholders, generic and camera words."""
+    return placeholder_words | config.folded_generic_words() | config.folded_camera_words()
+
+
+def is_thin(
+    stem: str,
+    *,
+    config: NamingConfig,
+    placeholder_words: frozenset[str] = frozenset(),
+    nsfw: bool = False,
+) -> bool:
+    """Whether a final stem has fewer than `min_informative_words` informative words
+    (R-NAME-14), never counting an adult row's `nsfw_prefix`.
+
+    The name node counts again on the final stem, after the cap and the collision step's
+    suffix re-check, so `thin` matches the name it proposes (NAME-008.D10; #360's review).
+    """
+    least = config.min_informative_words
+    if not least:
+        return False
+    prefix = config.nsfw_prefix if nsfw else ""
+    if prefix and stem.startswith(prefix):
+        stem = stem[len(prefix) :]
+    return informative(stem, _excluded(config, placeholder_words)) < least
+
+
 @dataclass(frozen=True)
 class Rendered:
     """`render_name`'s result: the stem, and whether R-NAME-14 left it thin."""
@@ -564,7 +591,7 @@ def render_name(
     thin = False
     least = config.min_informative_words
     if fill and least:
-        excluded = placeholder_words | once | config.folded_camera_words()
+        excluded = _excluded(config, placeholder_words)
         if informative(stem, excluded) < least:
             words = _fill_words(stem, tokens, config, excluded)
             if words:
