@@ -89,9 +89,11 @@ def names_file(tmp_path: Path) -> Path:
     return path
 
 
-def fake_entity(rows: Sequence[Any]) -> httpx.MockTransport:
-    """The text model, as a perfect detector: it finds exactly the seeded fictional names."""
+def fake_entity(rows: Sequence[Any], also: Sequence[tuple[str, str]] = ()) -> httpx.MockTransport:
+    """The text model, as a perfect detector: it finds exactly the seeded fictional names, and
+    the `also` spans (a word the live model tags though no seed holds it)."""
     known = {(s.value, s.label) for r in rows for s in r.seeds if s.kind == gate_5.ENTITY}
+    known |= set(also)
 
     def handle(request: httpx.Request) -> httpx.Response:
         prompt = json.loads(request.content)["prompt"]
@@ -107,8 +109,15 @@ def drawn(rules_path: Path, entity_data: Path) -> tuple[Any, ...]:
     return gate_5.draw_rows(literals, names)
 
 
-def run(rules_path: Path, entity_data: Path, names_file: Path, *args: str) -> int:
-    transport = fake_entity(drawn(rules_path, entity_data))
+def run(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    *args: str,
+    also: Sequence[tuple[str, str]] = (),
+) -> int:
+    """`main` with the fake entity transport; `also` adds spans it tags as well."""
+    transport = fake_entity(drawn(rules_path, entity_data), also)
     return gate_5.main(
         list(args),
         rules_path=rules_path,
@@ -201,6 +210,26 @@ def test_a_run_that_misses_a_doc_027_path_fails_instead_of_passing_vacuously(
     captured = capsys.readouterr()
     assert captured.err.startswith(f"gate 5 FAIL: {says}")
     assert captured.out == ""
+
+
+def test_a_fill_word_the_entity_rule_takes_fails_coverage(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The first live run's failure, reproduced: the entity model tags a colour word as a
+    person. The fill still runs, but its word is redacted, so the thin name shows nothing of
+    the visual fields. That must fail coverage in fixed text, never pass and never print it."""
+    word = gate_5.COLORS[0]
+    assert run(rules_path, entity_data, names_file, also=[(word, "PERSON")]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "gate 5 FAIL: the R-NAME-14 fill did not complete a thin name from the visual fields: "
+        "the run did not cover DOC-027\n"
+    )
+    assert captured.out == ""
+    assert word not in captured.err
 
 
 def test_a_reference_kept_on_rows_that_are_not_cleared_fails_the_gate(

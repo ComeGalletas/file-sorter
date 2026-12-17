@@ -171,10 +171,14 @@ REFERENCE_TEMPLATES = ("descriptive", "reference")
 
 # Synthetic words: the visual fields, the word that leads an original-fill row's path, and
 # coined fictional names for `reference`. None describes an image; none is a real name.
-COLORS = ("teal", "amber", "ochre", "violet")
-CLOTHING = ("poncho", "tabard", "smock", "kimono")
-SETTINGS = ("meadow", "quarry", "attic", "jetty")
-ORIGINAL_WORDS = ("lantern", "kettle", "bramble", "thimble")
+# The fill's words pass the live entity rule (R-NAME-14 step 3), and one it tags is redacted,
+# which fails coverage. So they are plain technical colours and plain nouns, never a word that
+# doubles as a given name or a place: no amber, violet, rose, ruby, olive, jade, hazel and the
+# like (the lead's ruling on #356, after amber and violet failed the first run).
+COLORS = ("teal", "cyan", "ochre", "slate")
+CLOTHING = ("poncho", "tabard", "smock", "apron")
+SETTINGS = ("cellar", "quarry", "attic", "jetty")
+ORIGINAL_WORDS = ("lantern", "kettle", "ladle", "thimble")
 # No word here holds, or is held in, a word of eval/data/entity_synthetic.yaml or FILLER.
 REFERENCE_COINS = (
     "Quixtral Borrowind", "Yembrak Plethoran", "Grisvok Ammerdane", "Trullix Fenwhorl",
