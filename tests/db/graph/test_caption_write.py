@@ -175,6 +175,11 @@ def test_write_stores_the_caption_the_status_and_one_log_row_per_redaction(
         "caption": clean.caption,
         "tags": list(clean.tags),
         "prompt_version": RAW.prompt_version,
+        # CAP-005.2: the v3 keys, null for a caption with no visual fields and no reference
+        "colors": None,
+        "clothing": None,
+        "setting": None,
+        "reference": None,
     }
     rows = db.execute(
         "select field, count(*) from sanitize_log where source_hash = %s group by field", (HASH,)

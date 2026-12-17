@@ -58,6 +58,11 @@ class Script:
     caption: str = "A stone arch stands under a pale sky."
     tags: tuple[str, ...] = ("stone", "arch")
     fail: str | None = None  # "garbage": no usable answer; "down": Ollama is unreachable
+    # CAP-005.1/.2: v3's R-CAP-5 fields and the reference, synthetic ("" means none, D5).
+    colors: str = "red"
+    clothing: str = "flat shape"
+    setting: str = "plain backdrop"
+    reference: str = ""
 
 
 class FakeOllama:
@@ -100,10 +105,10 @@ class FakeOllama:
                 "caption": script.caption,
                 "tags": list(script.tags),
                 # CAP-005.1: v3's R-CAP-5 fields, synthetic; a v1 or v2 check ignores them.
-                "colors": "red",
-                "clothing": "flat shape",
-                "setting": "plain backdrop",
-                "reference": "",
+                "colors": script.colors,
+                "clothing": script.clothing,
+                "setting": script.setting,
+                "reference": script.reference,
             }
         )
         self.answers.append(answer)
@@ -459,3 +464,199 @@ def test_a_row_whose_branch_is_not_safe_or_nsfw_errors_and_the_batch_goes_on(
     assert _hash(17)[:8] in caplog.text
     shown = f"{row['error']} {caplog.text} {result!r}"
     assert "Xandozbranch" not in shown and "NSFW" not in shown
+
+
+# --- CAP-005.2: the name hint, clearing and the new fields (R-SAN-10, R-CAP-5, P-2) -------
+
+STEM = "Zorblax_Quindlebrack_fanart"  # a coined original stem: no rule matches it
+CLEARED_PATH = f"/source/drawn/{STEM}.png"
+
+
+def _clear(
+    db: psycopg.Connection,
+    source_hash: str,
+    *,
+    path: str = CLEARED_PATH,
+    real_face: str | None = "none",
+    personal_data: bool | None = False,
+    topic: str | None = None,
+) -> None:
+    """Give a row the facts cleared() reads (SAN-010.3); the defaults clear it."""
+    db.execute(
+        "update files set source_path = %s, real_face = %s, personal_data = %s, topic = %s"
+        " where source_hash = %s",
+        (path, real_face, personal_data, topic, source_hash),
+    )
+
+
+def _everything_but_the_path(db: psycopg.Connection, source_hash: str) -> str:
+    """Every stored value of the row except `source_path` (DOC-004.D3's one allowed place)."""
+    row = db.execute(
+        "select to_jsonb(f) - 'source_path' - 'duplicate_paths' from files f"
+        " where source_hash = %s",
+        (source_hash,),
+    ).fetchone()[0]
+    return json.dumps([row, _logs(db, source_hash)])
+
+
+def test_a_cleared_file_sends_its_stem_and_keeps_it_nowhere_else(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # P-2's one exception: the deterministic-only stem reaches the local caption model, and
+    # never a row, a log row, a log line, the result or a repr (CAP-005.2).
+    h = _add(db, folders[1], 40)
+    _clear(db, h)
+    ollama = _fake(config, scripts={0: Script(reference="Zorblax Saga")})
+    with caplog.at_level(logging.DEBUG):
+        result = caption(db, _ctx(folders, config, ollama))
+    assert result == CaptionResult(captioned=1)
+    (call,) = ollama.caption_calls()
+    assert STEM in json.dumps(call)  # held: the hint really carried it
+    assert HINT not in json.dumps(call)  # in place of original_sanitized
+    assert STEM not in _everything_but_the_path(db, h)
+    assert STEM not in caplog.text and STEM not in repr(result) + str(result)
+    assert _row(db, h)["caption"]["reference"] == "Zorblax Saga"  # kept on a cleared file
+
+
+def test_the_hint_keeps_an_entity_span_the_model_would_flag(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # Literal and regex rules only: an entity-looking span in the stem reaches the model as is.
+    stem = "Zhyndel Vorp sketch"
+    h = _add(db, folders[1], 41)
+    _clear(db, h, path=f"/source/{stem}.png")
+    ollama = _fake(config)
+    caption(db, _ctx(folders, config, ollama))
+    assert stem in json.dumps(ollama.caption_calls()[0])
+    assert stem not in _everything_but_the_path(db, h)
+
+
+def test_an_outage_with_a_cleared_file_never_carries_the_stem(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, folders[1], 42)
+    _clear(db, h)
+    ollama = _fake(config, scripts={0: Script(fail="down")})
+    with pytest.raises(OllamaUnavailable) as caught:
+        caption(db, _ctx(folders, config, ollama))
+    error = caught.value
+    text = f"{error} {error!r} {error.__cause__!r} {error.__context__!r}"
+    assert STEM not in text
+
+
+def test_a_literal_in_a_cleared_stem_means_no_hint_and_no_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # CAP-005.D8: if the deterministic rules change the stem, the file isn't cleared after all.
+    h = _add(db, folders[1], 43)
+    _clear(db, h, path=f"/source/{LITERAL_PLANT}_Zorblax_fanart.png")
+    ollama = _fake(config, scripts={0: Script(reference="Zorblax Saga")})
+    caption(db, _ctx(folders, config, ollama))
+    sent = json.dumps(ollama.caption_calls()[0])
+    assert HINT in sent and "Zorblax_fanart" not in sent  # original_sanitized, not the stem
+    assert _row(db, h)["caption"]["reference"] is None
+    assert "caption:reference" not in {f for _, f, _, _ in _logs(db, h)}
+    assert "Zorblax" not in _everything_but_the_path(db, h)
+
+
+@pytest.mark.parametrize(
+    "blocker",
+    [
+        {"real_face": "real"},  # Q-12: blocks like identifiable
+        {"real_face": "identifiable"},
+        {"real_face": None, "personal_data": None},  # never checked (SAN-010.D4)
+        {"personal_data": True},
+        {"topic": "people"},
+    ],
+    ids=["real", "identifiable", "unchecked", "personal-data", "people"],
+)
+def test_a_file_that_is_not_cleared_gets_the_sanitized_name_and_no_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, blocker: dict
+) -> None:
+    h = _add(db, folders[1], 44)
+    _clear(db, h, **blocker)
+    ollama = _fake(config, scripts={0: Script(reference="Zorblax Saga")})
+    caption(db, _ctx(folders, config, ollama))
+    sent = json.dumps(ollama.caption_calls()[0])
+    assert HINT in sent and STEM not in sent
+    assert _row(db, h)["caption"]["reference"] is None  # dropped before storage
+    assert "caption:reference" not in {f for _, f, _, _ in _logs(db, h)}
+    assert "Zorblax" not in _everything_but_the_path(db, h)
+
+
+def test_a_deterministic_name_redaction_at_sanitize_time_blocks(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # SAN-010.D8: a filename redaction by the literal rule `names` is in sanitize_log.
+    h = _add(db, folders[1], 45)
+    _clear(db, h)
+    db.execute(
+        "insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value)"
+        " values (%s, 'names', 'filename', %s, '[name]')",
+        (h, "e" * 64),
+    )
+    ollama = _fake(config, scripts={0: Script(reference="Zorblax Saga")})
+    caption(db, _ctx(folders, config, ollama))
+    assert STEM not in json.dumps(ollama.caption_calls()[0])
+    assert _row(db, h)["caption"]["reference"] is None
+
+
+def test_fictional_names_off_clears_nothing(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, folders[1], 46)
+    _clear(db, h)
+    off = config.model_copy(
+        update={"naming": config.naming.model_copy(update={"fictional_names": False})}
+    )
+    ollama = _fake(off, scripts={0: Script(reference="Zorblax Saga")})
+    caption(db, _ctx(folders, off, ollama))
+    assert STEM not in json.dumps(ollama.caption_calls()[0])
+    assert _row(db, h)["caption"]["reference"] is None
+
+
+def test_a_cleared_reference_takes_only_the_deterministic_rules(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-SAN-7's exception: no entity rule on a cleared reference; a literal value still goes.
+    kept = _add(db, folders[1], 47, red=SAFE_RED)
+    hushed = _add(db, folders[1], 48, red=OTHER_RED)
+    _clear(db, kept)
+    _clear(db, hushed)
+    scripts = {
+        SAFE_RED: Script(reference=f"{ENTITY_PLANT} Saga"),
+        OTHER_RED: Script(reference=f"{LITERAL_PLANT} Saga"),
+    }
+    ollama = _fake(config, scripts=scripts)
+    caption(db, _ctx(folders, config, ollama))
+    assert _row(db, kept)["caption"]["reference"] == f"{ENTITY_PLANT} Saga"
+    # The reference never went to the entity model (no other field says "Saga").
+    assert all("Saga" not in c["prompt"] for c in ollama.entity_calls())
+    assert _row(db, hushed)["caption"]["reference"] == "[name] Saga"
+    assert ("names", "caption:reference") in {(r, f) for r, f, _, _ in _logs(db, hushed)}
+
+
+def test_the_visual_fields_take_the_full_sanitize_and_are_stored(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # R-CAP-5, CAP-001.D1: entity included, each redaction logged under its own field.
+    h = _add(db, folders[1], 49)
+    script = Script(
+        colors=ENTITY_PLANT,  # two words: v3 keeps the first three (CAP-005.1)
+        clothing=f"{LITERAL_PLANT} coat",
+        setting=f"plate {REGEX_PLANT}",
+    )
+    ollama = _fake(config, scripts={0: script})
+    caption(db, _ctx(folders, config, ollama))
+    stored = _row(db, h)["caption"]
+    assert stored["colors"] == "[PERSON]"
+    assert stored["clothing"] == "[name] coat"
+    assert stored["setting"] == "plate [code]"
+    assert stored["reference"] is None
+    fields = {f for _, f, _, _ in _logs(db, h)}
+    assert {"caption:colors", "caption:clothing", "caption:setting"} <= fields
+    for plant in PLANTS:
+        assert plant not in json.dumps(stored)
