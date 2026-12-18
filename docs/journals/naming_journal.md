@@ -1,7 +1,7 @@
 # Naming — journal
 
 **ID:** NAME-001 (+ NAME-002, CLI-010) · **Systems:** NAME (+ PIPE, CLI, SAN, FOP, DB) · **Type:** feature ·
-**Status:** in progress (M5: NAME-009 open; earlier IDs done) · **Milestone:** m5 ·
+**Status:** done (M5: NAME-001 to NAME-009) · **Milestone:** m5 ·
 **Issues:** see each Tasks section · **Branch:** per task (`office/*`)
 
 <!--
