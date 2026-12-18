@@ -1,7 +1,7 @@
 # Caption — journal
 
 **ID:** CAP-001 · **Systems:** CAP (+ MOD, PIPE, SAN) · **Type:** feature ·
-**Status:** proposed (M5 G0) · **Milestone:** m5 ·
+**Status:** done (M5: CAP-001 to CAP-005) · **Milestone:** m5 ·
 **Issues:** see the Tasks section · **Branch:** per task (`office/*`)
 
 <!--

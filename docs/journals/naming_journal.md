@@ -1,7 +1,7 @@
 # Naming — journal
 
 **ID:** NAME-001 (+ NAME-002, CLI-010) · **Systems:** NAME (+ PIPE, CLI, SAN, FOP, DB) · **Type:** feature ·
-**Status:** proposed (M5 G0) · **Milestone:** m5 ·
+**Status:** done (M5: NAME-001 to NAME-009) · **Milestone:** m5 ·
 **Issues:** see each Tasks section · **Branch:** per task (`office/*`)
 
 <!--
@@ -498,3 +498,24 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 - **Lead, at merge (NAME-008.2, PR #365, 2026-12-17):** Reviewer APPROVE (full, at `c3fb211`), Privacy PASS. Migration `0012` sets the builtin `descriptive` to `{reference}_{subject}_{detail|max=40}`; a new "kept" run kind carries a cleared file's reference past the `entity` model while the deterministic rules still run over the whole stem; fill words stay file-derived (DOC-027.D7); `thin` is recounted on the final stem. Follow-up proposed by the desk: `templates preview` never shows `{reference}` (a CLI item, for later). NAME-008 is done.
 
+## NAME-009 — Requirement (lead, from the human's ruling on #356, 2026-12-18)
+
+- **Objective:** the words the R-NAME-14 fill appends survive the `entity` re-check unless each one is an entity on its own, so a thin name can be filled from its visual fields (R-NAME-14).
+- **Details:** the fill joins the file-derived block, and the re-check sends that whole block to the `entity` model in one call. A live check of the model on synthetic strings only (method and table on #356) shows the mechanism: a block such as `zorp_quib_teal` can be tagged as one span, so the fill word `teal` is removed with it. The human chose to check each fill word alone, with the full `entity` rule, one word per detector call; a tagged word is dropped and the others stay (DOC-029).
+- **Constraint:** no exception for fill words (R-NAME-14.3, DOC-027.D7). Only the call granularity changes. `literal` and `regex` still run first, R-NAME-9 runs again, and a name still short keeps `thin_name`. No threshold, label or model tag changes. Synthetic strings only in tests and recordings.
+- **Implements:** R-NAME-5, R-NAME-9, R-NAME-14, R-SAN-7.
+
+## NAME-009 — Confirmed reading
+
+- **NAME-009.D1 — the fill is checked one word per call** (the human, 2026-12-18, relayed by the human's session; DOC-029; the method is on #356). Every word R-NAME-14 appends gets its own `entity` call, with the labels as configured and no exception. A tagged word is dropped and the others stay. The rest of the stem is checked as before. DOC-027.D7 still holds: only the call granularity changes. The known cost: a fill word the model tags on its own is still dropped. The second known cost, accepted by the human (2026-12-18; DOC-029.D2, DESIGN §13 C-36): a multi-word name split across fill words, or across the join with the name's own words, is checked only word by word. The original-name words come from `original_sanitized` and the visual words from sanitized caption fields, both already checked in full context.
+- **NAME-009.D2 — the deterministic rules still see the whole stem** (lead, provisional): after the per-word `entity` pass, `literal` and `regex` run over the final stem as one string, fill included, so no value the human listed can be assembled across the join.
+- **NAME-009.D3 — a visual field is split into words for the check** (lead, provisional): NAME-008.D5's whole-field unit still decides what is appended, but each of its words is checked alone. `white_kimono` can therefore become `white` if `kimono` is tagged.
+- **NAME-009.D4 — the extra calls** (lead, provisional): at most one call per fill word, on thin rows only, through the existing detector and its batching, if any. Nothing else changes.
+
+## NAME-009 — Tasks
+
+- [x] NAME-009.1 — Check the R-NAME-14 fill one word per `entity` call · #367 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the joined-span behaviour (a fake detector that tags any multi-word span, as in case (b) of the table on #356) · then TST-020.1's gate re-run (#356) · NAME-009.1.1 `17d58c8` · merged in PR #369
+
+## NAME-009 — Results
+
+- **Lead, at merge (NAME-009.1, PR #369, 2026-12-18):** Reviewer APPROVE (full, at `17d58c8`), Privacy PASS. Pre-push: 3965 passed, 75 deselected; acceptance `test_templates.py` 173 passed. Each fill word goes to the full sanitize alone, the file-derived block keeps its check, `literal`/`regex` run over the joined final stem, and R-NAME-9 and the thin count follow as before. With no deterministic rules passed, the fill keeps the joined check, which fails closed (Q1). `sanitize` answers are cached by exact text within one `render_name` call only (Q2). The regression test uses a fake that tags any multi-word span and fails on the joined code. Status DONE. NAME-009 is done.
