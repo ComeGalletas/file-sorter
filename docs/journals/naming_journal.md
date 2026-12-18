@@ -514,7 +514,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-009 — Tasks
 
-- [ ] NAME-009.1 — Check the R-NAME-14 fill one word per `entity` call · #367 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the joined-span behaviour (a fake detector that tags any multi-word span, as in case (b) of the table on #356) · then TST-020.1's gate re-run (#356)
+- [x] NAME-009.1 — Check the R-NAME-14 fill one word per `entity` call · #367 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the joined-span behaviour (a fake detector that tags any multi-word span, as in case (b) of the table on #356) · then TST-020.1's gate re-run (#356) · NAME-009.1.1 `17d58c8` · merged in PR #369
 
 ## NAME-009 — Results
 
+- **Lead, at merge (NAME-009.1, PR #369, 2026-12-18):** Reviewer APPROVE (full, at `17d58c8`), Privacy PASS. Pre-push: 3965 passed, 75 deselected; acceptance `test_templates.py` 173 passed. Each fill word goes to the full sanitize alone, the file-derived block keeps its check, `literal`/`regex` run over the joined final stem, and R-NAME-9 and the thin count follow as before. With no deterministic rules passed, the fill keeps the joined check, which fails closed (Q1). `sanitize` answers are cached by exact text within one `render_name` call only (Q2). The regression test uses a fake that tags any multi-word span and fails on the joined code. Status DONE. NAME-009 is done.
