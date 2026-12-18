@@ -759,3 +759,33 @@ Then a fresh readability check before `m5-approved`.
 
 - **Status:** in review.
 - **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
+
+## DOC-029 — Requirement (human, 2026-12-18)
+
+**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check found that the visual fill never survives on a thin name. A live check of the configured text model, on synthetic strings only (posted on #356 as kinds and positions), showed why: the re-check sends the appended words joined to each other and to the name's other file-derived words. The model tags the joined run as one name, so every word in it is wiped, plain colours included, though those are never tagged alone.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build task are the lead's (RUN-002.D13). DOC-027.D7 stands: the fill still gets the full `entity` rule with no exception. No gate criterion, threshold or model tag changes.
+
+## DOC-029 — Confirmed reading
+
+- **DOC-029.D1: one word per `entity` call for the fill (R-NAME-14 step 3, R-SAN-7).**
+  - Each word the fill appends goes to the `entity` model on its own. It is never joined to another appended word, nor to the words already in the name.
+  - A tagged word is dropped, and the rest stay.
+  - The `literal` and `regex` rules still run over the whole name first (R-SAN-4).
+  - This changes only the call's granularity. DOC-027.D7's full check, with no exception, is unchanged.
+  - **Known cost, accepted:** a clothing or setting word is still tagged on its own now and then, and is dropped. Colours and original-name words survived on their own in the live check.
+  - The human was offered two alternatives: trusting the caption's already-sanitized visual words (which reverses D7 for them), and checking each word and then the joined result (which brings most of the wipe-out back).
+  - (human, 2026-12-18: "Check each word alone (Recommended)")
+
+## DOC-029 — Plan
+
+Rule text in DESIGN.md (§4.2 R-SAN-7, §4.6 R-NAME-14 step 3), human-side; no code. Once it merges, the lead assigns the pipeline fix in `classifier/naming/` with a regression test that fails with the joined-span behaviour. Then TST-020.1's gate-5 run resumes.
+
+## DOC-029 — Tasks
+
+- [ ] DOC-029.1 — DESIGN.md: the fill's words go to the `entity` model one word per call · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-029 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
