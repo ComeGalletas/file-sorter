@@ -762,7 +762,7 @@ Then a fresh readability check before `m5-approved`.
 
 ## DOC-029 — Requirement (human, 2026-12-18)
 
-**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check confirms that the fill completes a thin name from the visual fields. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
+**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check covers the fill completing a thin name. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
 
 **Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build task are the lead's (RUN-002.D13). DOC-027.D7 stands: the fill still gets the full `entity` rule with no exception. No gate criterion, threshold or model tag changes.
 
