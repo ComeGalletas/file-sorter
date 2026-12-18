@@ -762,7 +762,7 @@ Then a fresh readability check before `m5-approved`.
 
 ## DOC-029 — Requirement (human, 2026-12-18)
 
-**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check, on its synthetic draw, failed. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
+**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check confirms that the fill completes a thin name from the visual fields. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
 
 **Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build task are the lead's (RUN-002.D13). DOC-027.D7 stands: the fill still gets the full `entity` rule with no exception. No gate criterion, threshold or model tag changes.
 
@@ -774,7 +774,7 @@ Then a fresh readability check before `m5-approved`.
   - A "word" is a `_`-separated word of the appended text. A multi-word field is checked word by word but appended whole (NAME-008.D5). The name's own file-derived words keep the joined check.
   - The `literal` and `regex` rules still run over the whole name first (R-SAN-4).
   - This changes only the call's granularity. DOC-027.D7's full check, with no exception, is unchanged.
-  - **Known cost, accepted:** a single visual word can still be tagged on its own, and is then dropped. In the synthetic check, this happened to some clothing and setting words, but never to a colour word alone.
+  - **Known cost, accepted:** a word the model tags on its own is dropped. (Synthetic: a clothing word such as `poncho` could be tagged alone and dropped, while `teal` stays.)
   - The human was offered two alternatives: trusting the caption's already-sanitized visual words (which reverses D7 for them), and checking each word and then the joined result (which brings most of the wipe-out back).
   - (human, 2026-12-18: "Check each word alone (Recommended)")
 - **DOC-029.D2: the split-name gap is accepted (R-NAME-14 step 3, §13 C-36).**
@@ -791,6 +791,7 @@ Rule text in DESIGN.md (§4.2 R-SAN-7, §4.6 R-NAME-14 step 3, §13 C-36), human
 
 - [x] DOC-029.1 — DESIGN.md: the fill's words go to the `entity` model one word per call (625e097) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
 - [x] DOC-029.2 — the review fixes: the split-name gap accepted (D2, §13 C-36), the replace-then-drop order and the word unit, synthetic-only wording
+- [x] DOC-029.3 — the privacy re-audit wording: the mechanism, not check outcomes
 
 ## DOC-029 — Results
 
