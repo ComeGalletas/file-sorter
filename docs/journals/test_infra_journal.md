@@ -1021,6 +1021,7 @@ references or host paths here. Use hashes.
 
 ## TST-020 — Confirmed reading
 
+- **TST-020.D2 — the draw as applied** (lead, on #356, provisional): no `entity`-class value is planted in a cleared row's reference, so every seeded value in the draw counts and nothing is excluded. Blocked rows get gate-only `sanitize_log` path redactions so `cleared()` refuses them, and a coverage proof makes a run that missed a path fail with fixed text instead of passing.
 - **TST-020.D1 — what "sensitive values" covers** (lead, provisional; the reviewer's point on PR #348): every seeded `literal` and `regex` value anywhere in the name counts. An `entity`-class name in a cleared file's `{reference}` is outside the count: the human accepted that fail-open (R-SAN-10, DOC-027.D5).
 
 ## TST-020 — Tasks
