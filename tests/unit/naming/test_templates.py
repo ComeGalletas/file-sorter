@@ -837,10 +837,11 @@ def test_the_original_head(original: str, ext: str, head: str) -> None:
 
 def test_the_fill_gets_the_full_recheck() -> None:
     # DOC-027.D7: the appended words are file-derived text; the full rules (the entity model
-    # included) see them, and a word they redact is dropped as a placeholder (R-NAME-9).
+    # included) see them, one word per call (NAME-009.D1), and a word they redact is dropped as
+    # a placeholder (R-NAME-9). The base block isn't sent again (NAME-009.D1, Q2).
     full = Recorder({"krandle": "[PERSON]"})
     out = filled("zorp", colors="teal", clothing="krandle hat", full=full)
-    assert full.seen == ["zorp", "zorp_teal_krandle_hat"]
+    assert full.seen == ["zorp", "teal", "krandle", "hat"]
     assert out == Rendered("zorp_teal_hat", thin=False)
 
 
@@ -872,7 +873,7 @@ def test_the_fill_goes_before_a_trailing_seq() -> None:
         deterministic=deterministic,
     )
     assert out.stem == "zorp_teal_gold_001"
-    assert full.seen == ["zorp", "zorp_teal_gold"]
+    assert full.seen == ["zorp", "teal", "gold"]  # one fill word per call (NAME-009.D1)
     assert deterministic.seen == ["zorp_001", "zorp_teal_gold_001"]
     joined = filled("zorp", template="{subject}{seq:3}", seq=1, colors="teal gold")
     assert joined.stem == "zorp_teal_gold001"  # the template's own join is kept
@@ -1014,7 +1015,7 @@ def test_the_fill_gets_every_rule_beside_a_kept_reference() -> None:
         full=full,
     )
     assert got.stem == "qorvex_zhyndel_gold"
-    assert full.seen[-1] == "zhyndel_teal_gold"  # the fill joins the file-derived block
+    assert full.seen == ["zhyndel", "teal", "gold"]  # the fill one word per call (NAME-009.D1)
     assert all("qorvex" not in seen for seen in full.seen)
 
 
@@ -1028,7 +1029,7 @@ def test_the_fill_goes_before_a_trailing_seq_after_a_reference() -> None:
         full=full,
     )
     assert got.stem == "qorvex_teal_gold_001"
-    assert full.seen[-1] == "teal_gold"
+    assert full.seen == ["teal", "gold"]
 
 
 def test_a_fill_word_the_reference_holds_is_not_added() -> None:
@@ -1068,3 +1069,82 @@ def test_is_thin_matches_render_names_count() -> None:
     got = render_name("{subject}_{detail}", row, **args, fill=True)
     assert (got.stem, got.thin) == ("zorp_teal_0042", True)  # the digits never count
     assert is_thin(got.stem, config=naming(), placeholder_words=PLACEHOLDERS) is True
+
+
+# --- NAME-009.1.1: the fill checked one word per call (NAME-009.D1 to D3, DOC-029.D2) --------
+
+
+class SpanTagger(Recorder):
+    """Case (b) of #356's table, scripted: any span of two or more words is tagged whole, and
+    no single word ever is. No model."""
+
+    def __call__(self, text: str) -> str:
+        self.seen.append(text)
+        return "[PERSON]" if "_" in text.strip("_") else text
+
+
+def test_the_fill_is_never_joined_to_the_block_for_the_full_rules() -> None:
+    # The regression: joined to the block, the fill was tagged whole and removed; each word
+    # alone, the colours stay (NAME-009.D1).
+    tagger = SpanTagger()
+    out = filled("zorp", colors="teal gold", full=tagger)
+    assert out == Rendered("zorp_teal_gold", thin=False)
+    assert tagger.seen == ["zorp", "teal", "gold"]
+
+
+def test_a_fill_word_tagged_alone_is_dropped_and_the_others_stay() -> None:
+    # DOC-029.D2: replaced as usual, dropped by R-NAME-9, and thin counted after that.
+    full = Recorder({"gold": "[PERSON]"})
+    out = filled("zorp", colors="teal gold", full=full)
+    assert out == Rendered("zorp_teal", thin=True)
+    assert full.seen == ["zorp", "teal", "gold"]
+
+
+def test_a_literal_across_the_join_of_the_stem_and_the_fill_still_goes() -> None:
+    # NAME-009.D2: the literal and regex rules run over the joined stem, fill included.
+    full, deterministic = Recorder(), Recorder({"zorp_teal": "[PERSON]"})
+    out = filled("zorp", colors="teal gold", full=full, deterministic=deterministic)
+    assert out == Rendered("gold", thin=True)
+    assert "zorp_teal_gold" in deterministic.seen
+    assert "zorp_teal_gold" not in full.seen  # the full rules saw each word alone
+
+
+def test_the_fill_after_a_reference_and_before_a_seq_is_checked_per_word() -> None:
+    tagger, deterministic = SpanTagger(), Recorder()
+    out = filled(
+        "zorp",
+        template="{reference}_{subject}_{seq:3}",
+        reference="Qorvex",
+        seq=1,
+        colors="teal gold",
+        full=tagger,
+        deterministic=deterministic,
+    )
+    assert out.stem == "qorvex_zorp_teal_gold_001"
+    assert tagger.seen == ["zorp", "teal", "gold"]  # neither the reference nor the number
+    assert deterministic.seen[-1] == "qorvex_zorp_teal_gold_001"
+
+
+def test_without_the_deterministic_rules_the_fill_is_checked_joined() -> None:
+    # NAME-009.D1, Q1: the one sanitizer given must also cover a value across the join, so it
+    # sees the fill joined to the rest, as before, and fails closed.
+    tagger = SpanTagger()
+    out = filled("zorp", colors="teal gold", full=tagger, deterministic=None)
+    assert out == Rendered("0badc0de", thin=True)
+    # Then R-NAME-9's re-check after the drop, with the same sanitizer (NAME-007.D6).
+    assert tagger.seen[:2] == ["zorp", "zorp_teal_gold"]
+    assert "teal" not in tagger.seen
+
+
+def test_the_base_block_is_sent_once_per_render() -> None:
+    # NAME-009.D1, Q2: the filled pass re-checks the base block from the cache of this call.
+    full = Recorder()
+    assert filled("zorp quib", colors="teal", full=full).stem == "zorp_quib_teal"
+    assert full.seen == ["zorp_quib", "teal"]
+
+
+def test_the_cache_never_crosses_renders() -> None:
+    full = Recorder()
+    filled("zorp quib", colors="teal", full=full)
+    filled("zorp quib", colors="teal", full=full)
+    assert full.seen == ["zorp_quib", "teal", "zorp_quib", "teal"]
