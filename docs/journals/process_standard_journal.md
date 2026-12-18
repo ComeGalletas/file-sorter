@@ -759,3 +759,41 @@ Then a fresh readability check before `m5-approved`.
 
 - **Status:** in review.
 - **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
+
+## DOC-029 — Requirement (human, 2026-12-18)
+
+**Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check covers the fill completing a thin name. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build task are the lead's (RUN-002.D13). DOC-027.D7 stands: the fill still gets the full `entity` rule with no exception. No gate criterion, threshold or model tag changes.
+
+## DOC-029 — Confirmed reading
+
+- **DOC-029.D1: one word per `entity` call for the fill (R-NAME-14 step 3, R-SAN-7).**
+  - Each word the fill appends goes to the `entity` model on its own. It is never joined to another appended word, nor to the words already in the name.
+  - A tagged word is replaced as usual and then dropped by R-NAME-9, and the rest stay. The informative count is taken after that.
+  - A "word" is a `_`-separated word of the appended text. A multi-word field is checked word by word but appended whole (NAME-008.D5). The name's own file-derived words keep the joined check.
+  - The `literal` and `regex` rules still run over the whole name first (R-SAN-4).
+  - This changes only the call's granularity. DOC-027.D7's full check, with no exception, is unchanged.
+  - **Known cost, accepted:** a word the model tags on its own is dropped. (Synthetic: a clothing word such as `poncho` could be tagged alone and dropped, while `teal` stays.)
+  - The human was offered two alternatives: trusting the caption's already-sanitized visual words (which reverses D7 for them), and checking each word and then the joined result (which brings most of the wipe-out back).
+  - (human, 2026-12-18: "Check each word alone (Recommended)")
+- **DOC-029.D2: the split-name gap is accepted (R-NAME-14 step 3, §13 C-36).**
+  - One word per call narrows what the `entity` model sees. A multi-word name split across appended words, or across the join with the name's own words, is checked only word by word.
+  - **The limit:** every appended word has already passed the full sanitize in context. The visual fields were checked as caption fields (R-CAP-5), and the original-name words in `original_sanitized` (R-SAN-3). This second check is missing some context, but nothing goes unchecked.
+  - The privacy auditor raised it on #368. The other option offered was a joined check that only logs and never drops. It would add a call per thin name, and nothing would act on the log.
+  - (human, 2026-12-18: "Accept and record it (Recommended)")
+
+## DOC-029 — Plan
+
+Rule text in DESIGN.md (§4.2 R-SAN-7, §4.6 R-NAME-14 step 3, §13 C-36), human-side; no code. Once it merges, the lead assigns the pipeline fix in `classifier/naming/` with a regression test that fails with the joined-span behaviour. Then TST-020.1's gate-5 run resumes.
+
+## DOC-029 — Tasks
+
+- [x] DOC-029.1 — DESIGN.md: the fill's words go to the `entity` model one word per call (625e097) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-029.2 — the review fixes: the split-name gap accepted (D2, §13 C-36), the replace-then-drop order and the word unit, synthetic-only wording
+- [x] DOC-029.3 — the privacy re-audit wording: the mechanism, not check outcomes
+
+## DOC-029 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
