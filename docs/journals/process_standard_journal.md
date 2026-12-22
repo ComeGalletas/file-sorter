@@ -923,7 +923,7 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human
 
 **Objective:** Make a filled name say what is in the picture before its colours, and stop a name from starting or ending with a joining word.
 
-**Details:** the order of the R-NAME-14 fill; a trim of joining words at both ends of a name; the wording of two DOC-028 entries that later decisions left behind.
+**Details:** the order of the R-NAME-14 fill; a trim of joining words at both ends of a name; pictures with a real face as a future sending option; the original-name hint's condition in CLAUDE.md; the wording of two DOC-028 entries that later decisions left behind.
 
 **Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No gate criterion, threshold or model tag changes. The `entity` rule isn't loosened anywhere.
 
@@ -936,14 +936,17 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human
   - The trim is R-NAME-9's last step, after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. The deterministic rules run once more after a drop, as for the other R-NAME-9 drops (NAME-007.D6).
 - **DOC-031.D3: a lone colour word can be tagged as a name, accepted (R-CAP-5, R-NAME-14).** The live `entity` model can tag a single plain colour word (seen on synthetic words only, method on #356). What decides it, the loaded rules or the run itself, is still being measured there. The word is then replaced and the name goes without it. The human was offered a fixed list of colour words exempt from the rule, and it was not adopted. TST-020.1's draw uses only words the model is not seen to tag alone; its marker check stays as strict as it is.
 - **DOC-031.D4: the name's own words keep the joined check (R-SAN-7).** One `entity` call sees `subject` and `detail` together, so a name split across them is seen whole (PR #329's privacy review). A wide tag can also remove plain words beside it. The human was offered the "whole, then words" method of DOC-030.D1 here, with the note that a name made of ordinary words could then stay, and kept the stricter check. (human, 2026-12-22: "Only the other three")
+- **DOC-031.D5: real faces and the web are the user's choice, later (R-SAN-11, R-NAME-21, Q-15).** The real-face check is an option like the others: once `external.send_images` is built, a user may choose to send pictures with a real face for review. Claude's reading: it takes both settings, `people.privacy: off` and `external.send_images`, so neither one alone sends a face. Both keep their safe defaults, both stay unbuilt, and the hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "in the future, the real face privacy check is also an option")
+- **DOC-031.D6: CLAUDE.md matches DOC-028.D14.** The hard rule's exception for the original-name hint now names its `real_face = none` condition, as R-SAN-10 does. It narrows the text to the rule already decided. (human, 2026-12-22: "yes, add the correction to CLAUDE.md")
 
 ## DOC-031 — Plan
 
-Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-9 and R-NAME-14, §6 `naming.joining_words`, §13 C-38), human-side; no code. The lead assigns the build: the fill order, the trim with its setting, and TST-020.1's draw. Suggested regression tests: a joining word at each end, several in a row, one inside the name, a title that starts with one, a template's fixed text, a trailing `{seq}`, a dropped placeholder that leaves a joining word at the end, a name made only of joining words, and an empty list.
+Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-9 and R-NAME-14, §6 `naming.joining_words`, §13 C-38; R-SAN-11, R-NAME-21 and Q-15 for D5) and CLAUDE.md's hard rules (D6), human-side; no code. The lead assigns the build: the fill order, the trim with its setting, and TST-020.1's draw. Suggested regression tests: a joining word at each end, several in a row, one inside the name, a title that starts with one, a template's fixed text, a trailing `{seq}`, a dropped placeholder that leaves a joining word at the end, a name made only of joining words, and an empty list.
 
 ## DOC-031 — Tasks
 
 - [x] DOC-031.1 — DESIGN.md: the fill order, the joining-word trim and the accepted colour gap; the DOC-028 wording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-031.2 — CLAUDE.md: the hint's condition; DESIGN.md: real faces as a future sending option (D5, D6) · same session and acceptance
 
 ## DOC-031 — Results
 
