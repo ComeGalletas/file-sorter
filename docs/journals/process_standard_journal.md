@@ -886,3 +886,35 @@ Rule text in DESIGN.md (§4.2 R-SAN-7, §4.6 R-NAME-14 step 3, §13 C-36), human
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-030 — Requirement (human, 2026-12-22)
+
+**Objective:** Keep plain colour, clothing and setting words from being removed when a caption is stored. The `entity` model can tag words standing together in one field as a single name, the mechanism DOC-029 handled in the name node, one step earlier. The method, on synthetic strings only, is posted on #356 as kinds and positions.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build task are the lead's (RUN-002.D13). It covers the three visual fields of R-CAP-5 only. No gate criterion, threshold or model tag changes.
+
+## DOC-030 — Confirmed reading
+
+- **DOC-030.D1: whole field, then words (R-CAP-5).**
+  - `literal` and `regex` run over the whole field first. A placeholder they leave is never sent to the `entity` model.
+  - The model then sees the field's remaining words in one call. When it tags two or more, as one span or as several, each tagged word is asked again alone, and only a word tagged alone is replaced.
+  - A single tagged word is replaced with no second question. `subject`, `detail` and `caption` keep the single check.
+  - The human was offered two alternatives: asking every word alone from the start (stricter, but more calls), and leaving the check as it was (names keep losing plain words).
+  - (human, 2026-12-22: "Whole field, then words")
+- **DOC-030.D2: the accepted gap (R-CAP-5, §13 C-37).**
+  - A multi-word name that the caption model wrongly puts in a visual field stays if no word of it is tagged alone. DOC-029.D2 relied on these fields having been checked in context, so its limit is weaker for them, and R-NAME-14 now says so.
+  - **The limits that remain:** the caption prompts ask for no names in these fields, the `literal` and `regex` rules still run over the whole field, and names stay on the box.
+  - The human was told this before choosing.
+
+## DOC-030 — Plan
+
+Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human-side; no code. The lead assigns the pipeline fix, with regression tests for a group tagged as one span, a group tagged as several spans, and a placeholder beside a colour. TST-020.1 also adds rows with no seeded value to its draw, and its marker check stays as strict as it is.
+
+## DOC-030 — Tasks
+
+- [x] DOC-030.1 — DESIGN.md: the visual fields' second look when a group is tagged, and the accepted gap · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-030 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
