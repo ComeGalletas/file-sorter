@@ -634,6 +634,8 @@ def replay_transport(
             served.append(row.index)
         c = row.caption
         answer = dict(subject=c.subject, detail=c.detail, caption=c.caption, tags=list(c.tags))
+        # CAP-005.1 (the lead's OK on #352): v3's keys, fixed and synthetic; no seed goes here.
+        answer |= dict(colors="red", clothing="flat shape", setting="plain backdrop", reference="")
         return httpx.Response(200, json=dict(response=json.dumps(answer)))
 
     return httpx.MockTransport(handle)

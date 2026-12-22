@@ -1,7 +1,7 @@
 # Caption — journal
 
 **ID:** CAP-001 · **Systems:** CAP (+ MOD, PIPE, SAN) · **Type:** feature ·
-**Status:** proposed (M5 G0) · **Milestone:** m5 ·
+**Status:** done (M5: CAP-001 to CAP-005) · **Milestone:** m5 ·
 **Issues:** see the Tasks section · **Branch:** per task (`office/*`)
 
 <!--
@@ -57,12 +57,12 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 ## CAP-001 — Tasks
 
-- [ ] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
+- [x] CAP-001.1 — The caption client and both prompts (safe and adult), the local examples, recordings · #254 · ML · acceptance: `tests/unit/models/test_vlm_caption.py`
   - [x] CAP-001.1.1 — `prompts/caption_safe_v1.md`, `prompts/caption_nsfw_v1.md` (generic; awaiting the human's approval of the texts) and their `prompts/local/*.example.md`; load tests · 8b2fa5d
   - [x] CAP-001.1.2 — `run_vlm_call` and `usable_hint`: `_ask` and `_usable_hint` in `vlm_classify.py` under public names, no behaviour change · 47cba0c
   - [x] CAP-001.1.3 — `classifier/models/vlm_caption.py` and its unit tests · ef31f83
   - [x] CAP-001.1.4 — the `gpu` test (CAP-001.D5: the visible-text check is measured, never asserted), recordings and their replay · (this commit)
-- [ ] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
+- [x] CAP-001.2 — The caption node: batches by branch, sanitize on write, `captioned` · #255 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.1 — The node: `caption(conn, ctx)` over `classified` rows, the working copy only, `CaptionResult` with counts and fixed reasons, registered in `REGISTRY` · #255 · `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.2 — Per-branch batches: safe rows on `models.vlm_safe`, then adult rows on `models.vlm_nsfw`, the sanitized name as the only hint, an unanswered call takes `caption_vlm_unanswered` · #255 · `tests/db/graph/test_caption_node.py`
   - [x] CAP-001.2.3 — Sanitize on write: `sanitize_caption` over subject, detail, caption and each tag; an empty tag is dropped, an empty caption errors, an entity outage stores nothing · #255 · `tests/db/graph/test_caption_write.py`
@@ -282,3 +282,37 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
     - no non-person regression run for v2 beyond the scenario (-1).
 
 - **Lead, at merge (PR #345, 2026-12-15):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `5478962`) / PASS. Merged. CAP-004.D2 is flagged to the human before the readability re-check. CAP-004 is done.
+
+- **Lead, correction (2026-12-15, from the human's session):** the box has no local `prompts/local/caption_*_v1.md` files, only the committed `*.example.md` templates. CAP-004.D2's switch to v2 dropped no human wording, and the "v1 local file has no v2" notice is not planned unless the human asks for it.
+
+## CAP-005 — Requirement (lead, from DOC-027, 2026-12-15)
+
+- **Objective:** captions carry what is visibly in the picture, so a thin name can be filled from it, and a recognized fictional name lands in its own field (R-CAP-1, R-CAP-5, R-SAN-10).
+- **Details:** DOC-027.D3 to D5. New `caption_safe_v3` and `caption_nsfw_v3` return the required visual fields `colors` (the 1–3 main colors), `clothing` (the main outfit, or the main object) and `setting` (the environment), never a generic word alone and never from a name, plus an optional `reference` (a fictional character, franchise or artwork name; never in `subject` or `detail`). On a cleared file, the caption node gives the local caption model the original stem with only the `literal` and `regex` rules applied, in memory only, in place of `original_sanitized`. The visual fields pass the full sanitize; `reference` passes the deterministic rules only on a cleared file and is discarded otherwise.
+- **Constraint:** the name hint is never stored, logged, shown or part of a name (P-2's one exception, CLAUDE.md's hard rule). The adult prompt stays neutral (R-CAP-2). Synthetic figures only in public results.
+- **Implements:** R-CAP-1, R-CAP-2, R-CAP-3, R-CAP-4, R-CAP-5, R-SAN-10, CAP-001.D1, P-2.
+
+## CAP-005 — Confirmed reading
+
+- **CAP-005.D1 — a new prompt version** (lead, provisional): `caption_*_v3`; v2 and its recordings stay, served by a regression replay, as CAP-004.1.5 did for v1.
+- **CAP-005.D2 — the hint's slot** (lead, provisional): the hint replaces `original_sanitized` in the user message that carries it today, and nowhere else. The client never learns whether the text is the hint or the sanitized name.
+- **CAP-005.D3 — logging** (lead): the new fields' redactions go to `sanitize_log` as `caption:colors`, `caption:clothing`, `caption:setting` and `caption:reference` (migration `0011`, SAN-010.2); hashes only, as R-SAN-6.
+- **CAP-005.D4 — `naming.fictional_names: false`** turns off the hint and the `reference` exception; `reference` is then discarded like on a file that isn't cleared.
+- **CAP-005.D5 — `reference` in the schema** (lead, on #352, provisional): a required string where `""` means none; the client turns it into None.
+- **CAP-005.D6 — the visual fields' checks** (lead, on #352, provisional; narrowed by D9): the generic-alone rule is measured in the eval, not enforced; `colors` is cut to its first 3 words.
+- **CAP-005.D7 — `reference` wording** (lead, on #352, provisional; for the human): `reference` holds only a name the model recognizes as an existing fictional character, franchise or artwork, never a person's name, and stays empty for an unfamiliar word even in the hint. The synthetic eval's coined hint reached `reference` 10/10 before, then safe 0/10 and adult 3/10 after two wording passes; the rest is accepted under DOC-027.D5 and flagged to the human.
+- **CAP-005.D8 — the hint fails closed** (lead, on #353, provisional): if the deterministic pass changes the original stem at all, the row is treated as not cleared for that call (`original_sanitized` is sent, `reference` dropped); no log row is written for the hint pass.
+- **CAP-005.D9 — empty visual fields** (lead, on #352, provisional; for the human): the three keys are required, but any value may be `""`, so a picture with no figure or object never loses its whole caption. The prompts ask for the main object, shape or pattern when there's no outfit.
+- **CAP-005.D10 — the subject is never empty** (lead, on #352, provisional): both v3 prompts say so (a plain picture gets its main colour, shape or pattern), and the client falls back to `colors` (at most 3 words) when `subject` still comes back empty; both empty still fails.
+
+## CAP-005 — Tasks
+
+- [x] CAP-005.1 — `caption_safe_v3` and `caption_nsfw_v3` with `colors`, `clothing`, `setting` and `reference`; the client on v3; v2 replay; an `eval/` run; the `gpu` tier · #352 · ML · acceptance: `tests/unit/models/test_vlm_caption.py` · merged in PR #362 (head `5d9e7fc`)
+- [x] CAP-005.2 — The caption node: the in-memory name hint on a cleared file, the new fields' sanitize, `reference` per clearing, `naming.fictional_names` · #353 · Pipeline · acceptance: `tests/db/graph/test_caption_node.py` · depends on SAN-010.3, CAP-005.1 · `1cf65b1`, `2ced1bf` · merged in PR #364
+
+## CAP-005 — Results
+
+- **Lead, at merge (CAP-005.1, PR #362, 2026-12-16):** Reviewer APPROVE (full, at `5d9e7fc`), Privacy PASS. Synthetic eval (10 drawn figures, seed 4104): traits kept in every subject, colors and clothing match the drawings, no visual field is generic alone, no hint word in a visual field, no invented reference without a hint; with a coined hint, `reference` took it safe 0/10 and adult 3/10 after two wording passes (accepted, CAP-005.D7). Two gpu-scenario failures shaped D9 and D10 before merge. The lead allowed test-only edits to three Pipeline test files and a one-line reshape of `scripts/gate_5.py`'s caption replay to the v3 schema (no criterion or seeded-field change). Note: the client detects v3 by the schema's `colors` key.
+
+- **Lead, at merge (CAP-005.2, PR #364, 2026-12-17):** Reviewer APPROVE (full, at `2ced1bf`), Privacy PASS. The original stem is built in `name_hint()` with literal and regex rules only, held in one local for the local caption call and deleted; any change by those rules means no hint and `reference` dropped (CAP-005.D8). The leak test pins the stem's absence from `files`, `sanitize_log`, logs, exceptions and reprs. The WIP commit `0254962` stays in history (task ID, completed by `2ced1bf`). Residual by design (DOC-027.D5): the model may echo stem words into `reference`. CAP-005 is done.
+

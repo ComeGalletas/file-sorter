@@ -1,7 +1,7 @@
 # Naming — journal
 
 **ID:** NAME-001 (+ NAME-002, CLI-010) · **Systems:** NAME (+ PIPE, CLI, SAN, FOP, DB) · **Type:** feature ·
-**Status:** proposed (M5 G0) · **Milestone:** m5 ·
+**Status:** done (M5: NAME-001 to NAME-009) · **Milestone:** m5 ·
 **Issues:** see each Tasks section · **Branch:** per task (`office/*`)
 
 <!--
@@ -36,7 +36,7 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, real 
 - [x] NAME-001.1 — `render()`: tokens, filters, built-ins, dates, normalization, the injected sanitize re-run, the prefix and the cap · #258 · Pipeline · a test pins the `|or=` token fallback (NAME-001.D2) · acceptance: `tests/unit/naming/test_templates.py`
   - [x] NAME-001.1.1 — the parser, `Tokens` (`repr=False` text and date fields) and the six built-ins · 8a58362
   - [x] NAME-001.1.2 — `render()`: tokens, filters, dates, normalization, the injected sanitize re-run, the empty-stem fallback (NAME-001.D4), the prefix and the head-keeping cap (NAME-001.D5)
-- [x] NAME-001.2 — `unique()`: R-NAME-6 collisions, casefolded · #259 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
+- [x] NAME-001.2 — `unique()`: R-NAME-6 collisions, casefolded · #259 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py` · merged in PR #343
   - [x] NAME-001.2.1 — `unique(stem, ext, taken, *, has_seq, max_len=None)`: seq increment, `_NNN` from `_001` (NAME-001.D6), the optional head-keeping trim (NAME-001.D7) · 857924e
   - [x] NAME-001.2.2 — #269 round 1:
     - every error row carries the plant;
@@ -366,7 +366,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - [x] NAME-006.1 — `unique()`'s appended suffix starts at `_002`; `BUILTINS` drop `{seq}` from `descriptive`, `reference` and `dated` (NAME-006.D1, D4) · #338 · Pipeline · acceptance: `tests/unit/naming/test_collisions.py`
   - [x] NAME-006.1.1 — `unique()`'s appended suffix starts at `_002`; the db pins on an appended `_001` follow (NAME-006.D1) · `d8f1235`
   - [x] NAME-006.1.2 — `BUILTINS`: `descriptive`, `reference` and `dated` drop `{seq}`; the DOC-024 split tests keep a trailing-`{seq}` template (NAME-006.D4) · `42dd446`
-- [x] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1
+- [x] NAME-006.2 — Migration `0010`: the seeded built-in rows follow `BUILTINS`; the name node's tests pin the bare first name, `_002`, and a re-run that keeps its own name (NAME-006.D2, D3) · #339 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-006.1 · merged in PR #346
   - [x] NAME-006.2.1 — migration `0010`; the seed-driven pins move to the bare first name, then `_002`; the `{seq}` tests assign an explicit trailing-`{seq}` template (NAME-006.D2) · `3ed8dc1`
   - [x] NAME-006.2.2 — the name node pins a run of one name (bare, `_002`, `_003`) and a re-run that keeps its own bare name, with its control; no node change needed (NAME-006.D3) · `b98a555`
   - [x] NAME-006.2.3 — after merging NAME-007.1 (#344): its three name-node asserts that allowed a number on a first name now pin the bare name · `121e564`
@@ -464,3 +464,58 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **Reviewer / Privacy auditor:** APPROVE / PASS at `639bbb5`. The re-review of the diff since then is pending (lead).
 
 - **Lead, at merge (PR #344, 2026-12-15):** Reviewer / Privacy auditor: APPROVE (full `reviewer`, at `639bbb5`; the lead's re-review of the diff to `b32576c`) / PASS. Merged. NAME-007.D5 and D6 are on the human's confirmation list. NAME-007 is done.
+
+## NAME-008 — Requirement (lead, from DOC-027, 2026-12-15)
+
+- **Objective:** no name is a bare placeholder, every name carries at least 3 informative words, and a cleared file's fictional reference leads the default name (R-NAME-1, R-NAME-7, R-NAME-9, R-NAME-14).
+- **Details:** DOC-027.D2 to D4, D7. Placeholder words are dropped entirely; `naming.generic_words` still appear once. New tokens `{colors}`, `{clothing}`, `{setting}`. A name under `naming.min_informative_words` (3) is filled from the visual fields, then from the first `naming.original_fallback_chars` (15) normalized characters of `original_sanitized`'s stem; the fill passes the full re-check, `entity` included; a name still thin is flagged `needs_review` / `thin_name`. Not for `category-seq`, `keep-original` or `hash`. `descriptive` becomes `{reference}_{subject}_{detail|max=40}` (migration `0012`); `{reference}` is the stored caption reference on a cleared file, empty otherwise, and only the deterministic rules check its words (R-SAN-7).
+- **Constraint:** fill words never get the `entity` exception (DOC-027.D7). Synthetic coinages only. No threshold or model tag change.
+- **Implements:** R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-7, R-NAME-9, R-NAME-14, R-SAN-7, R-SAN-10.
+
+## NAME-008 — Confirmed reading
+
+- **NAME-008.D1 — where the fill goes** (lead, provisional): appended at the end of the stem, before the `nsfw_` prefix and the 120-character cap (R-NAME-8).
+- **NAME-008.D2 — `thin_name` never overrides** (lead, provisional): it is set only when `review_reason` is empty; an existing reason (`unsorted`, `nsfw_disagreement`, …) wins, and `needs_review` is true either way.
+- **NAME-008.D3 — `naming.camera_words`:** the default list is DESIGN §6's; the human can edit it in `config.yaml`.
+- **NAME-008.D4 — migration `0012`:** updates the builtin `descriptive` row by name, as `0010` did (NAME-006.D2); the downgrade restores `0010`'s text; assignments untouched.
+- **NAME-007.D5, D6 still hold:** numbers are never generic, and a drop gets one more deterministic re-check.
+- **NAME-008.D5 — the fill's unit** (lead, on #354, provisional): the fill appends each whole visual field minus the words the name already holds, then counts, so a field such as `white_kimono` stays together; the original-name fallback also skips held words, after the cut.
+- **NAME-008.D7 — `fictional_names: false`** (lead, on #355, provisional): every row is treated as not cleared, so `{reference}` renders empty.
+- **NAME-008.D8 — a mid-text `{reference}`** (lead, on #355, provisional): takes the full path with no exception, failing closed like a mid-name `{seq}` (PR #329).
+- **NAME-008.D9 — `|or=` fallbacks** (lead, on #355, provisional): the exception follows the value, not the field.
+- **NAME-008.D10 — the thin recount** (lead, on #355, provisional): informative words are recounted on the final stem (after the cap and the suffix re-check, without `nsfw_` and the extension), replacing the render's flag, for filled templates only.
+- **NAME-008.D6 — the no-fill exemption** (lead, on #354, provisional): keyed by the resolved template name (`category-seq`, `keep-original`, `hash`), so an edit to those rows' stored text doesn't turn the fill on.
+- **Config keys:** CAP-005.2 adds `naming.fictional_names`; NAME-008.1 adds `min_informative_words`, `original_fallback_chars` and `camera_words`.
+
+## NAME-008 — Tasks
+
+- [x] NAME-008.1 — Placeholders dropped (R-NAME-9 as amended); the R-NAME-14 fill with `{colors}`, `{clothing}`, `{setting}`, the config keys and `thin_name` · #354 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · needs SAN-010.2 for `thin_name`; the fill works end to end once CAP-005.2 stores the visual fields · `3833282`, `04ad178`, `31a7a74`, NAME-008.1.4 · merged in PR #360 (head `7eb334d`)
+- [x] NAME-008.2 — `{reference}` in names: `BUILTINS` and migration `0012` for `descriptive`, `{reference}` from a cleared file's caption, the R-SAN-7 exception, `naming.fictional_names` · #355 · Pipeline · acceptance: `tests/db/ledger/test_templates_migration.py` · depends on NAME-008.1, SAN-010.3, CAP-005.2 · plus the thin recount on the final stem (reviewer on #360) · NAME-008.2.1 to .4, head `c3fb211` · merged in PR #365
+
+## NAME-008 — Results
+
+- **Lead, at merge (NAME-008.1, PR #360, 2026-12-15):** Reviewer APPROVE (full, at `7eb334d`), Privacy PASS. DONE_WITH_CONCERNS (low): `thin` is counted before the 120-character cap and the suffix re-check, so a name can be thinner than flagged, never unsafe; the recount on the final stem is added to NAME-008.2 (#355). The fill reads only `original_sanitized`, with the full `entity` re-check (DOC-027.D7). An emptied stem now falls back to the short hash instead of the unchecked text.
+
+- **Lead, at merge (NAME-008.2, PR #365, 2026-12-17):** Reviewer APPROVE (full, at `c3fb211`), Privacy PASS. Migration `0012` sets the builtin `descriptive` to `{reference}_{subject}_{detail|max=40}`; a new "kept" run kind carries a cleared file's reference past the `entity` model while the deterministic rules still run over the whole stem; fill words stay file-derived (DOC-027.D7); `thin` is recounted on the final stem. Follow-up proposed by the desk: `templates preview` never shows `{reference}` (a CLI item, for later). NAME-008 is done.
+
+## NAME-009 — Requirement (lead, from the human's ruling on #356, 2026-12-18)
+
+- **Objective:** the words the R-NAME-14 fill appends survive the `entity` re-check unless each one is an entity on its own, so a thin name can be filled from its visual fields (R-NAME-14).
+- **Details:** the fill joins the file-derived block, and the re-check sends that whole block to the `entity` model in one call. A live check of the model on synthetic strings only (method and table on #356) shows the mechanism: a block such as `zorp_quib_teal` can be tagged as one span, so the fill word `teal` is removed with it. The human chose to check each fill word alone, with the full `entity` rule, one word per detector call; a tagged word is dropped and the others stay (DOC-029).
+- **Constraint:** no exception for fill words (R-NAME-14.3, DOC-027.D7). Only the call granularity changes. `literal` and `regex` still run first, R-NAME-9 runs again, and a name still short keeps `thin_name`. No threshold, label or model tag changes. Synthetic strings only in tests and recordings.
+- **Implements:** R-NAME-5, R-NAME-9, R-NAME-14, R-SAN-7.
+
+## NAME-009 — Confirmed reading
+
+- **NAME-009.D1 — the fill is checked one word per call** (the human, 2026-12-18, relayed by the human's session; DOC-029; the method is on #356). Every word R-NAME-14 appends gets its own `entity` call, with the labels as configured and no exception. A tagged word is dropped and the others stay. The rest of the stem is checked as before. DOC-027.D7 still holds: only the call granularity changes. The known cost: a fill word the model tags on its own is still dropped. The second known cost, accepted by the human (2026-12-18; DOC-029.D2, DESIGN §13 C-36): a multi-word name split across fill words, or across the join with the name's own words, is checked only word by word. The original-name words come from `original_sanitized` and the visual words from sanitized caption fields, both already checked in full context.
+- **NAME-009.D2 — the deterministic rules still see the whole stem** (lead, provisional): after the per-word `entity` pass, `literal` and `regex` run over the final stem as one string, fill included, so no value the human listed can be assembled across the join.
+- **NAME-009.D3 — a visual field is split into words for the check** (lead, provisional): NAME-008.D5's whole-field unit still decides what is appended, but each of its words is checked alone. `white_kimono` can therefore become `white` if `kimono` is tagged.
+- **NAME-009.D4 — the extra calls** (lead, provisional): at most one call per fill word, on thin rows only, through the existing detector and its batching, if any. Nothing else changes.
+
+## NAME-009 — Tasks
+
+- [x] NAME-009.1 — Check the R-NAME-14 fill one word per `entity` call · #367 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the joined-span behaviour (a fake detector that tags any multi-word span, as in case (b) of the table on #356) · then TST-020.1's gate re-run (#356) · NAME-009.1.1 `17d58c8` · merged in PR #369
+
+## NAME-009 — Results
+
+- **Lead, at merge (NAME-009.1, PR #369, 2026-12-18):** Reviewer APPROVE (full, at `17d58c8`), Privacy PASS. Pre-push: 3965 passed, 75 deselected; acceptance `test_templates.py` 173 passed. Each fill word goes to the full sanitize alone, the file-derived block keeps its check, `literal`/`regex` run over the joined final stem, and R-NAME-9 and the thin count follow as before. With no deterministic rules passed, the fill keeps the joined check, which fails closed (Q1). `sanitize` answers are cached by exact text within one `render_name` call only (Q2). The regression test uses a fake that tags any multi-word span and fails on the joined code. Status DONE. NAME-009 is done.

@@ -19,7 +19,17 @@ import caption_eval as ce  # noqa: E402
 from classifier.models import vlm_caption as caption_module  # noqa: E402
 from classifier.models.ollama import OllamaClient  # noqa: E402
 
-GOOD = {"subject": "red square", "detail": "flat", "caption": "A red square.", "tags": ["red"]}
+GOOD = {
+    "subject": "red square",
+    "detail": "flat",
+    "caption": "A red square.",
+    "tags": ["red"],
+    # CAP-005.1: v3 asks for the visual fields; v1 and v2 ignore them.
+    "colors": "red",
+    "clothing": "square",
+    "setting": "plain backdrop",
+    "reference": "",
+}
 
 
 def scripted(*answers: dict | httpx.Response) -> OllamaClient:
@@ -45,7 +55,7 @@ def test_pictures_are_pinned_and_cover_each_kind() -> None:
 
 
 def test_an_answered_call_reports_a_failed_first_attempt() -> None:
-    client = scripted(GOOD | {"subject": ""}, GOOD)
+    client = scripted(GOOD | {"subject": "", "colors": ""}, GOOD)  # CAP-005.D10: no fallback
     ok, codes, words = ce.run_one(client, "m", ce.build_pictures()[0].image, None)
     assert (ok, codes, words) == (True, ("subject_empty",), 2)
 
@@ -116,21 +126,56 @@ def test_the_version_switch_restores_the_prompts() -> None:
     assert caption_module.CAPTION_PROMPTS == original
 
 
-def test_traits_prints_counts_and_no_subject_text(
+def test_traits_prints_counts_and_no_field_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    first = ce.build_figures(count=1)[0]  # its drawn colours make "colors match" count once
     monkeypatch.setenv("PROMPTS_LOCAL", "off")
     monkeypatch.setattr(
         ce, "build_figures", lambda seed, build=ce.build_figures: build(seed, count=2)
     )
     plant = "plorvat"
-    answers = [GOOD | {"subject": f"{plant} hair"}, GOOD | {"subject": f"{plant} person"}] * 4
-    ce.traits(scripted(*answers), "m", ce.TRAITS_SEED)
+    one = GOOD | {
+        "subject": f"{plant} hair",
+        "colors": f"{first.hair} {first.eyes}",
+        "clothing": f"{plant} dress",
+        "setting": "plain background",
+        "reference": "",
+    }
+    two = GOOD | {
+        "subject": f"{plant} person",
+        "colors": "teal",
+        "clothing": "Zorblax cape",
+        "setting": f"{plant} garden",
+        "reference": "Zorblax",
+    }
+    calls = len(ce.TRAIT_VERSIONS) * 2 * 2  # versions x branches x hint settings
+    ce.traits(scripted(*[one, two] * calls), "m", ce.TRAITS_SEED)
     out = capsys.readouterr().out
-    assert plant not in out
-    for version in ce.TRAIT_VERSIONS:
-        for branch in ("safe", "nsfw"):
-            assert f"{version} {branch}: trait 1, generic 1, other 0, unanswered 0" in out
+    assert plant not in out and "Zorblax" not in out
+    visual = (
+        "colors empty 0, clothing empty 0, setting empty 0, "
+        "colors generic 0, clothing generic 0, setting generic 0, colors match 1, "
+        "clothing match 2, reference 1, hint in visual 1, "
+        "hint in reference 1, reference in subject 0"
+    )
+    for branch in ("safe", "nsfw"):
+        for hint in ("none", "coined"):
+            v2 = f"v2 {branch} hint {hint}: trait 1, generic 1, other 0, unanswered 0"
+            assert v2 + "\n" in out  # v2 asks for no visual fields
+            v3 = f"v3 {branch} hint {hint}: trait 1, generic 1, other 0, unanswered 0; {visual}"
+            assert v3 in out
+
+
+def test_visual_tally_flags_a_reference_in_the_subject() -> None:
+    figure = ce.build_figures(count=1)[0]
+    answer = caption_module.CaptionAnswer(
+        "zorblax hair", "d", "c", (), "caption_safe_v3", "teal", "a coat", "image", "Zorblax"
+    )
+    tally = ce.visual_tally(answer, figure)
+    assert tally["reference in subject"] == 1 and tally["setting generic"] == 1
+    assert tally["colors generic"] == 0 and tally["clothing generic"] == 0
+    assert tally["hint in visual"] == 0 and tally["hint in reference"] == 1
 
 
 def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,3 +191,27 @@ def test_traits_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(caption_module, "vlm_caption", overridden)
     with pytest.raises(SystemExit, match="PROMPTS_LOCAL=off"):
         ce.traits(scripted(GOOD), "m", ce.TRAITS_SEED)
+
+
+@pytest.mark.parametrize(
+    ("value", "generic"),
+    [
+        ("background", True),
+        ("the background", True),
+        ("a person", True),
+        ("plain background", False),  # R-CAP-5's own example of a setting
+        ("night sky", False),
+        ("teal gold", False),
+        ("", False),
+    ],
+)
+def test_generic_alone(value: str, generic: bool) -> None:
+    assert ce.generic_alone(value) is generic
+
+
+def test_visual_tally_counts_an_empty_field() -> None:
+    figure = ce.build_figures(count=1)[0]
+    answer = caption_module.CaptionAnswer("d", "d", "c", (), "caption_safe_v3", "teal", "", "sky")
+    tally = ce.visual_tally(answer, figure)
+    assert tally["clothing empty"] == 1 and tally["colors empty"] == 0
+    assert tally["clothing generic"] == 0  # an empty field is not a generic word

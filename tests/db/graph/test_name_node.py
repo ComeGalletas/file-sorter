@@ -981,12 +981,161 @@ def test_a_user_template_is_filled(
 def test_the_fill_reaches_the_entity_model_and_a_redacted_word_is_dropped(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
-    # DOC-027.D7: the fill gets the full re-check, entity included, with no exception.
+    # DOC-027.D7: the fill gets the full re-check, entity included, with no exception, one
+    # word per call (NAME-009.D1).
     config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
     h = _add(db, 78, caption=_visual_caption("zorp", clothing="zhyndel hat"))
-    fake = FakeEntityOllama({"zorp_zhyndel_hat": "zhyndel"})
+    fake = FakeEntityOllama({"zhyndel": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1, thin=1)
     # The field brought the count to 3 before the check, so the original name wasn't used.
-    assert fake.stems == ["zorp", "zorp_zhyndel_hat"]
+    assert fake.stems == ["zorp", "zhyndel", "hat"]
     assert _row(db, h)["proposed_path"].endswith("/zorp_hat.png")  # one attempt: kept thin
+    assert _review(db, h) == (True, "thin_name")
+
+
+class _AnyJoinedSpan(dict):
+    """Every stem of two or more words is one PERSON span; no single word is one."""
+
+    def __contains__(self, stem: object) -> bool:
+        return isinstance(stem, str) and "_" in stem.strip("_")
+
+    def __getitem__(self, stem: str) -> str:
+        return stem
+
+
+def test_a_thin_rows_colours_survive_a_model_that_tags_any_joined_span(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # NAME-009.D1, the regression: case (b) of #356's table. Joined to the block, the fill was
+    # tagged whole and removed; each word alone, the colours stay.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
+    h = _add(db, 93, caption=_visual_caption("zorp", colors="teal gold"))
+    fake = FakeEntityOllama(_AnyJoinedSpan())
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert fake.stems == ["zorp", "teal", "gold"]
+    assert _row(db, h)["proposed_path"].endswith("/zorp_teal_gold.png")
+    assert _review(db, h) == (False, None)
+
+
+# --- NAME-008.2.3: a cleared file's {reference} in the name (R-NAME-7, R-SAN-7, R-SAN-10) -----
+
+REFERENCE_STEM = "qorvex_zhyndel_beside_a_quarbish"  # what the entity model would see whole
+
+
+def _referenced(subject: str = "Zhyndel", detail: str = "beside a quarbish", **more: str) -> dict:
+    return {**_caption(subject, detail), "reference": "Qorvex", **more}
+
+
+def _clear(db: psycopg.Connection, source_hash: str, **facts: object) -> None:
+    """The privacy facts `cleared()` passes (R-SAN-10), with `facts` overriding them."""
+    values: dict[str, object] = {"real_face": "none", "personal_data": False, **facts}
+    db.execute(
+        "update files set real_face = %(real_face)s, personal_data = %(personal_data)s,"
+        " has_sensitive_text = %(sensitive)s where source_hash = %(hash)s",
+        {**values, "sensitive": values.get("has_sensitive_text"), "hash": source_hash},
+    )
+
+
+def test_a_cleared_files_reference_skips_the_entity_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 80, caption=_referenced())
+    _clear(db, h)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel", REFERENCE_STEM: "qorvex"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["template"] == "descriptive"
+    assert _row(db, h)["proposed_path"].endswith("/qorvex_beside_a_quarbish.png")
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]  # the reference never reached it
+
+
+def test_the_deterministic_rules_still_check_a_cleared_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The fixture's literal rule redacts `glorm_002`; a reference that holds it loses it, and
+    # R-NAME-9 then drops the rule's placeholder word (`hushed`).
+    h = _add(db, 81, caption={**_caption("Zhyndel", ""), "reference": "glorm 002"})
+    _clear(db, h)
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel.png")
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        pytest.param({"real_face": None}, id="never-checked"),
+        pytest.param({"real_face": "real"}, id="real-face"),
+        pytest.param({"real_face": "identifiable"}, id="identifiable-face"),
+        pytest.param({"personal_data": True}, id="personal-data"),
+        pytest.param({"personal_data": None}, id="personal-data-unknown"),
+        pytest.param({"has_sensitive_text": True}, id="sensitive-text"),
+    ],
+)
+def test_a_file_that_isnt_cleared_renders_no_reference(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    tmp_path: Path,
+    facts: dict[str, object],
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 82, caption=_referenced())
+    _clear(db, h, **facts)
+    fake = FakeEntityOllama({"zhyndel_beside_a_quarbish": "zhyndel"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/beside_a_quarbish.png")
+    assert fake.stems == ["zhyndel_beside_a_quarbish"]
+
+
+def test_fictional_names_off_renders_no_reference(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # NAME-008.D7: `false` treats every row as not cleared, as the caption node does.
+    naming = config.naming.model_copy(update=dict(fictional_names=False))
+    config = config.model_copy(update=dict(naming=naming))
+    h = _add(db, 83, caption=_referenced())
+    _clear(db, h)
+    assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith("/zhyndel_beside_a_quarbish.png")
+
+
+def test_a_fill_word_beside_a_cleared_reference_still_gets_the_entity_model(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # DOC-027.D7: the exception is the reference's only; the fill is checked in full.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
+    h = _add(db, 84, caption=_referenced("zorp", "", colors="teal gold"))
+    _clear(db, h)
+    fake = FakeEntityOllama({"teal": "teal"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert fake.stems == ["zorp", "teal", "gold"]  # one fill word per call (NAME-009.D1)
+    assert _row(db, h)["proposed_path"].endswith("/qorvex_zorp_gold.png")
+    assert _review(db, h) == (False, None)  # qorvex, zorp, gold: three words
+
+
+# --- NAME-008.2.4: thin counted on the final name (NAME-008.D10; #360's review) ----------------
+
+
+def test_a_word_the_suffix_recheck_drops_makes_the_row_thin(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # The fill brings both rows to "zorp_teal_glorm" (three words). The second gets "_002",
+    # the literal rule hides "glorm_002", and R-NAME-9 drops the placeholder: "zorp_teal",
+    # two words. The render counted three; the final name has two, so it is flagged.
+    caption = _visual_caption("zorp", colors="teal glorm")
+    first, second = _add(db, 90, caption=caption), _add(db, 91, caption=caption)
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=2, thin=1)
+    assert _row(db, first)["proposed_path"].endswith("/zorp_teal_glorm.png")
+    assert _review(db, first) == (False, None)
+    assert _row(db, second)["proposed_path"].endswith("/zorp_teal.png")
+    assert _review(db, second) == (True, "thin_name")
+
+
+def test_the_nsfw_prefix_never_counts_as_a_word(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    h = _add(db, 92, caption=_visual_caption("zorp", colors="teal"), branch="nsfw")
+    db.execute("update files set original_sanitized = '0042' where source_hash = %s", (h,))
+    assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1, adult=1, thin=1)
+    assert _row(db, h)["proposed_path"].endswith("/nsfw_zorp_teal_0042.png")
     assert _review(db, h) == (True, "thin_name")

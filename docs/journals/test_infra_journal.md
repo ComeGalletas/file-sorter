@@ -1011,3 +1011,21 @@ references or host paths here. Use hashes.
 - **Status:** DONE once the Reviewer and Privacy auditor verdicts are in.
 - **Self-rating:** 9/10, proud: yes. The gap: the flake was reproduced on an idle box, not under the pre-push load that showed it, so the 5 s bound is a judgment, not a measurement under load.
 - **Lead, at merge (PR #334, 2026-12-12):** Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged. TST-019 is done.
+
+## TST-020 — Requirement (lead, from DOC-027, 2026-12-15)
+
+- **Objective:** gate 5's synthetic draw exercises the DOC-027 paths, so its 0-residual criterion still means something after them.
+- **Details:** the draw adds thin names the fill completes (from the visual fields and from `original_sanitized`), cleared rows with a `{reference}`, and seeded `literal` and `regex` values placed in the reference, the visual fields and the original name.
+- **Constraint:** the §11 criterion is unchanged (0 sensitive values in 500 names). Synthetic only; the public output stays TST-016.D1's verdict and synthetic count.
+- **Implements:** DESIGN §11 (gate 5), R-SAN-10, R-NAME-14.
+
+## TST-020 — Confirmed reading
+
+- **TST-020.D2 — the draw as applied** (lead, on #356, provisional): no `entity`-class value is planted in a cleared row's reference, so every seeded value in the draw counts and nothing is excluded. Blocked rows get gate-only `sanitize_log` path redactions so `cleared()` refuses them, and a coverage proof makes a run that missed a path fail with fixed text instead of passing.
+- **TST-020.D1 — what "sensitive values" covers** (lead, provisional; the reviewer's point on PR #348): every seeded `literal` and `regex` value anywhere in the name counts. An `entity`-class name in a cleared file's `{reference}` is outside the count: the human accepted that fail-open (R-SAN-10, DOC-027.D5).
+
+## TST-020 — Tasks
+
+- [ ] TST-020.1 — Gate 5's synthetic draw covers the fill and cleared-file references · #356 · QA · acceptance: `scripts/gate_5.py` · depends on NAME-008.2
+
+## TST-020 — Results

@@ -23,6 +23,7 @@ from classifier.naming.templates import (
     TemplateError,
     Tokens,
     _original_head,
+    is_thin,
     normalize,
     parse,
     render,
@@ -68,7 +69,7 @@ def test_every_builtin_parses() -> None:
 
 def test_builtins_match_the_decisions() -> None:
     # NAME-001.D1 and NAME-001.D2, as amended by DOC-026.D2 (NAME-006.D4), exactly.
-    assert BUILTINS["descriptive"] == "{subject}_{detail|max=40}"
+    assert BUILTINS["descriptive"] == "{reference}_{subject}_{detail|max=40}"
     assert BUILTINS["reference"] == "{reference|or={subject}}"
     assert BUILTINS["dated"] == "{date}_{subject}"
     assert BUILTINS["category-seq"] == "{category}_{seq:4}"
@@ -82,12 +83,14 @@ def test_only_category_seq_numbers_every_file() -> None:
     assert numbered == {"category-seq"}
 
 
-def test_builtins_that_use_reference_declare_a_fallback() -> None:
-    # R-NAME-7: until M6, a built-in using {reference} must declare an `|or=` fallback.
+def test_builtins_that_use_reference_declare_a_fallback_or_render_without_it() -> None:
+    # R-NAME-7: a built-in using {reference} declares an `|or=` fallback, or lets it render
+    # nothing (`descriptive`, DOC-027.D4): then another field still names the file.
     for template in BUILTINS.values():
-        for part in parse(template).parts:
-            if isinstance(part, Field) and part.ref.name == "reference":
-                assert any(f.kind == "or" for f in part.filters)
+        fields = [part for part in parse(template).parts if isinstance(part, Field)]
+        for part in fields:
+            if part.ref.name == "reference" and not any(f.kind == "or" for f in part.filters):
+                assert any(other.ref.name != "reference" for other in fields)
 
 
 @pytest.mark.parametrize(
@@ -234,6 +237,18 @@ def go(template: str, row: Tokens | None = None, **config: object) -> str:
 
 def test_descriptive() -> None:
     assert go(BUILTINS["descriptive"]) == "zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_descriptive_leads_with_the_reference() -> None:
+    # DOC-027.D4 (NAME-008.2): {reference} first; empty, it renders nothing and the separators
+    # collapse (test_descriptive above).
+    row = tokens(reference="Qorvex Plimmerland")
+    assert go(BUILTINS["descriptive"], row) == (
+        "qorvex_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+    )
+    assert go(BUILTINS["descriptive"], tokens(reference="  ")) == (
+        "zhyndel_vorp_a_plimmer_beside_the_krandle"
+    )
 
 
 def test_descriptive_caps_detail_at_40() -> None:
@@ -458,10 +473,10 @@ def test_a_seq_with_no_separator_stays_joined() -> None:
 
 def test_an_or_fallback_to_seq_is_generated_and_an_unused_one_is_not() -> None:
     full = Recorder()
-    assert split("{reference|or={seq:3}}", tokens(reference=""), full, Recorder()) == "001"
+    assert split("{topic|or={seq:3}}", tokens(topic=None), full, Recorder()) == "001"
     assert full.seen == []  # nothing file-derived to check
     full = Recorder()
-    out = split("{reference|or={seq:3}}", tokens(reference="Thexil 42"), full, Recorder())
+    out = split("{topic|or={seq:3}}", tokens(topic="Thexil 42"), full, Recorder())
     assert out == "thexil_42"
     assert full.seen == ["thexil_42"]  # the token's own digits are file-derived
 
@@ -822,10 +837,11 @@ def test_the_original_head(original: str, ext: str, head: str) -> None:
 
 def test_the_fill_gets_the_full_recheck() -> None:
     # DOC-027.D7: the appended words are file-derived text; the full rules (the entity model
-    # included) see them, and a word they redact is dropped as a placeholder (R-NAME-9).
+    # included) see them, one word per call (NAME-009.D1), and a word they redact is dropped as
+    # a placeholder (R-NAME-9). The base block isn't sent again (NAME-009.D1, Q2).
     full = Recorder({"krandle": "[PERSON]"})
     out = filled("zorp", colors="teal", clothing="krandle hat", full=full)
-    assert full.seen == ["zorp", "zorp_teal_krandle_hat"]
+    assert full.seen == ["zorp", "teal", "krandle", "hat"]
     assert out == Rendered("zorp_teal_hat", thin=False)
 
 
@@ -857,7 +873,7 @@ def test_the_fill_goes_before_a_trailing_seq() -> None:
         deterministic=deterministic,
     )
     assert out.stem == "zorp_teal_gold_001"
-    assert full.seen == ["zorp", "zorp_teal_gold"]
+    assert full.seen == ["zorp", "teal", "gold"]  # one fill word per call (NAME-009.D1)
     assert deterministic.seen == ["zorp_001", "zorp_teal_gold_001"]
     joined = filled("zorp", template="{subject}{seq:3}", seq=1, colors="teal gold")
     assert joined.stem == "zorp_teal_gold001"  # the template's own join is kept
@@ -894,3 +910,241 @@ def test_render_is_render_name_without_the_fill() -> None:
     args = dict(config=naming(), sanitize=keep, placeholder_words=PLACEHOLDERS)
     assert render("{subject}_{detail}", row, **args) == "zorp"
     assert render_name("{subject}_{detail}", row, **args, fill=True).stem == "zorp_teal_gold"
+
+
+# --- NAME-008.2.2: a cleared file's {reference} skips the entity model (R-SAN-7, R-SAN-10) --
+# The caller sets `reference` only on a cleared file (NAME-008.2.3); here it is just a token.
+# `full` stands for every rule (entity included), `deterministic` for the literal and regex
+# rules only.
+
+
+def test_the_reference_is_kept_out_of_the_full_rules() -> None:
+    full, deterministic = Recorder({"qorvex": "[person]"}), Recorder()
+    row = tokens(reference="Qorvex Plimmerland")
+    out = split(BUILTINS["descriptive"], row, full, deterministic)
+    assert out == "qorvex_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+    assert full.seen == ["zhyndel_vorp_a_plimmer_beside_the_krandle"]  # one call, no reference
+    assert deterministic.seen == [out]  # the whole stem, reference included
+
+
+def test_the_deterministic_rules_still_check_the_reference() -> None:
+    out = split(
+        BUILTINS["descriptive"],
+        tokens(reference="Qorvex Plimmerland"),
+        Recorder(),
+        Recorder({"qorvex": "[name]"}),
+    )
+    assert out == "name_plimmerland_zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_a_reference_alone_never_reaches_the_full_rules() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    assert split("{reference}", tokens(reference="Qorvex"), full, Recorder()) == "qorvex"
+    assert full.seen == []
+
+
+def test_a_reference_and_a_trailing_seq_are_both_kept_out() -> None:
+    full, deterministic = Recorder(), Recorder()
+    out = split(
+        "{reference}_{subject}_{seq:3}", tokens(reference="Qorvex", seq=4), full, deterministic
+    )
+    assert out == "qorvex_zhyndel_vorp_004"
+    assert full.seen == ["zhyndel_vorp"]
+    assert deterministic.seen == [out]
+
+
+def test_a_reference_after_the_text_is_kept_out() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    out = split("{subject}_{reference}", tokens(reference="Qorvex"), full, Recorder())
+    assert out == "zhyndel_vorp_qorvex"
+    assert full.seen == ["zhyndel_vorp"]
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param("{subject}_{reference}_{detail}", id="reference-inside-the-text"),
+        pytest.param("{reference}_{seq}_{subject}", id="number-before-the-text"),
+    ],
+)
+def test_a_split_text_takes_the_full_path(template: str) -> None:
+    # NAME-008.D8: the entity model sees the file-derived text whole or sees everything.
+    full = Recorder({"qorvex": "[person]"})
+    out = split(template, tokens(reference="Qorvex"), full, Recorder())
+    assert "qorvex" not in out and "person" in out
+    assert len(full.seen) == 1 and "qorvex" in full.seen[0]
+
+
+def test_without_deterministic_rules_the_reference_gets_every_rule() -> None:
+    full = Recorder({"qorvex": "[person]"})
+    out = render(
+        BUILTINS["descriptive"], tokens(reference="Qorvex"), config=naming(), sanitize=full
+    )
+    assert out == "person_zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+def test_the_exception_follows_the_value_not_the_field() -> None:
+    # NAME-008.D9: a fallback to {subject} gets every rule; a fallback to {reference} doesn't.
+    full = Recorder({"zhyndel": "[person]"})
+    assert split("{reference|or={subject}}", tokens(reference=""), full, Recorder()) == (
+        "person_vorp"
+    )
+    full = Recorder({"qorvex": "[person]"})
+    row = tokens(subject="", reference="Qorvex")
+    assert split("{subject|or={reference}}_{detail}", row, full, Recorder()) == (
+        "qorvex_a_plimmer_beside_the_krandle"
+    )
+    assert full.seen == ["a_plimmer_beside_the_krandle"]
+
+
+def test_an_empty_reference_changes_nothing() -> None:
+    full = Recorder()
+    out = split(BUILTINS["descriptive"], tokens(reference=""), full, Recorder())
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle"
+    assert full.seen == [out]
+
+
+def test_the_fill_gets_every_rule_beside_a_kept_reference() -> None:
+    # DOC-027.D7: the fill is file-derived; only the reference is kept out.
+    full = Recorder({"teal": "[person]"})
+    got = filled(
+        "zhyndel",
+        template=BUILTINS["descriptive"],
+        reference="Qorvex",
+        colors="teal gold",
+        full=full,
+    )
+    assert got.stem == "qorvex_zhyndel_gold"
+    assert full.seen == ["zhyndel", "teal", "gold"]  # the fill one word per call (NAME-009.D1)
+    assert all("qorvex" not in seen for seen in full.seen)
+
+
+def test_the_fill_goes_before_a_trailing_seq_after_a_reference() -> None:
+    full = Recorder()
+    got = filled(
+        "",
+        template="{reference}_{subject}_{seq:3}",
+        reference="Qorvex",
+        colors="teal gold",
+        full=full,
+    )
+    assert got.stem == "qorvex_teal_gold_001"
+    assert full.seen == ["teal", "gold"]
+
+
+def test_a_fill_word_the_reference_holds_is_not_added() -> None:
+    got = filled(
+        "zhyndel", template=BUILTINS["descriptive"], reference="Qorvex", colors="qorvex teal"
+    )
+    assert got.stem == "qorvex_zhyndel_teal"
+
+
+# --- NAME-008.2.4: thin counted on the final stem (R-NAME-14, NAME-008.D10) ------------------
+
+
+@pytest.mark.parametrize(
+    ("stem", "nsfw", "thin"),
+    [
+        pytest.param("zorp_teal_gold", False, False, id="three-words"),
+        pytest.param("zorp_teal", False, True, id="two-words"),
+        pytest.param("zorp_teal_002", False, True, id="a-suffix-never-counts"),
+        pytest.param("nsfw_zorp_teal", True, True, id="the-prefix-never-counts"),
+        pytest.param("nsfw_zorp_teal", False, False, id="the-word-counts-on-a-safe-row"),
+        pytest.param("nsfw_zorp_teal_gold", True, False, id="three-after-the-prefix"),
+        pytest.param("zorp_person_img_photo", False, True, id="excluded-words"),
+    ],
+)
+def test_is_thin(stem: str, nsfw: bool, thin: bool) -> None:
+    config = naming(camera_words=["img", "photo"])
+    assert is_thin(stem, config=config, placeholder_words=PLACEHOLDERS, nsfw=nsfw) is thin
+
+
+def test_is_thin_is_off_with_no_minimum() -> None:
+    assert is_thin("zorp", config=naming(min_informative_words=0)) is False
+
+
+def test_is_thin_matches_render_names_count() -> None:
+    row = tokens(subject="zorp", detail="", colors="teal", original_sanitized="0042")
+    args = dict(config=naming(), sanitize=keep, placeholder_words=PLACEHOLDERS)
+    got = render_name("{subject}_{detail}", row, **args, fill=True)
+    assert (got.stem, got.thin) == ("zorp_teal_0042", True)  # the digits never count
+    assert is_thin(got.stem, config=naming(), placeholder_words=PLACEHOLDERS) is True
+
+
+# --- NAME-009.1.1: the fill checked one word per call (NAME-009.D1 to D3, DOC-029.D2) --------
+
+
+class SpanTagger(Recorder):
+    """Case (b) of #356's table, scripted: any span of two or more words is tagged whole, and
+    no single word ever is. No model."""
+
+    def __call__(self, text: str) -> str:
+        self.seen.append(text)
+        return "[PERSON]" if "_" in text.strip("_") else text
+
+
+def test_the_fill_is_never_joined_to_the_block_for_the_full_rules() -> None:
+    # The regression: joined to the block, the fill was tagged whole and removed; each word
+    # alone, the colours stay (NAME-009.D1).
+    tagger = SpanTagger()
+    out = filled("zorp", colors="teal gold", full=tagger)
+    assert out == Rendered("zorp_teal_gold", thin=False)
+    assert tagger.seen == ["zorp", "teal", "gold"]
+
+
+def test_a_fill_word_tagged_alone_is_dropped_and_the_others_stay() -> None:
+    # DOC-029.D2: replaced as usual, dropped by R-NAME-9, and thin counted after that.
+    full = Recorder({"gold": "[PERSON]"})
+    out = filled("zorp", colors="teal gold", full=full)
+    assert out == Rendered("zorp_teal", thin=True)
+    assert full.seen == ["zorp", "teal", "gold"]
+
+
+def test_a_literal_across_the_join_of_the_stem_and_the_fill_still_goes() -> None:
+    # NAME-009.D2: the literal and regex rules run over the joined stem, fill included.
+    full, deterministic = Recorder(), Recorder({"zorp_teal": "[PERSON]"})
+    out = filled("zorp", colors="teal gold", full=full, deterministic=deterministic)
+    assert out == Rendered("gold", thin=True)
+    assert "zorp_teal_gold" in deterministic.seen
+    assert "zorp_teal_gold" not in full.seen  # the full rules saw each word alone
+
+
+def test_the_fill_after_a_reference_and_before_a_seq_is_checked_per_word() -> None:
+    tagger, deterministic = SpanTagger(), Recorder()
+    out = filled(
+        "zorp",
+        template="{reference}_{subject}_{seq:3}",
+        reference="Qorvex",
+        seq=1,
+        colors="teal gold",
+        full=tagger,
+        deterministic=deterministic,
+    )
+    assert out.stem == "qorvex_zorp_teal_gold_001"
+    assert tagger.seen == ["zorp", "teal", "gold"]  # neither the reference nor the number
+    assert deterministic.seen[-1] == "qorvex_zorp_teal_gold_001"
+
+
+def test_without_the_deterministic_rules_the_fill_is_checked_joined() -> None:
+    # NAME-009.D1, Q1: the one sanitizer given must also cover a value across the join, so it
+    # sees the fill joined to the rest, as before, and fails closed.
+    tagger = SpanTagger()
+    out = filled("zorp", colors="teal gold", full=tagger, deterministic=None)
+    assert out == Rendered("0badc0de", thin=True)
+    # Then R-NAME-9's re-check after the drop, with the same sanitizer (NAME-007.D6).
+    assert tagger.seen[:2] == ["zorp", "zorp_teal_gold"]
+    assert "teal" not in tagger.seen
+
+
+def test_the_base_block_is_sent_once_per_render() -> None:
+    # NAME-009.D1, Q2: the filled pass re-checks the base block from the cache of this call.
+    full = Recorder()
+    assert filled("zorp quib", colors="teal", full=full).stem == "zorp_quib_teal"
+    assert full.seen == ["zorp_quib", "teal"]
+
+
+def test_the_cache_never_crosses_renders() -> None:
+    full = Recorder()
+    filled("zorp quib", colors="teal", full=full)
+    filled("zorp quib", colors="teal", full=full)
+    assert full.seen == ["zorp_quib", "teal", "zorp_quib", "teal"]

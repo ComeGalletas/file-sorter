@@ -46,6 +46,7 @@ naming:
   min_informative_words: 3           # a thinner name is filled from the visual fields, then the original name (R-NAME-14)
   original_fallback_chars: 15        # how much of the sanitized original name the fill may append (R-NAME-14)
   camera_words: [img, dsc, dscn, dcim, pxl, mvimg, vid, screenshot, photo, image]   # camera-style stem words, never informative (R-NAME-14)
+  fictional_names: true              # a file the privacy check clears keeps its fictional {reference} (R-SAN-10); false = off
 
 rag:
   top_k: 5

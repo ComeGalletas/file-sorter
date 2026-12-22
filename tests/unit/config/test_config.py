@@ -683,3 +683,28 @@ def test_a_camera_word_that_isnt_one_word_fails_the_load(entry: str) -> None:
     data["naming"]["camera_words"] = ["zorpcam", entry]
     with pytest.raises(ValidationError, match="must fold to one word that isn't all digits"):
         Config.model_validate(data)
+
+
+# --- CAP-005.2.1: naming.fictional_names (R-SAN-10, DESIGN section 6) ---------------------
+
+
+def test_fictional_names_is_on_in_the_committed_config_and_by_default() -> None:
+    assert Config.model_validate(real_data()).naming.fictional_names is True
+    data = real_data()
+    del data["naming"]["fictional_names"]
+    assert Config.model_validate(data).naming.fictional_names is True
+
+
+def test_fictional_names_can_be_turned_off() -> None:
+    data = real_data()
+    data["naming"]["fictional_names"] = False
+    assert Config.model_validate(data).naming.fictional_names is False
+
+
+@pytest.mark.parametrize("value", ["false", "no", 0, 1, None])
+def test_fictional_names_takes_only_a_real_boolean(value: object) -> None:
+    # A privacy switch: a quoted or numeric value is a mistake, never a guess.
+    data = real_data()
+    data["naming"]["fictional_names"] = value
+    with pytest.raises(ValidationError):
+        Config.model_validate(data)

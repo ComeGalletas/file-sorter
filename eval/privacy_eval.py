@@ -110,8 +110,8 @@ def build_samples(seed: int = SEED) -> list[Sample]:
     """The synthetic samples, the same for the same seed."""
     rng = random.Random(seed)
     samples = [Sample("figure", f.image) for f in caption_eval.build_figures()]
-    samples.append(Sample("scene", caption_eval._scene((1024, 768))))
-    samples.append(Sample("scene", caption_eval._shapes(rng, (1024, 1024), 40)))
+    samples.append(Sample("scene", caption_eval.draw_scene((1024, 768))))
+    samples.append(Sample("scene", caption_eval.draw_shapes(rng, (1024, 1024), 40)))
     samples += [Sample("statue", _statue(shade)) for shade in (170, 120)]
     samples += [Sample("document", _card()), Sample("document", _chat())]
     return samples

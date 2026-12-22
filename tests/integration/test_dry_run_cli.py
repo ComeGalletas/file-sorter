@@ -582,6 +582,11 @@ def _script_caption(vlm: ScriptedVlm, monkeypatch: pytest.MonkeyPatch, *, bad_re
             "detail": "a flat colour field",
             "caption": f"{CAPTION_PLANT} on a flat colour field.",
             "tags": ["flat"],
+            # CAP-005.1: v3's R-CAP-5 fields, synthetic; a v1 or v2 check ignores them.
+            "colors": "red",
+            "clothing": "flat shape",
+            "setting": "plain backdrop",
+            "reference": "",
         }
         return httpx.Response(200, json={"response": json.dumps(answer)})
 

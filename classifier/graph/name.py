@@ -24,6 +24,11 @@ from the caption's visual fields, then the sanitized original name, except for t
 in `NO_FILL` (NAME-008.D6). A name still thin is proposed as it is, with `needs_review` and
 `review_reason = thin_name`, unless the row already holds a reason (NAME-008.D2).
 
+R-NAME-7 and R-SAN-7's exception (NAME-008.2): `{reference}` is the stored `caption.reference`
+on a file `cleared()` passes now, with `naming.fictional_names` on, and empty otherwise. Its
+words skip the `entity` model in the re-check (the literal and regex rules still check them);
+fill words never do (DOC-027.D7).
+
 Logs carry short hashes, counts, fixed reasons and a template's *name* only (DOC-007.D1). Errors
 are fixed text, raised outside the `except` block so `__cause__` and `__context__` stay None.
 """
@@ -51,7 +56,8 @@ from classifier.models.classify_rules import CategoryRule
 from classifier.naming.collisions import CollisionError, unique
 from classifier.naming.generic import prune
 from classifier.naming.resolve import Resolved, TemplateTable, load_table, resolve
-from classifier.naming.templates import Tokens, normalize, render_name
+from classifier.naming.templates import Tokens, is_thin, normalize, render_name
+from classifier.sanitize.clearing import cleared, load_facts
 from classifier.sanitize.entity import EntityUnavailableError, entity_detector
 from classifier.sanitize.exif import MetadataStripError, is_allowed, read_tags
 from classifier.sanitize.rules import FILENAME, EntityFn, Rules, load_rules, sanitize_text
@@ -146,6 +152,7 @@ class _Caption:
     colors: str = field(default="", repr=False)
     clothing: str = field(default="", repr=False)
     setting: str = field(default="", repr=False)
+    reference: str = field(default="", repr=False)  # stored only for a cleared file (R-SAN-10)
 
 
 def _visual(raw: dict[str, object], key: str) -> str:
@@ -183,6 +190,7 @@ def _caption(raw: object) -> _Caption | None:
         _visual(raw, "colors"),
         _visual(raw, "clothing"),
         _visual(raw, "setting"),
+        _visual(raw, "reference"),  # CAP-005.2: null unless the caption node cleared the file
     )
 
 
@@ -374,14 +382,27 @@ def name(conn: psycopg.Connection, ctx: "NodeContext") -> NameResult:
     sanitize_rules = load_rules(config.sanitizer.rules_file)
     work = check_work_dir(ctx.source_root, ctx.results_root)
     folders = _Folders(ctx.results_root, _ledger_names(conn))
+    kept = _cleared(conn, rows, sanitize_rules, config)
     client = entity_client(sanitize_rules, ctx.ollama_transport)  # None when no entity rule
     try:
         # One detector for the node run (NAME-002.D9), built through SAN-001.3's factory.
         entity = None if client is None else entity_detector(config, client)
-        return _batch(conn, rows, table, rules, sanitize_rules, entity, work, folders, config)
+        return _batch(conn, rows, table, rules, sanitize_rules, entity, work, folders, config, kept)
     finally:
         if client is not None:
             client.close()
+
+
+def _cleared(
+    conn: psycopg.Connection, rows: list[_Row], rules: Rules, config: Config
+) -> frozenset[str]:
+    """The source hashes whose `{reference}` may render: `cleared()` holds now, with
+    `naming.fictional_names` on (R-NAME-7, R-SAN-10; NAME-008.D7). Asked again here, not taken
+    from the caption node, so a rule or a fact that changed since blocks the name too."""
+    if not config.naming.fictional_names:  # NAME-008.D7: off clears nothing
+        return frozenset()
+    facts = load_facts(conn, [row.source_hash for row in rows], rules)
+    return frozenset(h for h, fact in facts.items() if cleared(fact))
 
 
 def _propose(
@@ -394,9 +415,15 @@ def _propose(
     taken_at: datetime | None,
     config: Config,
     placeholder_words: frozenset[str] = frozenset(),
+    reference: str = "",
 ) -> tuple[str | None, bool]:
     """The unique final name for one row, or None when it can't be made stable, and whether
-    R-NAME-14 left it thin."""
+    R-NAME-14 left it thin.
+
+    NAME-008.D10: for a filled template, `thin` is counted again on the final stem, after the
+    cap and the collision step's suffix re-check, without the extension or the `nsfw_`
+    prefix, and replaces the render's flag. The `NO_FILL` templates are never thin.
+    """
     tokens = Tokens(
         short_hash=row.short_hash,
         branch="nsfw" if row.branch == "nsfw" else "safe",
@@ -408,6 +435,7 @@ def _propose(
         colors=caption.colors,
         clothing=caption.clothing,
         setting=caption.setting,
+        reference=reference,  # R-NAME-7: a cleared file's only; its words skip entity (R-SAN-7)
         format=row.format or "",
         topic=row.topic,
         original_sanitized=row.original or "",
@@ -415,6 +443,7 @@ def _propose(
         taken_at=taken_at,  # R-NAME-3: the kept DateTimeOriginal, else mtime
         mtime=row.mtime,
     )
+    filled = chosen.name not in NO_FILL
     # DOC-024 (NAME-005.D2): the rendered {seq} is generated, so only the deterministic rules
     # check it; the file-derived text still gets every rule (R-SAN-7).
     # R-NAME-5's order: re-check, R-NAME-9, the R-NAME-14 fill, then collisions (_final_name,
@@ -426,7 +455,7 @@ def _propose(
         sanitize=clean,
         sanitize_generated=clean_rules,
         placeholder_words=placeholder_words,  # R-NAME-9: with config.naming.generic_words
-        fill=chosen.name not in NO_FILL,  # NAME-008.D6: by the resolved template's name
+        fill=filled,  # NAME-008.D6: by the resolved template's name
     )
     ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
     final = _final_name(
@@ -440,7 +469,13 @@ def _propose(
         drop=placeholder_words,  # R-NAME-9 (DOC-027.D2)
         once=config.naming.folded_generic_words(),
     )
-    return final, rendered.thin
+    if final is None or not filled:
+        return final, False
+    stem = final[: len(final) - len(ext)] if ext else final
+    thin = is_thin(
+        stem, config=config.naming, placeholder_words=placeholder_words, nsfw=row.branch == "nsfw"
+    )
+    return final, thin
 
 
 def _batch(
@@ -453,6 +488,7 @@ def _batch(
     work: Path,
     folders: _Folders,
     config: Config,
+    kept: frozenset[str] = frozenset(),
 ) -> NameResult:
     def clean(text: str) -> str:
         return sanitize_text(text, FILENAME, sanitize_rules, entity)[0]  # R-SAN-7: all rules
@@ -499,6 +535,7 @@ def _batch(
                 _taken_at(work, row, sanitize_rules),
                 config,
                 placeholder_words,
+                caption.reference if row.source_hash in kept else "",
             )
         except EntityUnavailableError as error:  # fixed reason; act on it outside the handler (D9)
             unavailable = error.reason  # SAN-005.D2: unavailable, or cut off
