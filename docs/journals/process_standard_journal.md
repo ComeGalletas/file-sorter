@@ -799,22 +799,41 @@ Then a fresh readability check before `m5-approved`.
 - **DOC-028.D8: external AI vision is parked (R-NAME-21, P-3, Q-15).** It is a future, unscheduled milestone. `attribution.external_vision` accepts only `off`. Building it takes the human's rule change to P-3 and CLAUDE.md first. (human: "allow for an option to pass the image to an external AI ... for now just keep that option as a milestone and keep everything local")
 - **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which now also covers an author on a cleared file; and everything else that leaves the box still passes the full `entity` rule.
 
+- **The 2026-12-22 round** answers #363's review and changes D1 to D6 as follows. Where they differ, D9 to D12 win.
+- **DOC-028.D9: the review decisions** (human, 2026-12-22: "keep the other recommendations").
+  - **Storing (A):** CLAUDE.md gets a narrow exception for the local `attributions` table.
+  - **Names (B):** an author or source that isn't on the `known` or `allow` list passes the full `entity` rule. This replaces D4's exemption on cleared files, so the accepted `reference` risk (DOC-027.D5) does not extend to authors.
+  - **Lookups (C):** only a handle-shaped word, or a site plus an ID, after every rule. DOC-027.D8's withholding covers author and source words everywhere else.
+  - **Signatures (D):** the next privacy prompt stops counting signatures, watermarks, site marks and artist handles on an artwork as personal data. It also stops counting a face, which `real_face` covers; otherwise D10 would have no effect.
+  - **Precedence (E):** `block`, then `off`, then `allow` and `known`. Matching ignores case, accents and a leading `@`, and includes aliases.
+  - **Milestone (F):** all of attribution is M6. M5's approved scope is unchanged, migration `0012` stays as merged, and gate 5 seeds no author paths. A later migration adds `{author}` to `descriptive`.
+  - **Q-13:** adult files aren't looked up yet; the setting is reserved. **CAP-005.D9** is confirmed: each visual field may be empty.
+- **DOC-028.D10: real faces and the people-privacy setting (Q-12, R-SAN-10, R-SAN-11).**
+  - A real face that isn't recognizable has no effect on a name. (human, 2026-12-22: "a real face doesnt do anything")
+  - With `people.privacy: on`, the default, a recognizable face is never identified. Claude's reading of "ignored completely": the person isn't identified, and the file stays uncleared as today, so a caption model's guess can't become a name.
+  - `off` is reserved. It would allow naming from people the human added and from names already written in the file. (human: "the AI can search for who that person is or check local info about an person added to the application")
+  - Claude's limit on that: a search uses written text only, never the face, because pixels don't leave the box (P-3). How a local match works is Q-16.
+- **DOC-028.D11: choices are settings (R-CFG-2).** Sorting, moving and renaming behavior gets a named setting with a safe default, shown in the dashboard from M8. The hard rules are not settings. (human: "consider keeping it as an option, so the user can choose how they want to sort, move and rename their files")
+- **DOC-028.D12: character and author both, by default (Q-14, R-NAME-1, R-NAME-20).** `attribution.names` can make the author a fallback or turn it off. (human: "Character and author")
+
 ## DOC-028 — Plan
 
-The rule text goes in DESIGN.md: §1, §3, R-SAN-5, R-SAN-8, R-SAN-10, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-15 to R-NAME-21, §5, §6, §11, C-35, and Q-13 to Q-15. It is a human-side change, with no code.
+The rule text goes in DESIGN.md: §1, §3, R-SAN-5, R-SAN-8, R-SAN-10, R-SAN-11, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-11, R-NAME-15 to R-NAME-21, R-CFG-2, §5, §6, §11, C-35, and Q-12 to Q-16; and in CLAUDE.md's hard rules (D9). It is a human-side change, with no code.
 
-The build tasks wait for the next work session:
-- **M5:**
-  - the `attributions` table and the `attribute` node, with the file-name patterns and the metadata clues (Pipeline);
-  - the clue-pass prompt and its visual eval (ML);
-  - `naming.rules` and the new tokens (Pipeline).
-- **M6 G0:** the lookup, the `author` and `source` references, the lists and the `refs` commands.
+The lead plans the build tasks at each milestone's G0:
+- **M6:**
+  - the `attributions` table and the `attribute` node, with the file-name patterns and metadata clues; `naming.rules`, the new tokens and the `descriptive` migration; the relaxed clearing and the `people.privacy` setting (Pipeline);
+  - the clue-pass prompt with its visual eval, and `privacy_v2` with its eval (ML);
+  - the lookup, the `author` and `source` references, the lists and the `refs` commands;
+  - author and metadata values in the sanitized-name test's synthetic draw, and the local patterns file in `.gitignore` before it can exist.
 - **M7:** writing the record into copies.
+- **M8:** the settings page and the author review.
 
 ## DOC-028 — Tasks
 
 - [x] DOC-028.1 — DESIGN.md artist rules, first draft (4b9a3ef) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
-- [x] DOC-028.2 — attribution rewrite: author and source, the record, file-name and metadata clues, the clue pass and its visual eval, the privacy split, the lookup and lists, naming by condition, the M7 and future options
+- [x] DOC-028.2 — attribution rewrite: author and source, the record, file-name and metadata clues, the clue pass and its visual eval, the privacy split, the lookup and lists, naming by condition, the M7 and future options (739bc13)
+- [x] DOC-028.3 — the human's decisions on #363's review, and the answers to Q-12 to Q-14: D9 to D12
 
 ## DOC-028 — Results
 
