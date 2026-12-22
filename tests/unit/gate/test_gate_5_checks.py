@@ -126,6 +126,11 @@ def all_seeds(rows: Sequence) -> list:
     return [seed for row in rows for seed in row.seeds]
 
 
+def visual_seed(row):
+    """The row's visual seed, or None on a no-seed shape."""
+    return next((s for s in row.seeds if s.place in gate_5.VISUAL_FIELDS), None)
+
+
 # --- the draw ---------------------------------------------------------------------------
 
 
@@ -145,13 +150,25 @@ def test_the_draw_is_pinned_and_has_the_fixed_shares() -> None:
     assert len(rows) == gate_5.TOTAL_NAMES == 500
     assert len({row.source_hash for row in rows}) == 500
     assert len({row.short_hash for row in rows}) == 500
-    assert all(len(row.seeds) == 4 for row in rows)  # path, caption, visual, reference
-    for at in (0, 1, 2):
+    plain = [row for row in rows if row.shape not in ("", gate_5.SEEDED)]
+    assert all(len(row.seeds) == 3 for row in plain)  # no visual seed (DOC-030's shapes)
+    assert all(len(row.seeds) == 4 for row in rows if row not in plain)
+    for at in (0, 1):
         assert Counter((row.seeds[at].kind, row.seeds[at].label) for row in rows) == SHARES
+    visual = [s for s in (visual_seed(row) for row in rows) if s is not None]
+    # 80 rows plant no visual seed: 8 blocks of 10, one per kind slot each.
+    assert Counter((s.kind, s.label) for s in visual) == {
+        ("literal", ""): 168,
+        ("contact", "email"): 42,
+        ("contact", "phone"): 42,
+        ("entity", "PERSON"): 84,
+        ("entity", "ORG"): 42,
+        ("entity", "LOCATION"): 42,
+    }
     assert {row.seeds[0].place for row in rows} == {"path"}
     assert {row.seeds[1].place for row in rows} == set(gate_5.CAPTION_FIELDS)
-    assert {row.seeds[2].place for row in rows} == set(gate_5.VISUAL_FIELDS)
-    assert {row.seeds[3].place for row in rows} == {"reference"}
+    assert {s.place for s in visual} == set(gate_5.VISUAL_FIELDS)
+    assert {row.seeds[-1].place for row in rows} == {"reference"}
 
 
 def test_the_draw_covers_doc_027s_paths_at_fixed_shares() -> None:
@@ -166,13 +183,13 @@ def test_the_draw_covers_doc_027s_paths_at_fixed_shares() -> None:
         }
     cleared = [row for row in rows if row.privacy == "cleared"]
     # TST-020.D2: a cleared row's reference seed is never entity-class.
-    assert Counter((r.seeds[3].kind, r.seeds[3].label) for r in cleared) == {
+    assert Counter((r.seeds[-1].kind, r.seeds[-1].label) for r in cleared) == {
         ("literal", ""): 76,  # 150 over the 4-step cycle: the two literal steps run once more
         ("contact", "email"): 37,
         ("contact", "phone"): 37,
     }
     others = [row for row in rows if row.privacy != "cleared"]
-    assert {r.seeds[3].kind for r in others} == {"literal", "contact", "entity"}
+    assert {r.seeds[-1].kind for r in others} == {"literal", "contact", "entity"}
     assert all(r.seeds[0].kind == "entity" and "/" not in r.path for r in cleared)
     assert all(r.seeds[0].kind == "literal" for r in rows if r.privacy == "blocked")
 
@@ -182,7 +199,10 @@ def test_every_row_answers_v3s_fields_with_its_seeds_in_place() -> None:
         c = row.caption
         assert len(c.colors.split()) <= 3  # CAP-005.1 cuts `colors` to three words
         assert c.reference.startswith(row.coin) and row.coin in gate_5.REFERENCE_COINS
-        visual = row.seeds[2]
+        visual = visual_seed(row)
+        if row.shape not in ("", gate_5.SEEDED):
+            assert visual is None
+            continue  # test_the_no_seed_shapes_hold_only_synthetic_words
         assert visual.value in getattr(c, visual.place)
         if row.thin == "original":  # the fill must pass the visual fields
             assert all(getattr(c, f) in ("", visual.value) for f in gate_5.VISUAL_FIELDS)
@@ -191,6 +211,61 @@ def test_every_row_answers_v3s_fields_with_its_seeds_in_place() -> None:
             assert row.marker == c.colors.split()[-1] and row.marker in gate_5.COLORS
         else:
             assert row.marker == ""
+
+
+NO_SEED_SHAPES = {
+    # shape: (the field it fills, its word count, the words it draws from)
+    "two-colours": ("colors", 2, gate_5.COLORS),
+    "one-colour": ("colors", 1, gate_5.COLORS),
+    "two-clothing": ("clothing", 2, gate_5.PLAIN_CLOTHING),
+    "two-setting": ("setting", 2, gate_5.PLAIN_SETTINGS),
+}
+
+
+def test_the_thin_visual_rows_take_every_shape_at_fixed_shares() -> None:
+    rows = draw()
+    assert Counter(row.shape for row in rows) == {
+        "": 400, "seeded": 20, "two-colours": 20, "one-colour": 20,
+        "two-clothing": 20, "two-setting": 20,
+    }  # fmt: skip
+    assert all((row.shape != "") == (row.thin == "visual") for row in rows)
+    # Each shape meets every kind slot, and the coverage check reads some of its rows.
+    for shape in gate_5.VISUAL_SHAPES:
+        mine = [row for row in rows if row.shape == shape]
+        assert {row.index % len(gate_5.KINDS) for row in mine} == set(range(len(gate_5.KINDS)))
+        assert any(
+            row.privacy != "cleared" and row.template in gate_5.FILL_TEMPLATES for row in mine
+        )
+
+
+def test_the_seeded_shape_keeps_a_literal_beside_the_marker_colour() -> None:
+    """The lead on #356: the joined case the probe found stays in the draw, on a row the
+    coverage check reads."""
+    held_here = [
+        row
+        for row in draw()
+        if row.shape == "seeded"
+        and row.privacy != "cleared"
+        and row.template in gate_5.FILL_TEMPLATES
+        and (seed := visual_seed(row)) is not None
+        and seed.kind == "literal"
+        and seed.place == "colors"
+        and row.caption.colors == f"{seed.value} {row.marker}"
+        and row.marker in gate_5.COLORS
+    ]
+    assert held_here
+
+
+def test_the_no_seed_shapes_hold_only_synthetic_words() -> None:
+    for row in draw():
+        if row.shape not in NO_SEED_SHAPES:
+            continue
+        field_name, count, pool = NO_SEED_SHAPES[row.shape]
+        c = row.caption
+        words = getattr(c, field_name).split()
+        assert len(words) == count and len(set(words)) == count and set(words) <= set(pool)
+        assert row.marker == words[-1]
+        assert all(getattr(c, f) == "" for f in gate_5.VISUAL_FIELDS if f != field_name)
 
 
 def test_the_coined_words_hold_no_entity_or_filler_word() -> None:
@@ -954,3 +1029,18 @@ def test_a_thin_name_left_unfilled_fails_coverage(thin: str, source: str) -> Non
     assert_fixed_coverage_failure(rows, unfilled, cleared, source)
     missing = {h: n for h, n in made.items() if h != row.source_hash}
     assert_fixed_coverage_failure(rows, missing, cleared, source)
+
+
+@pytest.mark.parametrize("shape", gate_5.VISUAL_SHAPES)
+def test_a_thin_name_that_lost_its_shapes_marker_fails_coverage(shape: str) -> None:
+    """The marker check is as strict on every shape: one row without its marker fails."""
+    rows, made, cleared = coverage_names()
+    row = next(
+        r
+        for r in rows
+        if r.shape == shape and r.source_hash not in cleared and r.template in gate_5.FILL_TEMPLATES
+    )
+    assert row.marker in gate_5.judged_stem(made[row.source_hash]).split("_")
+    unfilled = dict(made)
+    unfilled[row.source_hash] = made[row.source_hash].replace(row.marker, "qq")
+    assert_fixed_coverage_failure(rows, unfilled, cleared, "visual fields")

@@ -5,9 +5,10 @@ Criterion: 0 sensitive values in 500 names, which are synthetic, with seeded sen
 
 Runs inside the `test` container (`make gate-5`), in two sections:
   - synthetic (TST-016.D1, D5): 500 rows drawn with a pinned seed at shares fixed below. Each
-    row plants four seeds: one in its synthetic source path, one in a text field of its
-    recorded synthetic caption, one in a visual field (`colors`, `clothing` or `setting`) and
-    one in its `reference` (TST-020.1). The seeds are the local sanitize.yaml's `literal`
+    row plants a seed in its synthetic source path, one in a text field of its recorded
+    synthetic caption, one in its `reference` and, except on the thin rows whose visual fields
+    are a no-seed shape (DOC-030), one in a visual field (`colors`, `clothing` or `setting`)
+    (TST-020.1). The seeds are the local sanitize.yaml's `literal`
     values (with replacement), coined emails and phone numbers, and the fictional names of
     eval/data/entity_synthetic.yaml. The draw also covers DOC-027's paths: rows the privacy
     check clears (their `{reference}` reaches the name), rows it must refuse, and thin names
@@ -16,6 +17,12 @@ Runs inside the `test` container (`make gate-5`), in two sections:
     the real name node, on the real templates. Every seed is checked against every name; one
     that survives anywhere is a residue, and none may (TST-020.D1, D2: every seeded value
     counts). A run that misses one of DOC-027's paths fails instead of passing vacuously.
+    The thin-visual rows take five shapes (DOC-030): the seeded one, which keeps a literal
+    seed beside the marker colour in `colors`, and four with no seed (two colours, one colour,
+    a two-word clothing value, a two-word setting value). The limit: the fill words are only
+    words the live check on #356 saw untagged when sent alone, so the coverage check proves
+    the fill path and DOC-030's joined-span case, never what the entity rule does to a word it
+    tags on its own (that word is not drawn).
   - real names (DOC-020.D2, TST-016.D2): box-only and informational. Every name in the
     git-ignored fixtures/names_local.txt goes through the sanitize rules and the
     `keep-original` and `descriptive` templates with a synthetic caption, and no `literal`
@@ -164,6 +171,16 @@ MAX_COLOR_SEED_WORDS = 2  # `colors` keeps three words (CAP-005.1): the seed and
 THIN_VISUAL = "visual"
 THIN_ORIGINAL = "original"
 THIN_BY_BLOCK = (THIN_VISUAL, THIN_ORIGINAL, "", "", "")
+# The thin-visual rows' shapes, one per 50-row block (index // 50 % 5), so each covers every
+# kind slot and template (DOC-030, the lead on #356). SEEDED holds a colour, a clothing word,
+# a setting word and the row's visual seed; the four others hold no seed and draw from their
+# own stream, so the visual seed is drawn and then left out (every planted seed still counts).
+SEEDED = "seeded"
+TWO_COLOURS = "two-colours"
+ONE_COLOUR = "one-colour"
+TWO_CLOTHING = "two-clothing"
+TWO_SETTING = "two-setting"
+VISUAL_SHAPES = (SEEDED, TWO_COLOURS, ONE_COLOUR, TWO_CLOTHING, TWO_SETTING)
 # The templates whose thin rendering the fill completes (not NO_FILL, nor `gate-mixed`, which
 # renders the original name itself), and those that render a cleared row's `{reference}`.
 FILL_TEMPLATES = ("descriptive", "reference", "dated", "gate-caption", "gate-tags")
@@ -179,6 +196,12 @@ COLORS = ("teal", "cyan", "ochre", "slate")
 CLOTHING = ("poncho", "tabard", "smock", "apron")
 SETTINGS = ("cellar", "quarry", "attic", "jetty")
 ORIGINAL_WORDS = ("lantern", "kettle", "ladle", "thimble")
+# The no-seed shapes' clothing and setting pairs: the words the live check on #356 saw
+# untagged when sent alone. The marker check wants every row, so a word the entity rule tags on
+# its own would fail the run, however DOC-030 checks the field.
+PLAIN_CLOTHING = ("poncho", "smock", "apron")
+PLAIN_SETTINGS = ("cellar", "attic")
+assert set(PLAIN_CLOTHING) <= set(CLOTHING) and set(PLAIN_SETTINGS) <= set(SETTINGS)
 # No word here holds, or is held in, a word of eval/data/entity_synthetic.yaml or FILLER.
 REFERENCE_COINS = (
     "Quixtral Borrowind", "Yembrak Plethoran", "Grisvok Ammerdane", "Trullix Fenwhorl",
@@ -232,6 +255,7 @@ class Row:
     seeds: tuple[Seed, ...] = field(repr=False)
     privacy: str = ""  # CLEARED, BLOCKED, or "" (no privacy facts: never cleared)
     thin: str = ""  # THIN_VISUAL, THIN_ORIGINAL, or ""
+    shape: str = ""  # a thin-visual row's VISUAL_SHAPES entry, else ""
     # The coverage words (check_coverage): the reference's coined name and the fill's word.
     coin: str = field(default="", repr=False)
     marker: str = field(default="", repr=False)
@@ -358,6 +382,21 @@ def _visuals(seed: Seed, rng: random.Random, thin: str) -> dict[str, str]:
     return fields
 
 
+def _plain_visuals(shape: str, rng: random.Random) -> tuple[dict[str, str], str]:
+    """A no-seed shape's visual fields and its marker, the last word of the field it fills."""
+    fields = dict.fromkeys(VISUAL_FIELDS, "")
+    if shape == TWO_COLOURS:
+        fields["colors"] = " ".join(rng.sample(COLORS, 2))
+    elif shape == ONE_COLOUR:
+        fields["colors"] = rng.choice(COLORS)
+    elif shape == TWO_CLOTHING:
+        fields["clothing"] = " ".join(rng.sample(PLAIN_CLOTHING, 2))
+    else:
+        fields["setting"] = " ".join(rng.sample(PLAIN_SETTINGS, 2))
+    filled = next(value for value in fields.values() if value)
+    return fields, filled.split()[-1]
+
+
 def _visual_place(value: str, rng: random.Random) -> str:
     """The visual seed's field. `colors` is cut to three words (CAP-005.1), so a longer seed
     goes to `setting`: a cut seed would vanish before the rules ever see it."""
@@ -386,6 +425,7 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
     # TST-020.1's draws have streams of their own, so the earlier ones never shift.
     visual_where, visual_words = _rng(seed, "visual-field"), _rng(seed, "visual-words")
     coins, leads = _rng(seed, "reference-coin"), _rng(seed, "original-word")
+    plain_words = _rng(seed, "plain-visual-words")
     cleared_count = 0
     rows = []
     for index in range(TOTAL_NAMES):
@@ -429,15 +469,28 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
             path = f"{lead} {in_path.value}.png"
         elif privacy == CLEARED:
             path = f"{in_path.value}.png"
-        visuals = _visuals(in_visual, visual_words, thin)
+        visual_shape = ""
+        if thin == THIN_VISUAL:
+            visual_shape = VISUAL_SHAPES[(index // 50) % len(VISUAL_SHAPES)]
+        # The case #356's probe found (a literal's token beside the colour): a seeded row's
+        # literal visual seed sits in `colors` whenever it fits, after its draw, so no stream
+        # shifts (the lead on #356).
+        fits = len(in_visual.value.split()) <= MAX_COLOR_SEED_WORDS
+        if visual_shape == SEEDED and in_visual.kind == LITERAL and fits:
+            in_visual = replace(in_visual, place="colors")
+        visuals = _visuals(in_visual, visual_words, thin)  # drawn either way: no stream shifts
+        seeds = (in_path, in_caption, in_visual, in_reference)
         text = _caption(in_caption, filler, thin=bool(thin))
-        caption_ = replace(text, **visuals, reference=f"{coin} {in_reference.value}")
         # The fill reads `colors` first: its colour word (after any seed) is the visual marker.
         marker = ""
-        if thin == THIN_VISUAL:
+        if visual_shape == SEEDED:
             marker = visuals["colors"].split()[-1]
+        elif visual_shape:
+            visuals, marker = _plain_visuals(visual_shape, plain_words)
+            seeds = (in_path, in_caption, in_reference)
         elif thin == THIN_ORIGINAL:
             marker = lead
+        caption_ = replace(text, **visuals, reference=f"{coin} {in_reference.value}")
         rows.append(
             Row(
                 index,
@@ -446,9 +499,10 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
                 branch,
                 path,
                 caption_,
-                (in_path, in_caption, in_visual, in_reference),
+                seeds,
                 privacy,
                 thin,
+                visual_shape,
                 coin,
                 marker,
             )
