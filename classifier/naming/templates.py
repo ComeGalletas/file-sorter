@@ -50,8 +50,10 @@ TOKENS = frozenset(
 
 # A rendered run's kind (`_runs`). File-derived text gets every sanitize rule; a kept run (a
 # cleared file's `{reference}`, R-SAN-7 and R-SAN-10) and a generated one (the node's `{seq}`,
-# DOC-024) get the deterministic rules only, when `_split` can keep them apart.
-_FILE, _KEPT, _GENERATED = "file", "kept", "generated"
+# DOC-024) get the deterministic rules only, when `_split` can keep them apart. The R-NAME-14
+# fill's run is file-derived too, but its words go to every rule one word per call
+# (NAME-009.D1; `_filled_stem`).
+_FILE, _KEPT, _GENERATED, _FILL = "file", "kept", "generated", "fill"
 _KIND = MappingProxyType({"reference": _KEPT, "seq": _GENERATED})
 
 MAX_TEMPLATE_LEN = 200  # DB-009.1's naming_templates.template column
@@ -414,6 +416,46 @@ def _sanitized_stem(
     return normalize(sanitize_generated(normalize(joined)))
 
 
+def _rechecked(
+    runs: list[tuple[str, str]],
+    sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str] | None,
+) -> str:
+    """Steps 2 and 3 of `render_name` on runs with no fill: normalize, then R-SAN-7."""
+    protected = any(kind != _FILE and normalize(text) for text, kind in runs)
+    split = _split(runs) if protected and sanitize_generated is not None else None
+    if split is not None and sanitize_generated is not None:
+        return _sanitized_stem(*split, sanitize, sanitize_generated)
+    return normalize(sanitize(normalize("".join(text for text, _ in runs))))
+
+
+def _filled_stem(
+    runs: list[tuple[str, str]],
+    at: int,
+    sanitize: Callable[[str], str],
+    sanitize_generated: Callable[[str], str],
+) -> str:
+    """R-SAN-7 on a stem with the R-NAME-14 fill at `runs[at]` (NAME-009.D1 to D3).
+
+    Every file-derived word of the rest lies before the fill (`_with_fill`), so `runs[:at]`
+    keeps its own check (`_rechecked`); the kept and generated runs after the fill get the
+    deterministic rules below, as before. Each `_`-separated word of the fill goes to `sanitize`
+    alone, one word per call, so the `entity` model never sees the fill joined to other words;
+    a word it tags is replaced as usual and R-NAME-9 drops it (DOC-029.D2). The parts are joined
+    with the template's separators, and the literal and regex rules run once over the whole
+    stem, fill included, so a value assembled across the join still goes (NAME-009.D2).
+    """
+    head, fill, tail = runs[:at], runs[at][0], runs[at + 1 :]
+    head_text = "".join(text for text, _ in head)
+    base = _rechecked(head, sanitize, sanitize_generated) if normalize(head_text) else ""
+    words = [normalize(sanitize(word)) for word in fill.split("_") if word]
+    lead = "_" if fill.startswith("_") or _ends_in_separator(head_text) else ""
+    trail = "_" if fill.endswith("_") else ""
+    joined = base + lead + "_".join(w for w in words if w) + trail
+    joined += "".join(text for text, _ in tail)
+    return normalize(sanitize_generated(normalize(joined)))
+
+
 def _checked(
     runs: list[tuple[str, str]],
     sanitize: Callable[[str], str],
@@ -422,12 +464,14 @@ def _checked(
     once: frozenset[str],
 ) -> str:
     """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9."""
-    protected = any(kind != _FILE and normalize(text) for text, kind in runs)
-    split = _split(runs) if protected and sanitize_generated is not None else None
-    if split is not None and sanitize_generated is not None:
-        stem = _sanitized_stem(*split, sanitize, sanitize_generated)
+    at = next((i for i, (_, kind) in enumerate(runs) if kind == _FILL), None)
+    if at is not None and sanitize_generated is not None:
+        stem = _filled_stem(runs, at, sanitize, sanitize_generated)
     else:
-        stem = normalize(sanitize(normalize("".join(text for text, _ in runs))))
+        # NAME-009.D1, Q1: with no deterministic rules to run over the joined stem, the one
+        # sanitizer given sees the fill joined to the rest, as before; it fails closed.
+        plain = [(text, _FILE if kind == _FILL else kind) for text, kind in runs]
+        stem = _rechecked(plain, sanitize, sanitize_generated)
     # R-NAME-9 (DOC-027.D2): placeholders dropped, generic words once. NAME-007.D6: the
     # re-check after a drop is deterministic when the caller gave those rules; otherwise the
     # one sanitizer it gave, which fails closed.
@@ -488,7 +532,8 @@ def _fill_words(
 
 
 def _with_fill(runs: list[tuple[str, str]], words: list[str]) -> list[tuple[str, str]]:
-    """`runs` with the fill as file-derived text (R-NAME-14 step 3; DOC-027.D7: never kept).
+    """`runs` with the fill as its own file-derived run (R-NAME-14 step 3; DOC-027.D7: never
+    kept; NAME-009.D1: checked one word per call, `_filled_stem`).
 
     When `_split` applies, the fill joins the end of the file-derived block, before any kept or
     generated runs after it, so the number stays last and the split still applies; with no
@@ -506,10 +551,24 @@ def _with_fill(runs: list[tuple[str, str]], words: list[str]) -> list[tuple[str,
             numbers = [i for i, (_, kind) in enumerate(runs) if kind == _GENERATED]
             at = numbers[0] if numbers else len(runs)
     if at == len(runs):
-        return [*runs, (f"_{text}", _FILE)]
+        return [*runs, (f"_{text}", _FILL)]
     head = "".join(part for part, _ in runs[:at])
     fill = f"{text}_" if _ends_in_separator(head) else f"_{text}"
-    return [*runs[:at], (fill, _FILE), *runs[at:]]
+    return [*runs[:at], (fill, _FILL), *runs[at:]]
+
+
+def _cached(sanitize: Callable[[str], str]) -> Callable[[str], str]:
+    """`sanitize`, asked once per exact text: the filled pass re-checks the base block the
+    first pass already sent, and the entity model isn't asked about it twice (NAME-009.D1,
+    Q2). Each `render_name` call makes its own, so no answer crosses rows."""
+    answers: dict[str, str] = {}
+
+    def checked(text: str) -> str:
+        if text not in answers:
+            answers[text] = sanitize(text)
+        return answers[text]
+
+    return checked
 
 
 def _excluded(config: NamingConfig, placeholder_words: frozenset[str]) -> frozenset[str]:
@@ -578,14 +637,16 @@ def render_name(
        NAME-008.D6), R-NAME-14: a stem with fewer than `min_informative_words` informative
        words gets the words of `_fill_words`, added as file-derived text (`_with_fill`), and
        steps 2 to 3b run again on the whole: the fill gets every rule, `entity` included,
-       with no exception (DOC-027.D7). One attempt; a stem still short is kept as it is and
-       reported `thin` (`thin_name`);
+       with no exception (DOC-027.D7), one word per call (NAME-009.D1), and the literal and
+       regex rules run over the joined stem (NAME-009.D2; see `_filled_stem`). One attempt;
+       a stem still short is kept as it is and reported `thin` (`thin_name`);
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
     """
     parsed = template if isinstance(template, Template) else parse(template)
     runs = _runs(parsed, tokens)
+    sanitize = _cached(sanitize)  # NAME-009.D1, Q2: this call only, never across rows
     once = config.folded_generic_words()
     stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once)
     thin = False

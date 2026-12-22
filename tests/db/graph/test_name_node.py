@@ -981,15 +981,40 @@ def test_a_user_template_is_filled(
 def test_the_fill_reaches_the_entity_model_and_a_redacted_word_is_dropped(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
-    # DOC-027.D7: the fill gets the full re-check, entity included, with no exception.
+    # DOC-027.D7: the fill gets the full re-check, entity included, with no exception, one
+    # word per call (NAME-009.D1).
     config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
     h = _add(db, 78, caption=_visual_caption("zorp", clothing="zhyndel hat"))
-    fake = FakeEntityOllama({"zorp_zhyndel_hat": "zhyndel"})
+    fake = FakeEntityOllama({"zhyndel": "zhyndel"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1, thin=1)
     # The field brought the count to 3 before the check, so the original name wasn't used.
-    assert fake.stems == ["zorp", "zorp_zhyndel_hat"]
+    assert fake.stems == ["zorp", "zhyndel", "hat"]
     assert _row(db, h)["proposed_path"].endswith("/zorp_hat.png")  # one attempt: kept thin
     assert _review(db, h) == (True, "thin_name")
+
+
+class _AnyJoinedSpan(dict):
+    """Every stem of two or more words is one PERSON span; no single word is one."""
+
+    def __contains__(self, stem: object) -> bool:
+        return isinstance(stem, str) and "_" in stem.strip("_")
+
+    def __getitem__(self, stem: str) -> str:
+        return stem
+
+
+def test_a_thin_rows_colours_survive_a_model_that_tags_any_joined_span(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # NAME-009.D1, the regression: case (b) of #356's table. Joined to the block, the fill was
+    # tagged whole and removed; each word alone, the colours stay.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
+    h = _add(db, 93, caption=_visual_caption("zorp", colors="teal gold"))
+    fake = FakeEntityOllama(_AnyJoinedSpan())
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert fake.stems == ["zorp", "teal", "gold"]
+    assert _row(db, h)["proposed_path"].endswith("/zorp_teal_gold.png")
+    assert _review(db, h) == (False, None)
 
 
 # --- NAME-008.2.3: a cleared file's {reference} in the name (R-NAME-7, R-SAN-7, R-SAN-10) -----
@@ -1081,9 +1106,9 @@ def test_a_fill_word_beside_a_cleared_reference_still_gets_the_entity_model(
     config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
     h = _add(db, 84, caption=_referenced("zorp", "", colors="teal gold"))
     _clear(db, h)
-    fake = FakeEntityOllama({"zorp_teal_gold": "teal"})
+    fake = FakeEntityOllama({"teal": "teal"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert fake.stems == ["zorp", "zorp_teal_gold"]
+    assert fake.stems == ["zorp", "teal", "gold"]  # one fill word per call (NAME-009.D1)
     assert _row(db, h)["proposed_path"].endswith("/qorvex_zorp_gold.png")
     assert _review(db, h) == (False, None)  # qorvex, zorp, gold: three words
 
