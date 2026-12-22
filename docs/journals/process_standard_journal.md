@@ -799,7 +799,7 @@ Then a fresh readability check before `m5-approved`.
 - **DOC-028.D8: external AI vision is parked (R-NAME-21, P-3, Q-15).** It is a future, unscheduled milestone. `attribution.external_vision` accepts only `off`. Building it takes the human's rule change to P-3 and CLAUDE.md first. (human: "allow for an option to pass the image to an external AI ... for now just keep that option as a milestone and keep everything local")
 - **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which now also covers an author on a cleared file; and everything else that leaves the box still passes the full `entity` rule.
 
-- **The 2026-12-22 round** answers #363's review and changes D1 to D6 as follows. Where they differ, D9 to D12 win.
+- **The 2026-12-22 round** answers #363's review and changes D1 to D6 as follows. Where they differ, D9 to D13 win.
 - **DOC-028.D9: the review decisions** (human, 2026-12-22: "keep the other recommendations").
   - **Storing (A):** CLAUDE.md gets a narrow exception for the local `attributions` table.
   - **Names (B):** an author or source that isn't on the `known` or `allow` list passes the full `entity` rule. This replaces D4's exemption on cleared files, so the accepted `reference` risk (DOC-027.D5) does not extend to authors.
@@ -813,8 +813,10 @@ Then a fresh readability check before `m5-approved`.
   - With `people.privacy: on`, the default, a recognizable face is never identified. Claude's reading of "ignored completely": the person isn't identified, and the file stays uncleared as today, so a caption model's guess can't become a name.
   - `off` is reserved. It would allow naming from people the human added and from names already written in the file. (human: "the AI can search for who that person is or check local info about an person added to the application")
   - Claude's limit on that: a search uses written text only, never the face, because pixels don't leave the box (P-3). How a local match works is Q-16.
+  - It covers real human faces only. Drawn and stylized faces keep their own setting, `naming.fictional_names`. (human, 2026-12-22: "it only applies to real human faces")
 - **DOC-028.D11: choices are settings (R-CFG-2).** Sorting, moving and renaming behavior gets a named setting with a safe default, shown in the dashboard from M8. The hard rules are not settings. (human: "consider keeping it as an option, so the user can choose how they want to sort, move and rename their files")
 - **DOC-028.D12: character and author both, by default (Q-14, R-NAME-1, R-NAME-20).** `attribution.names` can make the author a fallback or turn it off. (human: "Character and author")
+- **DOC-028.D13: one switch for sending images off the box (R-NAME-21, Q-15).** `external.send_images` replaces D8's `attribution.external_vision` and covers every use, not only attribution. It stays disabled and unbuilt; the lead proposes where and when it goes. The hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "consider adding a new option to send images off the PC, for now keep it disabled")
 
 ## DOC-028 — Plan
 
@@ -828,12 +830,14 @@ The lead plans the build tasks at each milestone's G0:
   - author and metadata values in the sanitized-name test's synthetic draw, and the local patterns file in `.gitignore` before it can exist.
 - **M7:** writing the record into copies.
 - **M8:** the settings page and the author review.
+- **Unscheduled:** `external.send_images` (D13). The lead proposes its milestone and limits at M6 G0.
 
 ## DOC-028 — Tasks
 
 - [x] DOC-028.1 — DESIGN.md artist rules, first draft (4b9a3ef) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
 - [x] DOC-028.2 — attribution rewrite: author and source, the record, file-name and metadata clues, the clue pass and its visual eval, the privacy split, the lookup and lists, naming by condition, the M7 and future options (739bc13)
-- [x] DOC-028.3 — the human's decisions on #363's review, and the answers to Q-12 to Q-14: D9 to D12
+- [x] DOC-028.3 — the human's decisions on #363's review, and the answers to Q-12 to Q-14: D9 to D12 (9ba7b4f)
+- [x] DOC-028.4 — people privacy for real faces only, and one disabled switch for sending images (D10, D13)
 
 ## DOC-028 — Results
 
