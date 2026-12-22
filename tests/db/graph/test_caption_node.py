@@ -74,11 +74,13 @@ class FakeOllama:
         scripts: dict[int, Script] | None = None,
         entity_down: bool = False,
         entity_cut_off: bool = False,
+        alone: frozenset[str] = frozenset(),
     ) -> None:
         self.text_model = text_model
         self.scripts = scripts or {}
         self.entity_down = entity_down
         self.entity_cut_off = entity_cut_off
+        self.alone = alone  # SAN-011.1: texts that are a PERSON when asked about on their own
         self.requests: list[dict] = []
         self.answers: list[str] = []  # the raw answers given: proves a plant was really held
 
@@ -122,6 +124,8 @@ class FakeOllama:
             return httpx.Response(200, json=body)
         held = ENTITY_PLANT in body["prompt"]
         found = [{"text": ENTITY_PLANT, "label": "PERSON"}] if held else []
+        if _entity_text(body) in self.alone:
+            found = [{"text": _entity_text(body), "label": "PERSON"}]
         return httpx.Response(200, json={"response": json.dumps({"entities": found})})
 
     def caption_calls(self) -> list[dict]:
@@ -129,6 +133,11 @@ class FakeOllama:
 
     def entity_calls(self) -> list[dict]:
         return [r for r in self.requests if r["model"] == self.text_model]
+
+
+def _entity_text(request: dict) -> str:
+    """The text an entity call asks about, out of the prompt's text block."""
+    return request["prompt"].split("<<<TEXT\n", 1)[1].split("\nTEXT>>>", 1)[0]
 
 
 def _red_of(request: dict) -> int:
@@ -643,16 +652,17 @@ def test_the_visual_fields_take_the_full_sanitize_and_are_stored(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config
 ) -> None:
     # R-CAP-5, CAP-001.D1: entity included, each redaction logged under its own field.
+    # DOC-030.D1: the group is flagged, then each word alone, and each is flagged again.
     h = _add(db, folders[1], 49)
     script = Script(
         colors=ENTITY_PLANT,  # two words: v3 keeps the first three (CAP-005.1)
         clothing=f"{LITERAL_PLANT} coat",
         setting=f"plate {REGEX_PLANT}",
     )
-    ollama = _fake(config, scripts={0: script})
+    ollama = _fake(config, scripts={0: script}, alone=frozenset(ENTITY_PLANT.split()))
     caption(db, _ctx(folders, config, ollama))
     stored = _row(db, h)["caption"]
-    assert stored["colors"] == "[PERSON]"
+    assert stored["colors"] == "[PERSON] [PERSON]"
     assert stored["clothing"] == "[name] coat"
     assert stored["setting"] == "plate [code]"
     assert stored["reference"] is None
@@ -660,3 +670,35 @@ def test_the_visual_fields_take_the_full_sanitize_and_are_stored(
     assert {"caption:colors", "caption:clothing", "caption:setting"} <= fields
     for plant in PLANTS:
         assert plant not in json.dumps(stored)
+
+
+def test_the_visual_fields_take_whole_field_then_words_and_the_others_the_single_check(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config
+) -> None:
+    # DOC-030.D1 (SAN-011.1): the model flags the two-word group and neither word alone, so
+    # the words stay in a visual field (the accepted gap, DOC-030.D2) and go everywhere else.
+    h = _add(db, folders[1], 50)
+    script = Script(
+        subject=ENTITY_PLANT,
+        detail=f"{ENTITY_PLANT} by a stone arch",
+        caption=f"{ENTITY_PLANT} stands by a stone arch.",
+        tags=("stone",),
+        colors=ENTITY_PLANT,
+        clothing=f"{LITERAL_PLANT} coat",
+        setting="plain backdrop",
+    )
+    ollama = _fake(config, scripts={0: script})
+    caption(db, _ctx(folders, config, ollama))
+    stored = _row(db, h)["caption"]
+    assert stored["subject"] == "[PERSON]"
+    assert stored["detail"] == "[PERSON] by a stone arch"
+    assert stored["caption"] == "[PERSON] stands by a stone arch."
+    assert stored["colors"] == ENTITY_PLANT
+    assert stored["clothing"] == "[name] coat"
+    asked = [_entity_text(call) for call in ollama.entity_calls()]
+    first, second = ENTITY_PLANT.split()
+    assert asked.count(first) == 1 and asked.count(second) == 1  # the colours' words alone
+    assert "coat" in asked  # the clothing's rest, without its placeholder
+    assert not any("[name]" in text for text in asked)
+    fields = [f for _, f, _, _ in _logs(db, h)]
+    assert "caption:colors" not in fields  # only final replacements are logged

@@ -28,10 +28,12 @@ from classifier.sanitize.entity import (
 )
 from classifier.sanitize.exif import RESIDUAL_REASON
 from classifier.sanitize.rules import (
+    _WORD,
     FILENAME,
     EntityRule,
     ExifSettings,
     LiteralRule,
+    Redaction,
     RegexRule,
     Rules,
     SanitizeConfigError,
@@ -39,6 +41,7 @@ from classifier.sanitize.rules import (
     load_rules,
     sanitize_name,
     sanitize_text,
+    sanitize_visual,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -584,3 +587,154 @@ def test_keeping_logs_and_prints_nothing(caplog, capsys) -> None:
     out = capsys.readouterr()
     for word in KEEP_A.split():
         assert word not in caplog.text + out.out + out.err
+
+
+# --- SAN-011.1.1: a caption's visual field, whole field then words (DOC-030.D1) -------------
+# Synthetic colours and coinages only. `Script` answers by the exact text it is asked about.
+
+VISUAL = "caption:colors"
+PERSON = "[PERSON]"
+
+
+class Script:
+    """An entity function scripted by text; it records every text it is asked about."""
+
+    def __init__(
+        self,
+        answers: dict[str, list[tuple[str, str]]] | None = None,
+        fail_on: frozenset[str] = frozenset(),
+    ) -> None:
+        self.answers = answers or {}
+        self.fail_on = fail_on
+        self.calls: list[str] = []
+
+    def __call__(self, text: str, labels: object) -> list[tuple[str, str]]:
+        self.calls.append(text)
+        if text in self.fail_on:
+            raise EntityUnavailableError
+        return list(self.answers.get(text, []))
+
+
+def visual(text: str, script: Script, the_rules: Rules | None = None) -> tuple[str, list]:
+    return sanitize_visual(text, VISUAL, the_rules or rules(), script)
+
+
+def test_the_word_definition() -> None:
+    # #371's Q1, pinned: letters and digits; an inner `-` or `'` joins one word; `_`, spaces
+    # and other punctuation separate words.
+    found = _WORD.findall("sky-blue, o'clock teal_gold 2nd -x y- (zorp)")
+    assert found == ["sky-blue", "o'clock", "teal", "gold", "2nd", "x", "y", "zorp"]
+
+
+def test_a_group_flagged_as_one_span_stays_when_no_word_is_flagged_alone() -> None:
+    script = Script({"teal gold": [("teal gold", "PERSON")]})
+    assert visual("teal gold", script) == ("teal gold", [])
+    assert script.calls == ["teal gold", "teal", "gold"]
+
+
+def test_a_group_flagged_as_several_spans_stays_when_no_word_is_flagged_alone() -> None:
+    script = Script({"teal gold": [("teal", "PERSON"), ("gold", "PERSON")]})
+    assert visual("teal gold", script) == ("teal gold", [])
+    assert script.calls == ["teal gold", "teal", "gold"]
+
+
+def test_a_word_flagged_alone_too_is_replaced_and_the_other_stays() -> None:
+    script = Script({"teal gold": [("teal gold", "PERSON")], "gold": [("gold", "PERSON")]})
+    text, found = visual("teal gold", script)
+    assert text == f"teal {PERSON}"
+    assert found == [Redaction("ner", VISUAL, before_hash("gold", KEY), PERSON)]  # final only
+
+
+def test_one_flagged_word_is_replaced_with_no_second_call() -> None:
+    script = Script({"teal kimono": [("kimono", "ORG")]})
+    text, found = visual("teal kimono", script)
+    assert text == "teal [ORG]"
+    assert script.calls == ["teal kimono"]
+    assert found == [Redaction("ner", VISUAL, before_hash("kimono", KEY), "[ORG]")]
+
+
+def test_one_word_flagged_twice_counts_once() -> None:
+    # #371's Q4: distinct word positions; two spans over one word are one word.
+    script = Script({"teal gold": [("teal", "PERSON"), ("tea", "ORG")]})
+    assert visual("teal gold", script)[0] == f"{PERSON} gold"
+    assert script.calls == ["teal gold"]
+
+
+def test_a_repeated_word_counts_twice_and_is_asked_once() -> None:
+    script = Script({"teal teal": [("teal", "PERSON")]})
+    assert visual("teal teal", script) == ("teal teal", [])
+    assert script.calls == ["teal teal", "teal"]
+
+
+def test_words_joined_by_a_hyphen_or_an_underscore() -> None:
+    script = Script({"sky-blue teal_gold": [("sky-blue teal_gold", "PERSON")]})
+    assert visual("sky-blue teal_gold", script)[0] == "sky-blue teal_gold"
+    assert script.calls == ["sky-blue teal_gold", "sky-blue", "teal", "gold"]
+
+
+def test_a_placeholder_is_never_sent_and_the_colour_beside_it_stays() -> None:
+    literal = LiteralRule(id="who", type="literal", values=["Brakmoor"], replace="[L]")
+    regex = RegexRule(id="num", type="regex", pattern=r"\d{4}", replace="[N]")
+    the_rules = rules(literal, regex)
+    script = Script({"teal kimono": [("teal kimono", "PERSON")]})
+    text, found = visual("teal Brakmoor kimono 0042", script, the_rules)
+    assert text == "teal [L] kimono [N]"
+    assert script.calls == ["teal kimono", "teal", "kimono"]
+    assert [r.rule_id for r in found] == ["who", "num"]  # the literal and regex ones only
+
+
+def test_a_field_of_placeholders_only_is_never_sent() -> None:
+    literal = LiteralRule(id="who", type="literal", values=["Brakmoor"], replace="[L]")
+    script = Script()
+    assert visual(" Brakmoor ", script, rules(literal))[0] == " [L] "
+    assert script.calls == []
+
+
+def test_a_placeholder_at_either_end_leaves_no_space_in_the_call() -> None:
+    literal = LiteralRule(id="who", type="literal", values=["Brakmoor"], replace="[L]")
+    script = Script()
+    visual("Brakmoor teal,  gold Brakmoor", script, rules(literal))
+    assert script.calls == ["teal,  gold"]  # the rest kept as written
+
+
+def test_the_keep_list_filters_the_first_call() -> None:
+    rule = EntityRule(
+        id="ner", type="entity", labels=["PERSON"], replace="[{label}]", keep=["Teal"]
+    )
+    the_rules = Rules(exif=ExifSettings(mode="strip_all"), rules=(rule,), log_key=KEY)
+    script = Script({"teal gold": [("teal", "PERSON"), ("gold", "PERSON")]})
+    assert visual("teal gold", script, the_rules)[0] == f"teal {PERSON}"  # one word left
+    assert script.calls == ["teal gold"]
+
+
+def test_the_keep_list_filters_the_call_alone() -> None:
+    rule = EntityRule(
+        id="ner", type="entity", labels=["PERSON"], replace="[{label}]", keep=["Teal"]
+    )
+    the_rules = Rules(exif=ExifSettings(mode="strip_all"), rules=(rule,), log_key=KEY)
+    script = Script(
+        {
+            "teal gold": [("teal gold", "PERSON")],
+            "teal": [("teal", "PERSON")],
+            "gold": [("gold", "PERSON")],
+        }
+    )
+    assert visual("teal gold", script, the_rules)[0] == f"teal {PERSON}"
+    assert script.calls == ["teal gold", "teal", "gold"]
+
+
+@pytest.mark.parametrize("fail_on", ["teal gold", "gold"], ids=["first-call", "call-alone"])
+def test_a_failed_call_fails_closed(fail_on: str) -> None:
+    script = Script({"teal gold": [("teal gold", "PERSON")]}, fail_on=frozenset({fail_on}))
+    with pytest.raises(EntityUnavailableError):
+        visual("teal gold", script)
+
+
+@pytest.mark.parametrize(
+    "text", ["teal Brakmoor 0042", "Brakmoor-0042 gold", "", "zorp quib", "Brakmoor0042"]
+)
+def test_without_entity_it_is_sanitize_text(text: str) -> None:
+    literal = LiteralRule(id="who", type="literal", values=["Brakmoor"], replace="[L]")
+    regex = RegexRule(id="num", type="regex", pattern=r"\d{4}|\b", replace="[N]")
+    the_rules = rules(literal, regex)
+    assert sanitize_visual(text, VISUAL, the_rules) == sanitize_text(text, VISUAL, the_rules)

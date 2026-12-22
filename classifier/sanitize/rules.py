@@ -321,7 +321,32 @@ def _literal_pattern(value: str) -> str:
     return sep.join(re.escape(part) for part in re.split(sep, value))
 
 
-def _apply_literals(text: str, field: str, rules: Rules, out: list[Redaction]) -> str:
+# A text and, per character, whether a rule wrote it (a placeholder; SAN-011.D1).
+_Marked = tuple[str, list[bool]]
+
+
+def _sub_marked(
+    pattern: re.Pattern[str], marked: _Marked, replace: Callable[[re.Match[str]], str]
+) -> _Marked:
+    """`pattern.sub(replace, text)`, also marking each replacement's characters as written by a
+    rule. `finditer` finds the same matches as `sub`, so the text is exactly `sub`'s."""
+    text, mask = marked
+    pieces: list[str] = []
+    marks: list[bool] = []
+    at = 0
+    for match in pattern.finditer(text):
+        pieces.append(text[at : match.start()])
+        marks.extend(mask[at : match.start()])
+        new = replace(match)
+        pieces.append(new)
+        marks.extend([True] * len(new))
+        at = match.end()
+    pieces.append(text[at:])
+    marks.extend(mask[at:])
+    return "".join(pieces), marks
+
+
+def _apply_literals(marked: _Marked, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
     # One pass over every value, longest first, so a full name wins over its first word
     # and no literal matches inside another literal's replacement.
     values = sorted(
@@ -330,7 +355,7 @@ def _apply_literals(text: str, field: str, rules: Rules, out: list[Redaction]) -
         reverse=True,
     )
     if not values:
-        return text
+        return marked
     combined = re.compile(
         "|".join(f"({_literal_pattern(value)})" for value, _ in values), re.IGNORECASE
     )
@@ -340,10 +365,10 @@ def _apply_literals(text: str, field: str, rules: Rules, out: list[Redaction]) -
         out.append(Redaction(rule.id, field, before_hash(match[0], rules.log_key), rule.replace))
         return rule.replace
 
-    return combined.sub(replace, text)
+    return _sub_marked(combined, marked, replace)
 
 
-def _apply_regexes(text: str, field: str, rules: Rules, out: list[Redaction]) -> str:
+def _apply_regexes(marked: _Marked, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
     for rule in rules.of_type(RegexRule):
 
         def replace(match: re.Match[str], rule: RegexRule = rule) -> str:
@@ -354,8 +379,14 @@ def _apply_regexes(text: str, field: str, rules: Rules, out: list[Redaction]) ->
             )
             return rule.replace  # inserted as is: no group expansion
 
-        text = re.sub(rule.pattern, replace, text)
-    return text
+        marked = _sub_marked(re.compile(rule.pattern), marked, replace)
+    return marked
+
+
+def _deterministic(text: str, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
+    """The literal, then the regex rules (R-SAN-4), with the placeholders they wrote marked."""
+    marked = _apply_literals((text, [False] * len(text)), field, rules, out)
+    return _apply_regexes(marked, field, rules, out)
 
 
 def _folds_whole(span: str) -> bool:
@@ -411,11 +442,125 @@ def sanitize_text(
     Returns the redacted text and one `Redaction` per replaced match.
     """
     redactions: list[Redaction] = []
-    text = _apply_literals(text, field, rules, redactions)
-    text = _apply_regexes(text, field, rules, redactions)
+    text, _ = _deterministic(text, field, rules, redactions)
     if entity is not None:
         text = _apply_entities(text, field, rules, entity, redactions)
     return text, redactions
+
+
+# SAN-011.D1, #371's Q1: a word is a run of letters and digits; an inner `-` or `'` joins one.
+_WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*")
+
+
+def _unmarked_view(text: str, mask: list[bool]) -> tuple[str, list[int]]:
+    """`text` without its placeholders, for the entity model (DOC-030.D1 step 1), and where
+    each kept character sits in `text`. The whitespace a placeholder leaves on either side is
+    collapsed to one space, or dropped at the ends (#371's Q1); the rest is kept as written."""
+    view: list[str] = []
+    where: list[int] = []
+    gap = False  # a placeholder was cut since the last non-space character
+    for at, char in enumerate(text):
+        if mask[at]:
+            gap = True
+            continue
+        if char.isspace():
+            if gap and (not view or view[-1].isspace()):
+                continue
+        else:
+            gap = False
+        view.append(char)
+        where.append(at)
+    if gap:
+        while view and view[-1].isspace():
+            view.pop()
+            where.pop()
+    return "".join(view), where
+
+
+def _found(entity: EntityFn, text: str, rule: EntityRule) -> set[tuple[str, str]]:
+    """The model's spans in `text` for `rule`, filtered as `_apply_entities` does: the rule's
+    labels, a span the text holds, and the keep list (R-SAN-9, SAN-008.D4)."""
+    kept = rule.kept()
+    return {
+        (span, label)
+        for span, label in entity(text, list(rule.labels))
+        if span and label in rule.labels and span in text and not _is_kept(span, kept)
+    }
+
+
+def _occurrences(text: str, spans: set[tuple[str, str]]) -> list[tuple[int, int, str, str]]:
+    """Each `(start, end, span, label)` occurrence, longest span first; an occurrence that
+    overlaps a longer one already taken is skipped, as `_apply_entities` skips a covered span."""
+    taken: list[tuple[int, int, str, str]] = []
+    for span, label in sorted(spans, key=lambda pair: (-len(pair[0]), pair)):
+        at = text.find(span)
+        while at != -1:
+            end = at + len(span)
+            if not any(at < e and s < end for s, e, _, _ in taken):
+                taken.append((at, end, span, label))
+            at = text.find(span, end)
+    return taken
+
+
+def _visual_entity_rule(
+    marked: _Marked,
+    field: str,
+    rules: Rules,
+    rule: EntityRule,
+    entity: EntityFn,
+    out: list[Redaction],
+) -> _Marked:
+    """DOC-030.D1 steps 2 and 3 for one entity rule (SAN-011.D1)."""
+    text, mask = marked
+    view, where = _unmarked_view(text, mask)
+    if not view.strip():
+        return marked  # nothing but placeholders: nothing to send
+    first = _occurrences(view, _found(entity, view, rule))
+    words = [(m.start(), m.end()) for m in _WORD.finditer(view)]
+    hit = [w for w in words if any(s < w[1] and w[0] < e for s, e, _, _ in first)]
+    edits: list[tuple[int, int, str, str]] = []  # view positions, span, label
+    if len(hit) == 1:  # one word: replaced as today, with no second call (#371's Q4)
+        edits = first
+    elif len(hit) >= 2:  # each word asked again alone (#371's Q3: that call's spans)
+        alone: dict[str, list[tuple[int, int, str, str]]] = {}
+        for start, end in hit:
+            word = view[start:end]
+            if word not in alone:
+                alone[word] = _occurrences(word, _found(entity, word, rule))
+            edits.extend((start + s, start + e, span, label) for s, e, span, label in alone[word])
+    for start, end, span, label in sorted(edits, reverse=True):
+        after = rule.replace.format(label=label)
+        out.append(Redaction(rule.id, field, before_hash(span, rules.log_key), after))
+        low, high = where[start], where[end - 1] + 1  # a placeholder inside goes with it
+        text = text[:low] + after + text[high:]
+        mask = mask[:low] + [True] * len(after) + mask[high:]
+    return text, mask
+
+
+def sanitize_visual(
+    text: str, field: str, rules: Rules, entity: EntityFn | None = None
+) -> tuple[str, list[Redaction]]:
+    """`sanitize_text` for a caption's visual field: whole field, then words (DOC-030.D1).
+
+    1. The literal and regex rules run over the whole field; the placeholders they write are
+       never sent to the entity model.
+    2. One entity call per rule sees the rest of the field (`_unmarked_view`). A word it
+       doesn't flag is kept.
+    3. When it flags two or more words, as one span or several, each of them is asked again
+       alone, and only a word flagged alone is replaced; one flagged word is replaced as
+       today, with no second call.
+
+    The keep list (R-SAN-9) filters both calls; a failed call raises, so nothing is returned
+    half-checked (fail closed); the redactions hold only the final replacements. Accepted
+    gap (DOC-030.D2): a multi-word name with no word flagged alone stays. Without `entity`,
+    this is `sanitize_text`.
+    """
+    redactions: list[Redaction] = []
+    marked = _deterministic(text, field, rules, redactions)
+    if entity is not None:
+        for rule in rules.of_type(EntityRule):
+            marked = _visual_entity_rule(marked, field, rules, rule, entity, redactions)
+    return marked[0], redactions
 
 
 def sanitize_name(
