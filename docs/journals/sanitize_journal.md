@@ -760,3 +760,28 @@ Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the n
   - SAN-010.3 (PR #361, 2026-12-15): Reviewer APPROVE (full, at `4518d7f`, no findings), Privacy PASS. Note: the resident model may swap per chunk if `models.vlm` differs from `vlm_safe`; watch it on the box.
   - SAN-010 is done.
 
+
+## SAN-011 — Requirement (lead, from the human's ruling on #356, 2026-12-22)
+
+- **Objective:** a caption's visual words (`colors`, `clothing`, `setting`) survive the `entity` rule unless a word is an entity on its own, so the R-NAME-14 fill has words to work with (R-CAP-5, R-NAME-14).
+- **Details:** the caption node sanitizes each visual field in one call (R-SAN-3, CAP-001.D1). The `entity` model can tag a group of plain words as one name, or a word sitting next to a `literal` rule's placeholder token, so the field loses words before the name node reads it. The method of the live trace, on synthetic strings only, is on #356. The human chose to keep the field-level call and re-check word by word only when the model marks a group (DOC-030).
+- **Constraint:** only `colors`, `clothing` and `setting`. Subject, detail, caption, tags and the cleared-file `reference` (R-SAN-7) are unchanged. No threshold, label or model-tag change. Synthetic strings only in tests and recordings.
+- **Implements:** R-SAN-3, R-SAN-7, R-SAN-9, R-CAP-5, R-NAME-14 (DOC-030).
+
+## SAN-011 — Confirmed reading
+
+- **SAN-011.D1 — whole field, then words** (the human, 2026-12-22, relayed by the human's session; DOC-030). For the three visual fields:
+  1. `literal` and `regex` run over the whole field first, and the placeholder tokens they leave are never sent to the `entity` model.
+  2. One `entity` call goes over the remaining words, and the words it leaves untagged are kept.
+  3. If that call tags two or more words of the field, as one span or as several, each tagged word is asked again alone. A word tagged alone is replaced as usual; the others stay.
+  4. If only one word is tagged, it is replaced as today, with no second call.
+  5. The keep list (R-SAN-9) applies to both calls. A failed call fails closed as today. Only the final replacements go in `sanitize_log`.
+- **SAN-011.D2 — the accepted gap** (the human, DOC-030; DESIGN §13 C-37): a split name the model tags as a group passes if no word of it is tagged alone. R-NAME-14's "already checked in context" note is amended to match.
+- **SAN-011.D3 — where** (lead, provisional): in the sanitize package, as a variant of `sanitize_text` that the caption node uses for the three visual fields only, so the other fields keep their call and the name node's per-word fill check (NAME-009) is untouched.
+
+## SAN-011 — Tasks
+
+- [ ] SAN-011.1 — The caption visual fields: whole field, then words (DOC-030) · #371 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`, plus `tests/db/graph/test_caption_node.py` · regression tests: a fake detector that tags a group as one span, one that tags it as several spans, and a `literal` placeholder beside a colour · needs DOC-030's spec PR reviewed before code · then TST-020.1's gate re-run (#356)
+
+## SAN-011 — Results
+

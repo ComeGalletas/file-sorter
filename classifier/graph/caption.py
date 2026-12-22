@@ -64,6 +64,7 @@ from classifier.sanitize.rules import (
     Rules,
     load_rules,
     sanitize_text,
+    sanitize_visual,
 )
 
 if TYPE_CHECKING:
@@ -170,7 +171,13 @@ def sanitize_caption(
     tags = tuple(t for t in (clean(tag, FIELD_TAG) for tag in raw.tags) if t)
 
     def visual(text: str | None, field_name: str) -> str | None:
-        return None if text is None else clean(text, field_name)  # lead on #353: "" stays ""
+        # DOC-030.D1 (SAN-011.1): whole field, then words, for the entity rule; the other
+        # fields keep the single check.
+        if text is None:
+            return None
+        done, found = sanitize_visual(text, field_name, rules, entity)
+        redactions.extend(found)
+        return done.strip()  # lead on #353: "" stays ""
 
     colors = visual(raw.colors, FIELD_COLORS)
     clothing = visual(raw.clothing, FIELD_CLOTHING)
