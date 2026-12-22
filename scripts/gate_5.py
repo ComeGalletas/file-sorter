@@ -19,10 +19,14 @@ Runs inside the `test` container (`make gate-5`), in two sections:
     counts). A run that misses one of DOC-027's paths fails instead of passing vacuously.
     The thin-visual rows take five shapes (DOC-030): the seeded one, which keeps a literal
     seed beside the marker colour in `colors`, and four with no seed (two colours, one colour,
-    a two-word clothing value, a two-word setting value). The limit: the fill words are only
-    words the live check on #356 saw untagged when sent alone, so the coverage check proves
-    the fill path and DOC-030's joined-span case, never what the entity rule does to a word it
-    tags on its own (that word is not drawn).
+    a two-word clothing value, a two-word setting value). The visual words are only those the
+    per-word tally on #356 never saw tagged (TST-020.1.4): each sent alone 5 times through the
+    real entity rule (the example's), every one tagged 0 of 5; three words tagged 5 of 5 were
+    dropped. The accepted gap: the coverage check proves the fill path and DOC-030's
+    joined-span case, never what the entity rule does to a word it tags on its own (no such
+    word is drawn). And the tally is a sample of the live model under the example's entity
+    rule, not a proof: the gate run before it, on the local rules, lost single colours the
+    tally never saw tagged, so a word can still be tagged in a run and fail its row's marker.
   - real names (DOC-020.D2, TST-016.D2): box-only and informational. Every name in the
     git-ignored fixtures/names_local.txt goes through the sanitize rules and the
     `keep-original` and `descriptive` templates with a synthetic caption, and no `literal`
@@ -192,16 +196,16 @@ REFERENCE_TEMPLATES = ("descriptive", "reference")
 # which fails coverage. So they are plain technical colours and plain nouns, never a word that
 # doubles as a given name or a place: no amber, violet, rose, ruby, olive, jade, hazel and the
 # like (the lead's ruling on #356, after amber and violet failed the first run).
+# The visual words are only those the per-word tally on #356 (TST-020.1.4, the human's ruling,
+# option A) never saw tagged: each word sent alone through the real entity rule 5 times, as
+# the fill's per-word check sends it. Every colour, `poncho`, `smock`, `apron`, `cellar` and
+# `attic` were tagged 0 of 5; `tabard`, `quarry` and `jetty` were tagged 5 of 5 and are dropped.
+# The marker check wants every row, so a word the entity rule tags on its own would fail the
+# run, however DOC-030 checks the field.
 COLORS = ("teal", "cyan", "ochre", "slate")
-CLOTHING = ("poncho", "tabard", "smock", "apron")
-SETTINGS = ("cellar", "quarry", "attic", "jetty")
+CLOTHING = ("poncho", "smock", "apron")
+SETTINGS = ("cellar", "attic")
 ORIGINAL_WORDS = ("lantern", "kettle", "ladle", "thimble")
-# The no-seed shapes' clothing and setting pairs: the words the live check on #356 saw
-# untagged when sent alone. The marker check wants every row, so a word the entity rule tags on
-# its own would fail the run, however DOC-030 checks the field.
-PLAIN_CLOTHING = ("poncho", "smock", "apron")
-PLAIN_SETTINGS = ("cellar", "attic")
-assert set(PLAIN_CLOTHING) <= set(CLOTHING) and set(PLAIN_SETTINGS) <= set(SETTINGS)
 # No word here holds, or is held in, a word of eval/data/entity_synthetic.yaml or FILLER.
 REFERENCE_COINS = (
     "Quixtral Borrowind", "Yembrak Plethoran", "Grisvok Ammerdane", "Trullix Fenwhorl",
@@ -390,9 +394,9 @@ def _plain_visuals(shape: str, rng: random.Random) -> tuple[dict[str, str], str]
     elif shape == ONE_COLOUR:
         fields["colors"] = rng.choice(COLORS)
     elif shape == TWO_CLOTHING:
-        fields["clothing"] = " ".join(rng.sample(PLAIN_CLOTHING, 2))
+        fields["clothing"] = " ".join(rng.sample(CLOTHING, 2))
     else:
-        fields["setting"] = " ".join(rng.sample(PLAIN_SETTINGS, 2))
+        fields["setting"] = " ".join(rng.sample(SETTINGS, 2))
     filled = next(value for value in fields.values() if value)
     return fields, filled.split()[-1]
 

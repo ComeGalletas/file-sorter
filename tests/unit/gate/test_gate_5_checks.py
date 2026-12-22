@@ -217,8 +217,8 @@ NO_SEED_SHAPES = {
     # shape: (the field it fills, its word count, the words it draws from)
     "two-colours": ("colors", 2, gate_5.COLORS),
     "one-colour": ("colors", 1, gate_5.COLORS),
-    "two-clothing": ("clothing", 2, gate_5.PLAIN_CLOTHING),
-    "two-setting": ("setting", 2, gate_5.PLAIN_SETTINGS),
+    "two-clothing": ("clothing", 2, gate_5.CLOTHING),
+    "two-setting": ("setting", 2, gate_5.SETTINGS),
 }
 
 
@@ -266,6 +266,16 @@ def test_the_no_seed_shapes_hold_only_synthetic_words() -> None:
         assert len(words) == count and len(set(words)) == count and set(words) <= set(pool)
         assert row.marker == words[-1]
         assert all(getattr(c, f) == "" for f in gate_5.VISUAL_FIELDS if f != field_name)
+
+
+TAGGED_IN_THE_TALLY = ("tabard", "quarry", "jetty")  # tagged 5 of 5 alone (#356, TST-020.1.4)
+
+
+def test_the_visual_fields_draw_no_word_the_tally_saw_tagged() -> None:
+    assert not set(TAGGED_IN_THE_TALLY) & {*gate_5.COLORS, *gate_5.CLOTHING, *gate_5.SETTINGS}
+    for row in draw():
+        words = {w for f in gate_5.VISUAL_FIELDS for w in getattr(row.caption, f).split()}
+        assert not words & set(TAGGED_IN_THE_TALLY)
 
 
 def test_the_coined_words_hold_no_entity_or_filler_word() -> None:
