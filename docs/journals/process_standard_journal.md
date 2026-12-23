@@ -794,10 +794,10 @@ Then a fresh readability check before `m5-approved`.
   - **Review:** every author and source found is listed for review (human: "a control for the artist but that has to be retrieved first").
   - This is the one exception to DOC-027.D8.
   - Q-13, whether adult files' handles may be looked up, is open. Provisional: not looked up.
-- **DOC-028.D6: naming by condition (R-NAME-20, R-NAME-1).** *(Amended: Q-14 answered, D12.)* `naming.rules` is an ordered list of `{when, template}` entries, and the first match wins. A condition can test the author or source and its confidence, a known author, the topic, format and branch, or clearing. New tokens: `{author}`, `{source}`, `{source_id}`, `{title}`, also usable in folder layouts. `descriptive` becomes `{reference|or={author}}_{subject}_{detail|max=40}`. Q-14, whether to carry both names, is open. Provisional: the character only. (human: "a template for renaming certain images or files")
+- **DOC-028.D6: naming by condition (R-NAME-20, R-NAME-1).** *(Amended: Q-14 answered, D12.)* `naming.rules` is an ordered list of `{when, template}` entries, and the first match wins. A condition can test the author or source and its confidence, a known author, the topic, format and branch, or clearing. New tokens: `{author}`, `{source}`, `{source_id}`, `{title}`, also usable in folder layouts. `descriptive` becomes `{reference|or={author}}_{subject}_{detail|max=40}`. Q-14, whether to carry both names, was open here, with the character only as the provisional default. *(Superseded by D12: the names carry both, and R-NAME-1 holds the current template.)* (human: "a template for renaming certain images or files")
 - **DOC-028.D7: writing the record into copies (R-NAME-21, R-SAN-8, M7).** `attribution.write_metadata: false` by default. When it's on, the copy gets XMP `dc:creator` and `dc:source`.
 - **DOC-028.D8: external AI vision is parked (R-NAME-21, P-3, Q-15).** *(Amended: the switch is now `external.send_images`, D13.)* It is a future, unscheduled milestone. `attribution.external_vision` accepts only `off`. Building it takes the human's rule change to P-3 and CLAUDE.md first. (human: "allow for an option to pass the image to an external AI ... for now just keep that option as a milestone and keep everything local")
-- **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which now also covers an author on a cleared file; and everything else that leaves the box still passes the full `entity` rule.
+- **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which doesn't extend to an author: one that isn't on the human's lists passes the `entity` rule, on a cleared file too (D9); and everything else that leaves the box still passes the full `entity` rule.
 
 - **The 2026-12-22 round** answers #363's review and changes D1 to D6 as follows. Where they differ, D9 to D15 win.
 - **DOC-028.D9: the review decisions** (human, 2026-12-22: "keep the other recommendations").
@@ -915,6 +915,40 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human
 - [x] DOC-030.1 — DESIGN.md: the visual fields' second look when a group is tagged, and the accepted gap · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
 
 ## DOC-030 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-031 — Requirement (human, 2026-12-22)
+
+**Objective:** Make a filled name say what is in the picture before its colours, and stop a name from starting or ending with a joining word.
+
+**Details:** the order of the R-NAME-14 fill; a trim of joining words at both ends of a name; pictures with a real face as a future sending option; the original-name hint's condition in CLAUDE.md; the wording of two DOC-028 entries that later decisions left behind.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No gate criterion, threshold or model tag changes. The `entity` rule isn't loosened anywhere.
+
+## DOC-031 — Confirmed reading
+
+- **DOC-031.D1: clothing, then setting, then colors (R-NAME-14 step 1).** It replaces DOC-027.D3's order, in which up to three colors can make a name long enough alone, and clothing and setting are then never used. The stop rule, the skipping of held words and the one-word-per-call check (DOC-029.D1) are unchanged.
+- **DOC-031.D2: no joining word at either end (R-NAME-9).**
+  - The list is a setting, `naming.joining_words`, in line with R-CFG-2: a, an, and, at, by, for, from, in, of, on, or, the, to, with. An empty list turns the trim off.
+  - Only file-derived words are dropped. A title in `{reference}` and a template's fixed text are kept, because a title may start with a joining word.
+  - The trim is R-NAME-9's last step, after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. The deterministic rules run once more after a drop, as for the other R-NAME-9 drops (NAME-007.D6).
+- **DOC-031.D3: a lone colour word can be tagged as a name, accepted (R-CAP-5, R-NAME-14).** The live `entity` model can tag a single plain colour word (seen on synthetic words only, method on #356). What decides it, the loaded rules or the run itself, is still being measured there. The word is then replaced and the name goes without it. The human was offered a fixed list of colour words exempt from the rule, and it was not adopted. TST-020.1's draw uses only words the model is not seen to tag alone; its marker check stays as strict as it is.
+- **DOC-031.D4: the name's own words keep the joined check (R-SAN-7).** One `entity` call sees `subject` and `detail` together, so a name split across them is seen whole (PR #329's privacy review). A wide tag can also remove plain words beside it. The human was offered the "whole, then words" method of DOC-030.D1 here, with the note that a name made of ordinary words could then stay, and kept the stricter check. (human, 2026-12-22: "Only the other three")
+- **DOC-031.D5: real faces and the web are the user's choice, later (R-SAN-11, R-NAME-21, Q-15).** The real-face check is an option like the others: once `external.send_images` is built, a user may choose to send pictures with a real face for review. Claude's reading: it takes both settings, `people.privacy: off` and `external.send_images`, so neither one alone sends a face. Both keep their safe defaults, both stay unbuilt, and the hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "in the future, the real face privacy check is also an option")
+- **DOC-031.D6: CLAUDE.md matches DOC-028.D14.** The hard rule's exception for the original-name hint now names its `real_face = none` condition, as R-SAN-10 does. It narrows the text to the rule already decided. (human, 2026-12-22: "yes, add the correction to CLAUDE.md")
+
+## DOC-031 — Plan
+
+Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-9 and R-NAME-14, §6 `naming.joining_words`, §13 C-38; R-SAN-11, R-NAME-21 and Q-15 for D5) and CLAUDE.md's hard rules (D6), human-side; no code. The lead assigns the build: the fill order, the trim with its setting, and TST-020.1's draw. Suggested regression tests: a joining word at each end, several in a row, one inside the name, a title that starts with one, a template's fixed text, a trailing `{seq}`, a dropped placeholder that leaves a joining word at the end, a name made only of joining words, and an empty list.
+
+## DOC-031 — Tasks
+
+- [x] DOC-031.1 — DESIGN.md: the fill order, the joining-word trim and the accepted colour gap; the DOC-028 wording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-031.2 — CLAUDE.md: the hint's condition; DESIGN.md: real faces as a future sending option (D5, D6) · same session and acceptance
+
+## DOC-031 — Results
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
