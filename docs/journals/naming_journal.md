@@ -1,7 +1,7 @@
 # Naming — journal
 
 **ID:** NAME-001 (+ NAME-002, CLI-010) · **Systems:** NAME (+ PIPE, CLI, SAN, FOP, DB) · **Type:** feature ·
-**Status:** done (M5: NAME-001 to NAME-009) · **Milestone:** m5 ·
+**Status:** in progress (M5: NAME-001 to NAME-009 done; NAME-010) · **Milestone:** m5 ·
 **Issues:** see each Tasks section · **Branch:** per task (`office/*`)
 
 <!--
@@ -519,3 +519,31 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 ## NAME-009 — Results
 
 - **Lead, at merge (NAME-009.1, PR #369, 2026-12-18):** Reviewer APPROVE (full, at `17d58c8`), Privacy PASS. Pre-push: 3965 passed, 75 deselected; acceptance `test_templates.py` 173 passed. Each fill word goes to the full sanitize alone, the file-derived block keeps its check, `literal`/`regex` run over the joined final stem, and R-NAME-9 and the thin count follow as before. With no deterministic rules passed, the fill keeps the joined check, which fails closed (Q1). `sanitize` answers are cached by exact text within one `render_name` call only (Q2). The regression test uses a fake that tags any multi-word span and fails on the joined code. Status DONE. NAME-009 is done.
+
+## NAME-010 — Requirement (lead, from DOC-031, 2026-12-22)
+
+- **Objective:** a thin name is filled with what the picture shows before its colors, and no name starts or ends with a joining word (R-NAME-9, R-NAME-14).
+- **Details:** R-NAME-14's fill appends `{clothing}`, then `{setting}`, then `{colors}` (DOC-031.D1, replacing DOC-027.D3's colors first). R-NAME-9 gains a last step that drops the words on `naming.joining_words` from both ends of the name's own text, repeatedly, so long as they are file-derived (DOC-031.D2).
+- **Constraint:** no change to the `entity` check, its labels or its call granularity. The name's own words keep the joined check (DOC-031.D4), and the fill keeps one word per call (NAME-009.D1). No colour list is exempt (DOC-031.D3). No threshold or model tag changes. Synthetic strings only in tests.
+- **Implements:** R-NAME-9, R-NAME-14, R-CFG-2.
+
+## NAME-010 — Confirmed reading
+
+- **NAME-010.D1 — only the order changes in the fill** (DOC-031.D1). The stop rule, the skipping of words the name already holds, the whole-field unit (NAME-008.D5) and the per-word check (NAME-009.D1) stay as they are.
+- **NAME-010.D2 — the trim is R-NAME-9's last step** (DOC-031.D2; the human's session confirmed on 2026-12-22). It runs after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. After a drop, the deterministic rules run once more, as for the other R-NAME-9 drops (NAME-007.D6, now in R-NAME-9).
+- **NAME-010.D3 — what the trim passes over and what stops it** (DOC-031.D2):
+  - passed over and kept: the `nsfw_` prefix and generated numbers (`{seq}`, a collision suffix);
+  - kept, and they stop the trim: `{reference}` words (and from M6 `{author}`, `{source}` and `{title}`) and a template's fixed text;
+  - an empty `naming.joining_words` turns the trim off.
+- **NAME-010.D4 — a name the trim empties** (lead, from the existing rules; the human's session's reading, 2026-12-22, not a new ruling):
+  - The trim runs to the end and may leave nothing. It doesn't keep a last joining word.
+  - An empty stem has 0 informative words, so R-NAME-14 fills it where the fill applies.
+  - If the name is still empty after the fill and the second trim, or the template takes no fill, NAME-001.D4 applies: `short_hash`, with the `nsfw_` prefix still added, and R-NAME-14's `thin_name` flag as usual.
+- **NAME-010.D5 — one desk, one after the other.** Both tasks change `classifier/naming/templates.py`, so NAME-010.2 starts from `main` after NAME-010.1 merges. TST-020.1's gate re-run (#356) follows NAME-010.2, with its draw moved to the new first fill field.
+
+## NAME-010 — Tasks
+
+- [ ] NAME-010.1 — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short)
+- [ ] NAME-010.2 — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list
+
+## NAME-010 — Results

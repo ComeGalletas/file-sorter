@@ -735,7 +735,7 @@ Decisions:
 - **SAN-010.D2 — `cleared` is computed, not stored** (lead, provisional): one function reads the stored answers, the topic, `has_sensitive_text` and `sanitize_log`; the caption and name nodes both call it, so they can't disagree. `reclassify` (not built yet) reruns the call.
 - **SAN-010.D3 — the eval** (lead, provisional): public numbers come from synthetic drawn figures only (expect `none`). A photorealistic face can't be drawn in code, so the `real`/`identifiable` side is pinned by the fail-safe unit tests; any look at the labelled fixtures stays on the box and is never published (no gate criterion covers it).
 - **SAN-010.D4 — rows without an answer** (lead, provisional): a row classified before `0011` has a null `real_face` and is not cleared.
-- **Q-12** (open, DESIGN §14): a `real` face blocks like `identifiable` until the human answers.
+- **Q-12** (DESIGN §14): a `real` face blocks like `identifiable` in M5. Answered by the human on 2026-12-22 (DOC-028, PR #363): from M6, only a recognizable face blocks fictional names, under `people.privacy` (R-SAN-10, R-SAN-11).
 - **SAN-010.D5 — failures** (lead, on #349, provisional): `OllamaUnavailable` propagates and the node rolls back, like classify and caption; the fail-safe covers per-file failures only. The schema's first field, `observation`, is discarded and never returned, stored, logged or shown.
 - **SAN-010.D6 — `0011`'s downgrade** (lead, on #350, provisional): it refuses only while a row holds `thin_name` or one of the four new `caption:` fields, not over non-null privacy columns (a reclassify recomputes them).
 - **SAN-010.D7 — sensitive text** (lead, on #351, provisional; for the human): `cleared()` requires `has_sensitive_text is not true`. OCR is optional and off (R-SAN-5), so the column is null on every row; a strict `= false` would clear nothing.
@@ -781,7 +781,9 @@ Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the n
 
 ## SAN-011 — Tasks
 
-- [ ] SAN-011.1 — The caption visual fields: whole field, then words (DOC-030) · #371 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`, plus `tests/db/graph/test_caption_node.py` · regression tests: a fake detector that tags a group as one span, one that tags it as several spans, and a `literal` placeholder beside a colour · needs DOC-030's spec PR reviewed before code · then TST-020.1's gate re-run (#356)
+- [x] SAN-011.1 — The caption visual fields: whole field, then words (DOC-030) · #371 · Pipeline · acceptance: `tests/unit/sanitize/test_entity.py`, plus `tests/db/graph/test_caption_node.py` · regression tests: a fake detector that tags a group as one span, one that tags it as several spans, and a `literal` placeholder beside a colour · then TST-020.1's gate re-run (#356) · SAN-011.1.1 `3202d8f` · merged in PR #373
 
 ## SAN-011 — Results
+
+- **Lead, at merge (SAN-011.1, PR #373, 2026-12-22):** Reviewer APPROVE (full, at `3202d8f`), Privacy PASS. Pre-push: 3986 passed, 75 deselected; acceptance `test_entity.py` 104 passed. `sanitize_visual` checks each visual field whole, then each word alone, and replaces only what both calls agree on; the caption node uses it for `colors`, `clothing` and `setting` only. Minor findings, not blocking: a zero-word span replaces nothing; `x[L]y` merges words in the model's view. Status DONE. SAN-011 is done. Gate 5's next run showed a further gap, a lone colour word tagged alone, which the human accepted (DOC-031.D3).
 
