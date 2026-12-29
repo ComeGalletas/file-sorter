@@ -760,6 +760,95 @@ Then a fresh readability check before `m5-approved`.
 - **Status:** in review.
 - **Privacy:** generic wording and synthetic examples only; no names, captions or counts from the human's images.
 
+## DOC-028 — Requirement (human, 2026-12-15)
+
+**Objective:** Record who made each image and where it comes from. The sorter finds this by itself from every clue it can, and the human controls the result.
+1. An artist's original character often has no name or references, so the author or the source is the useful label.
+2. The sorter should find it on its own, from the file name or any sign in the picture, with a web search to confirm, so it stays independent and quick to understand.
+3. The face check keeps its own job, deciding whether a character's or person's name may be used. Attribution is separate, and it gets naming conditions: a template that adds the author or source for certain images.
+4. The local VLM gets a visual test of reading clues: a title, a name, a signature, anything that helps.
+5. An option to send the image to an external AI is recorded as a future milestone only. Everything stays local for now.
+
+**Constraint:**
+- This is a human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1). The index row and the build tasks are the lead's (RUN-002.D13).
+- No pixels leave the box (P-3).
+- Real handles and names live only in the git-ignored `sanitize.yaml` and the local database, never in the repo.
+- No gate criterion, threshold or model tag changes.
+
+## DOC-028 — Confirmed reading
+
+- **DOC-028.D1: the record (R-NAME-15, M5).** *(Amended: M6 instead of M5, D9.)* A new `attribute` node writes one local `attributions` row per file. It holds the author, the source, the source ID, a title, the evidence kinds, a confidence, and from M6 the author reference. It is never logged or committed. The API and UI may show it. (human, 2026-12-15: "consider adding the artist's name, source or author more specifically to any picture")
+- **DOC-028.D2: clues from the file (R-NAME-16, M5).** *(Amended: M6, and read by the `attribute` node itself, D9.)* Configurable file-name patterns with named groups, generic in the repo, the human's own in a git-ignored file. Also the original's creator metadata (EXIF, XMP, IPTC), read before stripping. Both are held in memory for the `attribute` node only. (human: "either through the file name, or any sign of information")
+- **DOC-028.D3: the clue pass (R-NAME-17, M5).** *(Amended: M6, D9.)* A dedicated local VLM call (`prompts/clues_v1.md`, image only). It returns a title, a signature, handles, sites and logos, each empty when nothing is legible, and never guesses from style. It is evaluated visually on synthetic pictures with drawn clues and on decoys, for recall and for invented clues. Its raw text is never stored or named (R-SAN-5). (human: "add a visual test for the local VLM to read the image for any clue")
+- **DOC-028.D4: the privacy split (R-NAME-18).** *(Amended: no `entity` exemption on cleared files, D9.)*
+  - **Cleared files:** any evidence counts, and the author and source get the `entity` exemption in the name.
+  - **Real-face or otherwise uncleared files:** only strong evidence counts, which means the human's `known` or `allow` lists or a strong file-name pattern. Metadata authors count only when listed, and nothing is looked up outside the box.
+  - **`personal_data` or `people`:** only the lists count.
+  - The `block` list always wins.
+  - A low-confidence author is recorded but not named, unless a rule asks for it.
+  - (human: "the face check is to find the character or person in the image ... however, there should also be a way to ... add the author's or source name")
+- **DOC-028.D5: lookup and lists (R-NAME-19).** *(Amended: narrower lookup text, D9; Q-13 answered.)*
+  - **Lookup (M6):** the local `author` and `source` references are checked first, then a web search with the handle or ID text alone. The judge confirms, and the result is written back.
+  - **Where it may go:** `attribution.web_lookup: searxng` is the default (human: "allow via searxng"). `any` also allows `brave` and `claude` through egress (human: "add the option to allow handles to be sent to the outside"). `off` keeps everything on the box.
+  - **The lists:** `block`, `allow` and `known` live in the git-ignored `sanitize.yaml` (human: "black/whitelist certain ones specifically by the user's needs"; "add known tags").
+  - **Review:** every author and source found is listed for review (human: "a control for the artist but that has to be retrieved first").
+  - This is the one exception to DOC-027.D8.
+  - Q-13, whether adult files' handles may be looked up, is open. Provisional: not looked up.
+- **DOC-028.D6: naming by condition (R-NAME-20, R-NAME-1).** *(Amended: Q-14 answered, D12.)* `naming.rules` is an ordered list of `{when, template}` entries, and the first match wins. A condition can test the author or source and its confidence, a known author, the topic, format and branch, or clearing. New tokens: `{author}`, `{source}`, `{source_id}`, `{title}`, also usable in folder layouts. `descriptive` becomes `{reference|or={author}}_{subject}_{detail|max=40}`. Q-14, whether to carry both names, was open here, with the character only as the provisional default. *(Superseded by D12: the names carry both, and R-NAME-1 holds the current template.)* (human: "a template for renaming certain images or files")
+- **DOC-028.D7: writing the record into copies (R-NAME-21, R-SAN-8, M7).** `attribution.write_metadata: false` by default. When it's on, the copy gets XMP `dc:creator` and `dc:source`.
+- **DOC-028.D8: external AI vision is parked (R-NAME-21, P-3, Q-15).** *(Amended: the switch is now `external.send_images`, D13.)* It is a future, unscheduled milestone. `attribution.external_vision` accepts only `off`. Building it takes the human's rule change to P-3 and CLAUDE.md first. (human: "allow for an option to pass the image to an external AI ... for now just keep that option as a milestone and keep everything local")
+- **What doesn't change:** the face check and its clearing conditions; the accepted `reference` fail-open risk (DOC-027.D5), which doesn't extend to an author: one that isn't on the human's lists passes the `entity` rule, on a cleared file too (D9); and everything else that leaves the box still passes the full `entity` rule.
+
+- **The 2026-12-22 round** answers #363's review and changes D1 to D6 as follows. Where they differ, D9 to D15 win.
+- **DOC-028.D9: the review decisions** (human, 2026-12-22: "keep the other recommendations").
+  - **Storing (A):** CLAUDE.md gets a narrow exception for the local `attributions` table.
+  - **Names (B):** an author or source that isn't on the `known` or `allow` list passes the full `entity` rule. This replaces D4's exemption on cleared files, so the accepted `reference` risk (DOC-027.D5) does not extend to authors.
+  - **Lookups (C):** only a handle-shaped word, or a site plus an ID, after every rule. DOC-027.D8's withholding covers author and source words everywhere else.
+  - **Signatures (D):** the next privacy prompt stops counting signatures, watermarks, site marks and artist handles on an artwork as personal data. It also stops counting a face, which `real_face` covers; otherwise D10 would have no effect.
+  - **Precedence (E):** `block`, then `off`, then `allow` and `known`. Matching ignores case, accents and a leading `@`, and includes aliases.
+  - **Milestone (F):** all of attribution is M6. M5's approved scope is unchanged, migration `0012` stays as merged, and gate 5 seeds no author paths. A later migration adds `{author}` to `descriptive`.
+  - **Q-13:** adult files aren't looked up yet; the setting is reserved. **CAP-005.D9** is confirmed: each visual field may be empty.
+- **DOC-028.D10: real faces and the people-privacy setting (Q-12, R-SAN-10, R-SAN-11).**
+  - A real face that isn't recognizable has no effect on a name. (human, 2026-12-22: "a real face doesnt do anything")
+  - With `people.privacy: on`, the default, a recognizable face is never identified. Claude's reading of "ignored completely": the person isn't identified, and the file stays uncleared as today, so a caption model's guess can't become a name.
+  - `off` is reserved. It would allow naming from people the human added and from names already written in the file. (human: "the AI can search for who that person is or check local info about an person added to the application")
+  - Claude's limit on that: a search uses written text only, never the face, because pixels don't leave the box (P-3). How a local match works is Q-16.
+  - It covers real human faces only. Drawn and stylized faces keep their own setting, `naming.fictional_names`. (human, 2026-12-22: "it only applies to real human faces")
+- **DOC-028.D11: choices are settings (R-CFG-2).** Sorting, moving and renaming behavior gets a named setting with a safe default, shown in the dashboard from M8. The hard rules are not settings. (human: "consider keeping it as an option, so the user can choose how they want to sort, move and rename their files")
+- **DOC-028.D12: character and author both, by default (Q-14, R-NAME-1, R-NAME-20).** `attribution.names` can make the author a fallback or turn it off. (human: "Character and author")
+- **DOC-028.D13: one switch for sending images off the box (R-NAME-21, Q-15).** `external.send_images` replaces D8's `attribution.external_vision` and covers every use, not only attribution. It stays disabled and unbuilt; the lead proposes where and when it goes. The hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "consider adding a new option to send images off the PC, for now keep it disabled")
+- **DOC-028.D14: a real face hides the raw file name (R-SAN-10).** D10 lets a file with an unrecognizable real face be cleared, which would have opened DOC-027.D5's accepted `reference` risk to photos of real people. So such a file never gets the in-memory original-name hint; the caption model sees `original_sanitized` only. What remains is a name the model reads in or recognizes from the picture. (human, 2026-12-22: "hide the file name, but consider the meta data that could be sent alongside the picture")
+  - The metadata half is a planning input for `external.send_images` (Q-15): which checked descriptive fields could go with an image. It is disabled and unbuilt.
+- **DOC-028.D15: `allow` follows `web_lookup` (R-NAME-19).** An allow-listed handle or ID never goes to a backend the setting excludes. (human, 2026-12-22: "Follow the setting (Recommended)")
+
+## DOC-028 — Plan
+
+The rule text goes in DESIGN.md: §1, §3, R-SAN-5, R-SAN-8, R-SAN-10, R-SAN-11, R-NAME-1, R-NAME-2, R-NAME-5, R-NAME-11, R-NAME-15 to R-NAME-21, R-CFG-2, §5, §6, §11, C-35, and Q-12 to Q-16; and in CLAUDE.md's hard rules (D9). It is a human-side change, with no code.
+
+The lead plans the build tasks at each milestone's G0:
+- **M6:**
+  - the `attributions` table and the `attribute` node, with the file-name patterns and metadata clues; `naming.rules`, the new tokens and the `descriptive` migration; the relaxed clearing and the `people.privacy` setting (Pipeline);
+  - the clue-pass prompt with its visual eval, and `privacy_v2` with its eval (ML);
+  - the lookup, the `author` and `source` references, the lists and the `refs` commands;
+  - author and metadata values in the sanitized-name test's synthetic draw, and the local patterns file in `.gitignore` before it can exist;
+  - the committed generic `filename_patterns` list, each pattern tested on synthetic names.
+- **M7:** writing the record into copies.
+- **M8:** the settings page and the author review.
+- **Unscheduled:** `external.send_images` (D13). The lead proposes its milestone and limits at M6 G0.
+
+## DOC-028 — Tasks
+
+- [x] DOC-028.1 — DESIGN.md artist rules, first draft (4b9a3ef) · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` (the spec text itself is checked by the lead's review)
+- [x] DOC-028.2 — attribution rewrite: author and source, the record, file-name and metadata clues, the clue pass and its visual eval, the privacy split, the lookup and lists, naming by condition, the M7 and future options (739bc13)
+- [x] DOC-028.3 — the human's decisions on #363's review, and the answers to Q-12 to Q-14: D9 to D12 (9ba7b4f)
+- [x] DOC-028.4 — people privacy for real faces only, and one disabled switch for sending images (D10, D13) (8b04199)
+- [x] DOC-028.5 — the privacy re-audit: no original-name hint with a real face (D14), `allow` follows `web_lookup` (D15), M6 markers, D1 to D8 annotated
+
+## DOC-028 — Results
+
+- **Status:** in review.
+- **Privacy:** generic wording and synthetic examples only; no handles, names, captions or counts from the human's images.
+
 ## DOC-029 — Requirement (human, 2026-12-18)
 
 **Objective:** Fix how the R-NAME-14 fill's words reach the `entity` model. TST-020.1's gate-5 coverage check covers the fill completing a thin name. A live check of the configured text model showed the mechanism. It used synthetic strings only, and its method is posted on #356 as kinds and positions. When the re-check sends the appended words joined to each other or to the name's other file-derived words, the model can tag the joined run as one name, and every word in it is wiped. (Synthetic: `zorp_teal_poncho` sent as one run may come back tagged whole, while `teal` sent alone doesn't.)
@@ -826,6 +915,72 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human
 - [x] DOC-030.1 — DESIGN.md: the visual fields' second look when a group is tagged, and the accepted gap · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
 
 ## DOC-030 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-031 — Requirement (human, 2026-12-22)
+
+**Objective:** Make a filled name say what is in the picture before its colours, and stop a name from starting or ending with a joining word.
+
+**Details:** the order of the R-NAME-14 fill; a trim of joining words at both ends of a name; pictures with a real face as a future sending option; the original-name hint's condition in CLAUDE.md; the wording of two DOC-028 entries that later decisions left behind.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the build tasks are the lead's (RUN-002.D13). No gate criterion, threshold or model tag changes. The `entity` rule isn't loosened anywhere.
+
+## DOC-031 — Confirmed reading
+
+- **DOC-031.D1: clothing, then setting, then colors (R-NAME-14 step 1).** It replaces DOC-027.D3's order, in which up to three colors can make a name long enough alone, and clothing and setting are then never used. The stop rule, the skipping of held words and the one-word-per-call check (DOC-029.D1) are unchanged.
+- **DOC-031.D2: no joining word at either end (R-NAME-9).**
+  - The list is a setting, `naming.joining_words`, in line with R-CFG-2: a, an, and, at, by, for, from, in, of, on, or, the, to, with. An empty list turns the trim off.
+  - Only file-derived words are dropped. A title in `{reference}` and a template's fixed text are kept, because a title may start with a joining word.
+  - The trim is R-NAME-9's last step, after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. The deterministic rules run once more after a drop, as for the other R-NAME-9 drops (NAME-007.D6). R-NAME-9 now states that re-run for every drop, which makes NAME-007.D6, provisional until then, part of the spec.
+- **DOC-031.D3: a lone colour word can be tagged as a name, accepted (R-CAP-5, R-NAME-14).** The live `entity` model can tag a single plain colour word (seen on synthetic words only, method on #356). What decides it, the loaded rules or the run itself, is still being measured there. The word is then replaced and the name goes without it. The human was offered a fixed list of colour words exempt from the rule, and it was not adopted. TST-020.1's draw uses only words the model is not seen to tag alone; its marker check stays as strict as it is.
+- **DOC-031.D4: the name's own words keep the joined check (R-SAN-7).** One `entity` call sees `subject` and `detail` together, so a name split across them is seen whole (PR #329's privacy review). A wide tag can also remove plain words beside it. The human was offered the "whole, then words" method of DOC-030.D1 here, with the note that a name made of ordinary words could then stay, and kept the stricter check. (human, 2026-12-22: "Only the other three")
+- **DOC-031.D5: real faces and the web are the user's choice, later (R-SAN-11, R-NAME-21, Q-15).** The real-face check is an option like the others: once `external.send_images` is built, a user may choose to send pictures with a real face for review. Claude's reading: it takes both settings, `people.privacy: off` and `external.send_images`, so neither one alone sends a face. Both keep their safe defaults, both stay unbuilt, and the hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "in the future, the real face privacy check is also an option")
+- **DOC-031.D6: CLAUDE.md matches DOC-028.D14.** The hard rule's exception for the original-name hint now names its `real_face = none` condition, as R-SAN-10 does. It narrows the text to the rule already decided. (human, 2026-12-22: "yes, add the correction to CLAUDE.md")
+
+## DOC-031 — Plan
+
+Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-9 and R-NAME-14, §6 `naming.joining_words`, §13 C-38; R-SAN-11, R-NAME-21 and Q-15 for D5) and CLAUDE.md's hard rules (D6), human-side; no code. The lead assigns the build: the fill order, the trim with its setting, and TST-020.1's draw. Suggested regression tests: a joining word at each end, several in a row, one inside the name, a title that starts with one, a template's fixed text, a trailing `{seq}`, a dropped placeholder that leaves a joining word at the end, a name made only of joining words, and an empty list.
+
+## DOC-031 — Tasks
+
+- [x] DOC-031.1 — DESIGN.md: the fill order, the joining-word trim and the accepted colour gap; the DOC-028 wording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-031.2 — CLAUDE.md: the hint's condition; DESIGN.md: real faces as a future sending option (D5, D6) · same session and acceptance
+
+## DOC-031 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-032 — Requirement (human, 2026-12-22)
+
+**Objective:** Let the human judge M5's names on real results from several image sets, instead of a synthetic word count stopping gate 5 first.
+
+**Details:** gate 5 reports missing fill words and no longer fails on them; the human's review is the deciding check for the names, for now.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the gate change are the lead's to allocate (RUN-002.D13). The leak criterion, the thresholds, the model tags and the sanitize rules don't change.
+
+## DOC-032 — Confirmed reading
+
+- **DOC-032.D1: a missing fill word is a reported result, not a failure (§11 M5, §13 C-39).**
+  - It covers the marker words of the thin synthetic rows, filled from the visual fields or from the original name.
+  - The gate prints, per shape, how many markers were kept and lost, and splits the losses into those with a recorded `entity` redaction and those without. Synthetic rows only.
+  - The human was offered a narrower change, in which a loss without a recorded redaction would still fail, and chose to remove the failure condition. (human, 2026-12-22: "remove the failure condition for missing words")
+- **DOC-032.D2: what still fails the gate.** Any sensitive value in the 500 names; no thin row filled at all; a fictional name missing from a cleared row or present in another row (R-SAN-10).
+- **DOC-032.D3: the human is the evaluator, for now.** The human compares the proposed names with the images, over more than one image set. Those runs are dry runs with the source read-only. Their names, files and counts stay on the box and never go in an issue, PR or journal. (human, 2026-12-22: "I can verify if the naming corresponds to the actual image")
+- **DOC-032.D4: provisional.** The human said "for now", so the failure condition is looked at again after that review.
+- **DOC-032.D5: the sanitize rules stay as they are.** The human was also offered a second question for a single tagged word in a visual field (R-CAP-5) and didn't take it.
+
+## DOC-032 — Plan
+
+Rule text in DESIGN.md (§11 M5, §13 C-39), with two wording follow-ups from #375's review (R-NAME-9's heading, Q-15's status), human-side; no code. The lead allocates the change to `scripts/gate_5.py` and its tests: a lost marker with and without a recorded redaction is reported and passes, and every condition in D2 still fails.
+
+## DOC-032 — Tasks
+
+- [x] DOC-032.1 — DESIGN.md: missing fill words are reported, and the human's review decides · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-032 — Results
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; no names, captions or counts from the human's images.

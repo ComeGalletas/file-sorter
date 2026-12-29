@@ -794,10 +794,25 @@ def test_a_name_with_enough_words_is_not_filled() -> None:
 
 
 def test_the_visual_fields_fill_in_order_and_stop_once_enough() -> None:
+    # NAME-010.D1 (DOC-031.D1): clothing, then setting, then colors.
     row = dict(colors="teal gold", clothing="white kimono", setting="night sky")
-    assert filled("zorp", **row) == Rendered("zorp_teal_gold", thin=False)
-    assert filled("zorp", **(row | dict(colors=""))) == Rendered("zorp_white_kimono")
-    assert filled("zorp", **(row | dict(colors="", clothing="hat"))).stem == "zorp_hat_night_sky"
+    assert filled("zorp", **row) == Rendered("zorp_white_kimono", thin=False)
+    assert filled("zorp", **(row | dict(clothing=""))) == Rendered("zorp_night_sky")
+    assert filled("zorp", **(row | dict(clothing="hat"))).stem == "zorp_hat_night_sky"
+    assert filled("zorp", **(row | dict(clothing="hat", setting=""))).stem == "zorp_hat_teal_gold"
+
+
+def test_clothing_comes_first_and_colors_only_if_still_short() -> None:
+    # NAME-010.1 regression: the old order (colors first) gave "zorp_teal_hat" here.
+    full = Recorder()
+    out = filled("zorp", colors="teal", clothing="hat", setting="sky", full=full)
+    assert out == Rendered("zorp_hat_sky", thin=False)
+    assert "teal" not in full.seen  # colors are never reached
+    full = Recorder()
+    config = naming(min_informative_words=5)
+    out = filled("zorp", colors="teal", clothing="hat", setting="sky", config=config, full=full)
+    assert out == Rendered("zorp_hat_sky_teal", thin=True)  # still short: colors go last
+    assert full.seen == ["zorp", "hat", "sky", "teal"]  # one fill word per call, in order
 
 
 def test_a_field_is_appended_whole() -> None:
@@ -840,7 +855,7 @@ def test_the_fill_gets_the_full_recheck() -> None:
     # included) see them, one word per call (NAME-009.D1), and a word they redact is dropped as
     # a placeholder (R-NAME-9). The base block isn't sent again (NAME-009.D1, Q2).
     full = Recorder({"krandle": "[PERSON]"})
-    out = filled("zorp", colors="teal", clothing="krandle hat", full=full)
+    out = filled("zorp", colors="krandle hat", clothing="teal", full=full)
     assert full.seen == ["zorp", "teal", "krandle", "hat"]
     assert out == Rendered("zorp_teal_hat", thin=False)
 
@@ -858,7 +873,7 @@ def test_nothing_to_fill_with_leaves_the_name_thin() -> None:
 
 def test_an_all_placeholder_name_is_filled() -> None:
     out = filled("person", "org", colors="teal gold", clothing="kimono")
-    assert out == Rendered("teal_gold_kimono", thin=False)
+    assert out == Rendered("kimono_teal_gold", thin=False)  # clothing first (NAME-010.D1)
 
 
 def test_the_fill_goes_before_a_trailing_seq() -> None:
