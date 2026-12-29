@@ -894,7 +894,8 @@ def test_the_visual_fields_fill_a_thin_name(
 ) -> None:
     h = _add(db, 70, caption=_visual_caption("zorp", colors="teal gold", clothing="kimono"))
     assert name(db, _ctx(folders, _filling(config))) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/zorp_teal_gold.png")
+    # NAME-010.D1: clothing first, then colors while the name is still short.
+    assert _row(db, h)["proposed_path"].endswith("/zorp_kimono_teal_gold.png")
     assert _review(db, h) == (False, None)
 
 

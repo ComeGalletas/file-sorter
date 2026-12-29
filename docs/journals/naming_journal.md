@@ -543,7 +543,16 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-010 — Tasks
 
-- [ ] NAME-010.1 — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short)
+- [x] NAME-010.1 — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1 (this commit; the hash is in the PR)
 - [ ] NAME-010.2 — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list
 
 ## NAME-010 — Results
+
+### NAME-010.1 — Pipeline desk, Widget (#376, branch `name-010.1-fill-order`)
+
+- **NAME-010.1.1:** `_fill_words` appends `{clothing}`, then `{setting}`, then `{colors}` (NAME-010.D1). The stop rule, the skipping of held words, the whole-field unit (NAME-008.D5) and the one-word-per-call check (NAME-009.D1) are unchanged. The docstring is updated.
+- **Tests:**
+  - new regression test, `test_clothing_comes_first_and_colors_only_if_still_short`: with all three fields, clothing and setting fill the name and colors are never reached; with a higher minimum, colors come last, one word per call in that order. It fails on the old order (checked).
+  - updated for the order: the in-order test in `test_templates.py`, the all-placeholder test (`kimono_teal_gold`), the full re-check test (fields swapped, so its point and call list are kept), and `test_name_node.py::test_the_visual_fields_fill_a_thin_name` (`zorp_kimono_teal_gold`).
+  - light runs: naming unit 221 passed; `test_name_node.py` 68 passed; lint clean. The pre-push counts are in the PR body.
+- **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: the regression test pins the order through the fill's words and calls, and the name-node db test covers clothing and colors only, not setting.

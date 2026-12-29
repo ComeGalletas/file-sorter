@@ -504,11 +504,12 @@ def _fill_words(
 ) -> list[str]:
     """R-NAME-14 steps 1 and 2: the words to append to a thin `stem`.
 
-    The visual fields first, `colors`, then `clothing`, then `setting`, each whole minus the
-    words the name already holds, stopping after the field that brings the count to
-    `min_informative_words` (NAME-008.D5). Then, if it is still short, the head of the
-    original name (`_original_head`), minus the words held by then (NAME-008.D5). The count
-    here is on text that has not been re-checked yet: `render_name` re-checks and counts again.
+    The visual fields first, `clothing`, then `setting`, then `colors` (DOC-031.D1,
+    NAME-010.D1), each whole minus the words the name already holds, stopping after the field
+    that brings the count to `min_informative_words` (NAME-008.D5). Then, if it is still short,
+    the head of the original name (`_original_head`), minus the words held by then
+    (NAME-008.D5). The count here is on text that has not been re-checked yet: `render_name`
+    re-checks and counts again.
     """
     held = {word for word in stem.split("_") if word}
     words: list[str] = []
@@ -522,7 +523,7 @@ def _fill_words(
     def short() -> bool:
         return informative("_".join([stem, *words]), excluded) < config.min_informative_words
 
-    for value in (tokens.colors, tokens.clothing, tokens.setting):
+    for value in (tokens.clothing, tokens.setting, tokens.colors):  # NAME-010.D1
         if not short():
             break
         add(normalize(value))
