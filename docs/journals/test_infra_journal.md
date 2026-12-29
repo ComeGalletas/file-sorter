@@ -1026,12 +1026,42 @@ references or host paths here. Use hashes.
 
 ## TST-020 — Tasks
 
-- [ ] TST-020.1 — Gate 5's synthetic draw covers the fill and cleared-file references · #356 · QA · acceptance: `scripts/gate_5.py` · depends on NAME-008.2
+- [x] TST-020.1 — Gate 5's synthetic draw covers the fill and cleared-file references · #356 · QA · acceptance: `scripts/gate_5.py` · depends on NAME-008.2
   - [x] TST-020.1.1 (7a65e1d) — The draw covers DOC-027's paths, with the coverage proof
   - [x] TST-020.1.2 (3461d9a) — Fill words that double as no given name or place
   - [x] TST-020.1.3 (892bb2b) — Thin-visual rows in five shapes, four with no seed (DOC-030); a literal seed kept beside the marker colour
   - [x] TST-020.1.4 (724d14b) — The visual fields draw only words the per-word tally never saw tagged (the human's ruling on #356, option A)
-  - [x] TST-020.1.6 — The seeded shape's marker is its clothing word, first in the fill order (NAME-010.D1)
+  - [x] TST-020.1.6 (5c12877) — The seeded shape's marker is its clothing word, first in the fill order (NAME-010.D1)
   - [x] TST-020.1.5 (a7409f5) — A missing marker is reported per shape, not failed; only "no thin row filled at all" still fails (DOC-032)
 
 ## TST-020 — Results
+
+### TST-020.1 (QA, 2026-12-29; #356)
+
+- **What changed:** gate 5's synthetic draw covers DOC-027's paths:
+  - the R-NAME-14 fill from the visual fields and from `original_sanitized`;
+  - cleared rows whose `{reference}` reaches the name, and blocked rows whose reference doesn't;
+  - seeded `literal` and `regex` values in `reference` and in `colors`, `clothing` and `setting`.
+  The criterion is unchanged: 0 sensitive values in 500 names, with every seeded value counting (TST-020.D1). No entity-class value goes in a cleared row's reference (TST-020.D2).
+- **What #356's live checks found** (synthetic strings only; the per-word results are in the local job log):
+  - The entity model tags plain fill words joined as one name. That led to DOC-029, the fill checked word by word.
+  - At the caption node, it tags plain words standing together in a visual field. That led to DOC-030, whole field and then words.
+  - The same word can be tagged in one call and not in the next, alone or beside other words. That held under the example's entity rule and under the gate's own rules (tally 2).
+- **The draw:**
+  - The thin-visual rows take five shapes: the seeded one, which keeps a literal beside a colour in `colors`, and four with no seed (two colours, one colour, two clothing words, two setting words).
+  - The visual words are only those the per-word tally never saw tagged alone (TST-020.1.4).
+  - The seeded marker is the clothing word, first in the fill order (NAME-010.D1, TST-020.1.6).
+- **The coverage check (DOC-032, provisional):**
+  - These still fail: a leak; a cleared row's reference missing, or shown on another row; and a fill source with no thin row filled at all.
+  - A missing marker is reported per shape, split into recorded `entity` redaction and no recorded redaction, and doesn't fail (TST-020.1.5).
+- **The accepted gap:**
+  - The gate never draws a word the entity rule tags alone.
+  - The tally is a sample of a model that varies, not a proof, so a run can lose markers. The report shows those losses, and the human's review of real names decides for now (DOC-032.D3).
+- **Tests:**
+  - `tests/unit/gate/` 387 passed on the merged tree, and ruff is clean.
+  - `make gate-5` on `5c12877` passed: 0 residual seeded values in 500 synthetic names, and no shape without a kept marker. The losses were explained by a recorded entity redaction except two-colours, whose 4 losses had none.
+  - The pre-push counts go in the PR.
+- **Status:** DONE_WITH_CONCERNS once the Reviewer and Privacy auditor verdicts are in. The concern is medium: the fill markers aren't a stable measure of the fill, because the live entity model varies per call. Gate 5 now reports them rather than judging them, and the human's review decides (DOC-032.D4 re-opens this after that review).
+- **Self-rating:** 8/10, proud: yes.
+  - The gap: the "recorded" split matches a span of the raw synthetic text. A tag across a placeholder left by a literal or regex rule isn't matched, so it counts as "no recorded redaction".
+  - The name node's per-word losses aren't logged, so the report can't tell them from other losses.
