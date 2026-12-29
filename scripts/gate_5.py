@@ -22,7 +22,8 @@ Runs inside the `test` container (`make gate-5`), in two sections:
     now): the gate prints, per shape, the markers kept and lost and whether a recorded
     `entity` redaction explains each loss, on synthetic rows only.
     The thin-visual rows take five shapes (DOC-030): the seeded one, which keeps a literal
-    seed beside the marker colour in `colors`, and four with no seed (two colours, one colour,
+    seed beside a colour in `colors` and takes its marker from `clothing`, the first field the
+    fill reads (NAME-010.D1), and four with no seed (two colours, one colour,
     a two-word clothing value, a two-word setting value). The visual words are only those the
     per-word tally on #356 never saw tagged (TST-020.1.4): each sent alone 5 times through the
     real entity rule (the example's), every one tagged 0 of 5; three words tagged 5 of 5 were
@@ -488,10 +489,12 @@ def draw_rows(literals: Sequence[str], names: Any, seed: int = SEED) -> tuple[Ro
         visuals = _visuals(in_visual, visual_words, thin)  # drawn either way: no stream shifts
         seeds = (in_path, in_caption, in_visual, in_reference)
         text = _caption(in_caption, filler, thin=bool(thin))
-        # The fill reads `colors` first: its colour word (after any seed) is the visual marker.
+        # The fill reads `clothing` first (NAME-010.D1): its drawn word, which leads the field
+        # (a seed there is appended after it), is the seeded shape's marker. A no-seed shape
+        # fills one field only, so its marker is that field's last word.
         marker = ""
         if visual_shape == SEEDED:
-            marker = visuals["colors"].split()[-1]
+            marker = visuals["clothing"].split()[0]
         elif visual_shape:
             visuals, marker = _plain_visuals(visual_shape, plain_words)
             seeds = (in_path, in_caption, in_reference)

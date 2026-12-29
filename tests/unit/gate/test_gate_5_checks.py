@@ -208,7 +208,8 @@ def test_every_row_answers_v3s_fields_with_its_seeds_in_place() -> None:
             assert all(getattr(c, f) in ("", visual.value) for f in gate_5.VISUAL_FIELDS)
             assert row.path.startswith(f"{row.marker} ") and row.marker in gate_5.ORIGINAL_WORDS
         elif row.thin == "visual":
-            assert row.marker == c.colors.split()[-1] and row.marker in gate_5.COLORS
+            # NAME-010.D1: the fill reads `clothing` first; its drawn word leads the field.
+            assert row.marker == c.clothing.split()[0] and row.marker in gate_5.CLOTHING
         else:
             assert row.marker == ""
 
@@ -238,9 +239,9 @@ def test_the_thin_visual_rows_take_every_shape_at_fixed_shares() -> None:
         )
 
 
-def test_the_seeded_shape_keeps_a_literal_beside_the_marker_colour() -> None:
+def test_the_seeded_shape_keeps_a_literal_beside_a_colour() -> None:
     """The lead on #356: the joined case the probe found stays in the draw, on a row the
-    coverage check reads."""
+    coverage check reads. The marker is the clothing word, first in the fill (NAME-010.D1)."""
     held_here = [
         row
         for row in draw()
@@ -250,8 +251,9 @@ def test_the_seeded_shape_keeps_a_literal_beside_the_marker_colour() -> None:
         and (seed := visual_seed(row)) is not None
         and seed.kind == "literal"
         and seed.place == "colors"
-        and row.caption.colors == f"{seed.value} {row.marker}"
-        and row.marker in gate_5.COLORS
+        and row.caption.colors.startswith(f"{seed.value} ")
+        and row.caption.colors.split()[-1] in gate_5.COLORS
+        and row.marker == row.caption.clothing.split()[0]
     ]
     assert held_here
 
