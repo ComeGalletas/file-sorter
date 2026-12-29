@@ -165,12 +165,33 @@ class NamingConfig(_Section):
             "image",
         ]
     )
+    # R-NAME-9 (DOC-031.D2, NAME-010.2): dropped from the start and end of a name while they are
+    # file-derived. DESIGN §6's default list; [] turns the trim off.
+    joining_words: list[str] = Field(
+        default_factory=lambda: [
+            "a",
+            "an",
+            "and",
+            "at",
+            "by",
+            "for",
+            "from",
+            "in",
+            "of",
+            "on",
+            "or",
+            "the",
+            "to",
+            "with",
+        ]
+    )
 
-    @field_validator("generic_words", "camera_words")
+    @field_validator("generic_words", "camera_words", "joining_words")
     @classmethod
     def _one_word_each(cls, words: list[str]) -> list[str]:
         # NAME-007.D3, D5: each entry folds to exactly one word that isn't all digits (a
-        # generated number is never generic). The same for camera_words (NAME-008.1). Fixed
+        # generated number is never generic). The same for camera_words (NAME-008.1) and
+        # joining_words (NAME-010.2): a whole word is matched, and a number is never trimmed. Fixed
         # text: no entry and no index.
         from classifier.naming.templates import normalize  # templates imports this module
 
@@ -191,6 +212,12 @@ class NamingConfig(_Section):
         from classifier.naming.templates import normalize
 
         return frozenset(normalize(word) for word in self.camera_words)
+
+    def folded_joining_words(self) -> frozenset[str]:
+        """`joining_words` folded by R-NAME-5's `normalize()` (R-NAME-9, NAME-010.2)."""
+        from classifier.naming.templates import normalize
+
+        return frozenset(normalize(word) for word in self.joining_words)
 
     @field_validator("max_len", "min_informative_words", "original_fallback_chars", mode="before")
     @classmethod

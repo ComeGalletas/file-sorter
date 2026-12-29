@@ -544,7 +544,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 ## NAME-010 — Tasks
 
 - [x] NAME-010.1 — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1 (this commit; the hash is in the PR)
-- [ ] NAME-010.2 — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list
+- [x] NAME-010.2 — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list · NAME-010.2.1 (this commit; the hash is in the PR)
 
 ## NAME-010 — Results
 
@@ -556,3 +556,37 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - updated for the order: the in-order test in `test_templates.py`, the all-placeholder test (`kimono_teal_gold`), the full re-check test (fields swapped, so its point and call list are kept), and `test_name_node.py::test_the_visual_fields_fill_a_thin_name` (`zorp_kimono_teal_gold`).
   - light runs: naming unit 221 passed; `test_name_node.py` 68 passed; lint clean. The pre-push counts are in the PR body.
 - **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: the regression test pins the order through the fill's words and calls, and the name-node db test covers clothing and colors only, not setting.
+
+### NAME-010.2 — Pipeline desk, Widget (#377, branch `name-010.2-joining-words`)
+
+- **NAME-010.2.1:**
+  - `naming.joining_words` is added to `NamingConfig` and `config.yaml`. Its default is DESIGN §6's list, and `[]` turns the trim off. Entries are checked like `generic_words`: one word each, not all digits.
+  - `generic.trim_edges` is R-NAME-9's last step. In `prune_checked`, the drop runs first, then the trim. If either removed a word, the deterministic rules run once, then the drop and the trim run again (NAME-010.D2). This happens on the first pass and on the filled name, so a name the trim empties is filled, or else becomes `short_hash` (NAME-010.D4).
+- **How the trim knows a word's source (Q1):**
+  - `templates._segments` builds the template's protected pieces beside `_runs`, which the sanitize split depends on and which stays unchanged. Fixed text and `{reference}` stop the trim. A `{seq}` with no file-derived text before it, on the side being trimmed, is passed over and kept.
+  - The trim drops only words outside those pieces. When a piece that stops the trim can't be found in the stem, because the rules rewrote or dropped it, the trim doesn't run, so a kept word is never removed.
+  - The `nsfw_` prefix and the collision suffix are added after the render, so the trim never sees them.
+- **Known limit (Q2, agreed on #377):**
+  - `graph/name.py`'s `_final_name` doesn't trim after its suffix re-check, because it can't tell a kept word from a file-derived one.
+  - A joining word can reach an end there only when a literal or regex value spans the suffix and its placeholder is dropped.
+  - Joining words inside a name still count as informative (Q3).
+- **Tests:**
+  - unit `test_templates.py`, every case on #377:
+    - a joining word at each end;
+    - several in a row;
+    - one inside the name;
+    - a `{reference}` title that starts with one;
+    - the template's fixed text;
+    - a `{seq}` at either end;
+    - the `nsfw_` prefix;
+    - a dropped placeholder leaving a joining word at the end;
+    - a name of only joining words, then filled;
+    - the same with nothing to fill from (`short_hash`, `thin`);
+    - an empty list.
+
+    Plus the one deterministic re-check after a drop by the trim, and a rewritten reference that turns the trim off.
+  - The existing `max=` cut test now ends a word earlier, and its old stem is pinned with `[]`.
+  - unit `test_config.py`: the default list, both in `config.yaml` and left out; `[]`; folding; refused entries.
+  - db `test_name_node.py`: two existing rows now lose an edge joining word in the proposed path (the generic-word row, and the placeholder rows with a `{seq}`).
+- **Light runs:** naming and config unit 385 passed; `test_name_node.py` 68 passed; lint clean. The first unit run (the Stop hook's) failed the config tests because YAML reads a bare `on` as `true`; `config.yaml` now quotes it, and `test_joining_words_default_as_designed` pins it.
+- **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: where a stopping piece was rewritten, or a file word repeats a protected piece exactly, the trim is conservative and keeps a joining word. That case is tested.

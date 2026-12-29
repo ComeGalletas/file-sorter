@@ -20,7 +20,12 @@ from datetime import datetime
 from types import MappingProxyType
 
 from classifier.config import NamingConfig
-from classifier.naming.generic import informative, prune_checked  # R-NAME-9, R-NAME-14
+from classifier.naming.generic import (  # R-NAME-9, R-NAME-14
+    Segment,
+    informative,
+    prune_checked,
+    trim_edges,
+)
 
 # R-NAME-2's tokens.
 TOKENS = frozenset(
@@ -54,6 +59,7 @@ TOKENS = frozenset(
 # fill's run is file-derived too, but its words go to every rule one word per call
 # (NAME-009.D1; `_filled_stem`).
 _FILE, _KEPT, _GENERATED, _FILL = "file", "kept", "generated", "fill"
+_FIXED = "fixed"  # the template's own text, for the joining-word trim only (`_segments`)
 _KIND = MappingProxyType({"reference": _KEPT, "seq": _GENERATED})
 
 MAX_TEMPLATE_LEN = 200  # DB-009.1's naming_templates.template column
@@ -456,12 +462,31 @@ def _filled_stem(
     return normalize(sanitize_generated(normalize(joined)))
 
 
+def _segments(parsed: Template, tokens: Tokens) -> tuple[Segment | None, ...]:
+    """The template's pieces for the joining-word trim, in order (NAME-010.D3; Q1).
+
+    The template's fixed text and a kept value (`{reference}`) are protected and stop the
+    trim; a generated `{seq}` is protected and passed over; file-derived text is None. Built
+    beside `_runs`, not from it: `_runs` merges fixed text into the file-derived run that the
+    sanitize split depends on, and the trim must not change what the rules see together.
+    """
+    pieces: list[Segment | None] = []
+    for part in parsed.parts:
+        value, kind = (part, _FIXED) if isinstance(part, str) else _field(part, tokens)
+        words = tuple(word for word in normalize(value).split("_") if word)
+        if not words:
+            continue
+        pieces.append(None if kind == _FILE else Segment(words, passed=kind == _GENERATED))
+    return tuple(pieces)
+
+
 def _checked(
     runs: list[tuple[str, str]],
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str] | None,
     drop: frozenset[str],
     once: frozenset[str],
+    trim: Callable[[str], str] | None = None,
 ) -> str:
     """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9."""
     at = next((i for i, (_, kind) in enumerate(runs) if kind == _FILL), None)
@@ -472,10 +497,11 @@ def _checked(
         # sanitizer given sees the fill joined to the rest, as before; it fails closed.
         plain = [(text, _FILE if kind == _FILL else kind) for text, kind in runs]
         stem = _rechecked(plain, sanitize, sanitize_generated)
-    # R-NAME-9 (DOC-027.D2): placeholders dropped, generic words once. NAME-007.D6: the
-    # re-check after a drop is deterministic when the caller gave those rules; otherwise the
-    # one sanitizer it gave, which fails closed.
-    return prune_checked(stem, sanitize_generated or sanitize, normalize, drop=drop, once=once)
+    # R-NAME-9 (DOC-027.D2): placeholders dropped, generic words once, then the joining-word
+    # trim (DOC-031.D2, NAME-010.D2). NAME-007.D6: the re-check after a drop is deterministic
+    # when the caller gave those rules; otherwise the one sanitizer it gave, which fails closed.
+    check = sanitize_generated or sanitize
+    return prune_checked(stem, check, normalize, drop=drop, once=once, trim=trim)
 
 
 def _original_head(original: str, ext: str, limit: int) -> str:
@@ -631,9 +657,11 @@ def render_name(
        comes before it (PR #329's privacy review; NAME-008.D8), `sanitize` runs over the
        whole stem, reference and numbers included, and fails closed;
     3b. R-NAME-9 (DOC-027.D2): `placeholder_words` (the sanitize rules' own, NAME-007.D1)
-       are dropped, and each of `config.generic_words` is kept once; see
-       `generic.prune_checked`. It runs before the prefix and before `unique()`, so neither
-       is dropped or counted;
+       are dropped, each of `config.generic_words` is kept once, and, last, the words of
+       `config.joining_words` are trimmed from both ends while they are file-derived
+       (DOC-031.D2, NAME-010.D2, D3; `generic.trim_edges`); see `generic.prune_checked`.
+       It runs before the prefix and before `unique()`, so neither is dropped or counted.
+       A stem it empties is filled by 3c, else takes step 4 (NAME-010.D4);
     3c. with `fill` (every template but `category-seq`, `keep-original` and `hash`,
        NAME-008.D6), R-NAME-14: a stem with fewer than `min_informative_words` informative
        words gets the words of `_fill_words`, added as file-derived text (`_with_fill`), and
@@ -649,7 +677,14 @@ def render_name(
     runs = _runs(parsed, tokens)
     sanitize = _cached(sanitize)  # NAME-009.D1, Q2: this call only, never across rows
     once = config.folded_generic_words()
-    stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once)
+    joining = config.folded_joining_words()
+    segments = _segments(parsed, tokens)
+
+    def trim(text: str) -> str:
+        return trim_edges(text, joining=joining, segments=segments)
+
+    edges = trim if joining else None  # an empty list turns the trim off (R-NAME-9)
+    stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once, edges)
     thin = False
     least = config.min_informative_words
     if fill and least:
@@ -658,7 +693,7 @@ def render_name(
             words = _fill_words(stem, tokens, config, excluded)
             if words:
                 runs = _with_fill(runs, words)
-                stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once)
+                stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once, edges)
             thin = informative(stem, excluded) < least
     if not stem:
         stem = normalize(tokens.short_hash)  # NAME-001.D4
