@@ -933,7 +933,7 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-14 step 3, §13 C-37), human
 - **DOC-031.D2: no joining word at either end (R-NAME-9).**
   - The list is a setting, `naming.joining_words`, in line with R-CFG-2: a, an, and, at, by, for, from, in, of, on, or, the, to, with. An empty list turns the trim off.
   - Only file-derived words are dropped. A title in `{reference}` and a template's fixed text are kept, because a title may start with a joining word.
-  - The trim is R-NAME-9's last step, after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. The deterministic rules run once more after a drop, as for the other R-NAME-9 drops (NAME-007.D6).
+  - The trim is R-NAME-9's last step, after the placeholder and generic-word drops, so it runs before the informative count and again on the filled name. The deterministic rules run once more after a drop, as for the other R-NAME-9 drops (NAME-007.D6). R-NAME-9 now states that re-run for every drop, which makes NAME-007.D6, provisional until then, part of the spec.
 - **DOC-031.D3: a lone colour word can be tagged as a name, accepted (R-CAP-5, R-NAME-14).** The live `entity` model can tag a single plain colour word (seen on synthetic words only, method on #356). What decides it, the loaded rules or the run itself, is still being measured there. The word is then replaced and the name goes without it. The human was offered a fixed list of colour words exempt from the rule, and it was not adopted. TST-020.1's draw uses only words the model is not seen to tag alone; its marker check stays as strict as it is.
 - **DOC-031.D4: the name's own words keep the joined check (R-SAN-7).** One `entity` call sees `subject` and `detail` together, so a name split across them is seen whole (PR #329's privacy review). A wide tag can also remove plain words beside it. The human was offered the "whole, then words" method of DOC-030.D1 here, with the note that a name made of ordinary words could then stay, and kept the stricter check. (human, 2026-12-22: "Only the other three")
 - **DOC-031.D5: real faces and the web are the user's choice, later (R-SAN-11, R-NAME-21, Q-15).** The real-face check is an option like the others: once `external.send_images` is built, a user may choose to send pictures with a real face for review. Claude's reading: it takes both settings, `people.privacy: off` and `external.send_images`, so neither one alone sends a face. Both keep their safe defaults, both stay unbuilt, and the hard rule against sending pixels is unchanged until the human changes it with that milestone. (human, 2026-12-22: "in the future, the real face privacy check is also an option")
@@ -949,6 +949,38 @@ Rule text in DESIGN.md (§4.4 R-CAP-5, §4.6 R-NAME-9 and R-NAME-14, §6 `naming
 - [x] DOC-031.2 — CLAUDE.md: the hint's condition; DESIGN.md: real faces as a future sending option (D5, D6) · same session and acceptance
 
 ## DOC-031 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-032 — Requirement (human, 2026-12-22)
+
+**Objective:** Let the human judge M5's names on real results from several image sets, instead of a synthetic word count stopping gate 5 first.
+
+**Details:** gate 5 reports missing fill words and no longer fails on them; the human's review is the deciding check for the names, for now.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1); the index row and the gate change are the lead's to allocate (RUN-002.D13). The leak criterion, the thresholds, the model tags and the sanitize rules don't change.
+
+## DOC-032 — Confirmed reading
+
+- **DOC-032.D1: a missing fill word is a reported result, not a failure (§11 M5, §13 C-39).**
+  - It covers the marker words of the thin synthetic rows, filled from the visual fields or from the original name.
+  - The gate prints, per shape, how many markers were kept and lost, and splits the losses into those with a recorded `entity` redaction and those without. Synthetic rows only.
+  - The human was offered a narrower change, in which a loss without a recorded redaction would still fail, and chose to remove the failure condition. (human, 2026-12-22: "remove the failure condition for missing words")
+- **DOC-032.D2: what still fails the gate.** Any sensitive value in the 500 names; no thin row filled at all; a fictional name missing from a cleared row or present in another row (R-SAN-10).
+- **DOC-032.D3: the human is the evaluator, for now.** The human compares the proposed names with the images, over more than one image set. Those runs are dry runs with the source read-only. Their names, files and counts stay on the box and never go in an issue, PR or journal. (human, 2026-12-22: "I can verify if the naming corresponds to the actual image")
+- **DOC-032.D4: provisional.** The human said "for now", so the failure condition is looked at again after that review.
+- **DOC-032.D5: the sanitize rules stay as they are.** The human was also offered a second question for a single tagged word in a visual field (R-CAP-5) and didn't take it.
+
+## DOC-032 — Plan
+
+Rule text in DESIGN.md (§11 M5, §13 C-39), with two wording follow-ups from #375's review (R-NAME-9's heading, Q-15's status), human-side; no code. The lead allocates the change to `scripts/gate_5.py` and its tests: a lost marker with and without a recorded redaction is reported and passes, and every condition in D2 still fails.
+
+## DOC-032 — Tasks
+
+- [x] DOC-032.1 — DESIGN.md: missing fill words are reported, and the human's review decides · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-032 — Results
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
