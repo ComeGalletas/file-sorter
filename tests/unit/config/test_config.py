@@ -708,3 +708,36 @@ def test_fictional_names_takes_only_a_real_boolean(value: object) -> None:
     data["naming"]["fictional_names"] = value
     with pytest.raises(ValidationError):
         Config.model_validate(data)
+
+
+# --- NAME-010.2.1: naming.joining_words (R-NAME-9, DOC-031.D2) -------------------------------
+
+JOINING = {"a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
+
+
+def test_joining_words_default_as_designed() -> None:
+    # DESIGN §6's list, in config.yaml and as the model's default when the key is left out.
+    assert Config.model_validate(real_data()).naming.folded_joining_words() == JOINING
+    data = real_data()
+    del data["naming"]["joining_words"]
+    assert Config.model_validate(data).naming.folded_joining_words() == JOINING
+
+
+def test_an_empty_joining_list_turns_the_trim_off() -> None:
+    data = real_data()
+    data["naming"]["joining_words"] = []
+    assert Config.model_validate(data).naming.folded_joining_words() == frozenset()
+
+
+def test_joining_words_fold_like_names() -> None:
+    data = real_data()
+    data["naming"]["joining_words"] = ["Zorp", " QUÏB "]
+    assert Config.model_validate(data).naming.folded_joining_words() == {"zorp", "quib"}
+
+
+@pytest.mark.parametrize("entry", ["", "zorp quib", "0042"], ids=["empty", "two-words", "digits"])
+def test_a_joining_word_that_isnt_one_word_is_refused(entry: str) -> None:
+    data = real_data()
+    data["naming"]["joining_words"] = ["of", entry]
+    with pytest.raises(ValidationError, match="must fold to one word that isn't all digits"):
+        Config.model_validate(data)

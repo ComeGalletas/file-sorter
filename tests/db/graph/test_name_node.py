@@ -570,7 +570,8 @@ def test_the_config_generic_words_reach_the_name_node(
     config = config.model_copy(update=dict(naming=naming))
     h = _add(db, 35, caption=_caption("quarbish Zhyndel", "beside a quarbish"))
     assert name(db, _ctx(folders, config)) == NameResult(proposed=1)
-    assert _row(db, h)["proposed_path"].endswith("/quarbish_zhyndel_beside_a.png")  # bare
+    # bare; the trailing joining word "a" is trimmed (R-NAME-9, NAME-010.2)
+    assert _row(db, h)["proposed_path"].endswith("/quarbish_zhyndel_beside.png")
 
 
 def test_the_entity_model_is_not_asked_about_an_incremented_seq(
@@ -806,8 +807,9 @@ def test_a_missing_working_copy_falls_back_to_the_mtime(
 PLACEHOLDERS = _caption("[PERSON]", "[PERSON] at [LOCATION]")  # placeholder words only
 PLACEHOLDER_STEM = "person_person_at_location"  # what the entity model sees
 # The proposed name: the rules' placeholder `person` dropped (R-NAME-9, DOC-027.D2). These
-# rules write only `person`, so `location` is a plain caption word here.
-NAMED_STEM = "at_location"
+# rules write only `person`, so `location` is a plain caption word here. The drop leaves the
+# joining word `at` first, and the trim takes it (R-NAME-9, NAME-010.D2).
+NAMED_STEM = "location"
 
 
 @pytest.mark.parametrize("span", ["location_001", "001"])

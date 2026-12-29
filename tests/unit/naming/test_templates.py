@@ -284,7 +284,9 @@ def test_descriptive_ends_on_a_whole_word() -> None:
     # The failed readability check (NAME-004): never a word cut in half.
     detail = "a plimmer beside the krandle under the quorbish vexwood"  # 55 characters
     out = go(BUILTINS["descriptive"], tokens(detail=detail))
-    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the"
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under"  # the cut's "the" is trimmed
+    off = go(BUILTINS["descriptive"], tokens(detail=detail), joining_words=[])
+    assert off == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the"  # NAME-010.D2
 
 
 def test_max_then_or_and_title_then_max() -> None:
@@ -1163,3 +1165,93 @@ def test_the_cache_never_crosses_renders() -> None:
     filled("zorp quib", colors="teal", full=full)
     filled("zorp quib", colors="teal", full=full)
     assert full.seen == ["zorp_quib", "teal", "zorp_quib", "teal"]
+
+
+# --- NAME-010.2.1: joining words trimmed at the name's edges (R-NAME-9, DOC-031.D2) ----------
+
+
+def test_a_joining_word_goes_from_each_end() -> None:
+    assert go("{subject}", tokens(subject="The Zorp Quib of")) == "zorp_quib"
+
+
+def test_several_joining_words_in_a_row_go() -> None:
+    assert go("{subject}", tokens(subject="of the zorp quib with a")) == "zorp_quib"
+
+
+def test_a_joining_word_inside_the_name_stays() -> None:
+    assert go("{subject}", tokens(subject="zorp of quib")) == "zorp_of_quib"
+
+
+def test_a_dropped_placeholder_leaves_no_joining_word_at_the_end() -> None:
+    # DESIGN R-NAME-9's synthetic example: the drop first, then the trim.
+    out = filled("in zorp with quib of person", fill=False)
+    assert out == Rendered("zorp_with_quib", thin=False)
+
+
+def test_a_reference_title_that_starts_with_one_stays_whole() -> None:
+    # NAME-010.D3: {reference} words are kept and stop the trim; file words around it still go.
+    row = tokens(reference="The Zorp", subject="quib of", detail="")
+    assert go(BUILTINS["descriptive"], row) == "the_zorp_quib"
+    row = tokens(reference="The Zorp", subject="of", detail="")
+    assert go("{subject}_{reference}", row) == "the_zorp"
+    assert go("{subject}_{reference}", tokens(reference="Quib of", subject="zorp")) == (
+        "zorp_quib_of"
+    )
+
+
+def test_the_templates_fixed_text_stays_and_stops_the_trim() -> None:
+    row = tokens(subject="a zorp quib in")
+    assert go("the_{subject}_of", row) == "the_a_zorp_quib_in_of"
+    row = tokens(subject="the zorp", detail="quib of")
+    assert go("{subject}_by_{detail}", row) == "zorp_by_quib"  # fixed text inside: no stop
+    assert go("{subject}_by_{detail}", tokens(subject="of", detail="quib")) == "by_quib"
+
+
+def test_a_seq_is_passed_over_and_kept() -> None:
+    # NAME-010.D3: a generated number is kept; the trim goes on past it at either end.
+    assert go("{subject}_{seq:3}", tokens(subject="zorp of", seq=1)) == "zorp_001"
+    assert go("{seq:3}_{subject}", tokens(subject="the zorp", seq=7)) == "007_zorp"
+    row = tokens(subject="zorp", detail="quib with", seq=7)
+    assert split(SEQ_DESCRIPTIVE, row, Recorder(), Recorder()) == "zorp_quib_007"
+
+
+def test_the_nsfw_prefix_is_kept() -> None:
+    assert go("{subject}", tokens(subject="the zorp quib", branch="nsfw")) == "nsfw_zorp_quib"
+
+
+def test_a_drop_by_the_trim_gets_one_deterministic_recheck() -> None:
+    # NAME-010.D2 with NAME-007.D6: the literal and regex rules run once on the shorter stem,
+    # and the drop and the trim run again on what they return.
+    deterministic = Recorder()
+    assert filled("zorp quib", fill=False, deterministic=deterministic).stem == "zorp_quib"
+    assert deterministic.seen == []  # nothing dropped: no re-check
+    deterministic = Recorder({"quib": "quib of"})
+    out = filled("zorp quib of", fill=False, deterministic=deterministic)
+    assert out.stem == "zorp_quib"
+    assert deterministic.seen == ["zorp_quib"]
+
+
+def test_a_name_of_joining_words_only_is_filled() -> None:
+    # NAME-010.D4: the trim empties the stem, so R-NAME-14 fills it and the trim runs again.
+    out = filled("of the", colors="teal gold", clothing="white kimono")
+    assert out == Rendered("white_kimono_teal_gold", thin=False)
+
+
+def test_a_name_of_joining_words_only_with_nothing_to_fill_from_is_the_short_hash() -> None:
+    # NAME-010.D4 with NAME-001.D4: short_hash, the prefix still added, thin as usual.
+    assert filled("of the") == Rendered("0badc0de", thin=True)
+    assert filled("of the", branch="nsfw") == Rendered("nsfw_0badc0de", thin=True)
+    assert filled("of the", fill=False) == Rendered("0badc0de", thin=False)
+
+
+def test_an_empty_list_turns_the_trim_off() -> None:
+    assert go("{subject}", tokens(subject="the zorp of"), joining_words=[]) == "the_zorp_of"
+
+
+def test_a_protected_piece_the_rules_rewrote_turns_the_trim_off() -> None:
+    # NAME-010.2, Q1: the reference can't be found any more, so the trim can't tell kept words
+    # from file words and keeps them all.
+    row = tokens(subject="of zorp", reference="Quib")
+    assert split("{subject}_{reference}", row, Recorder(), Recorder()) == "zorp_quib"
+    rewrite = Recorder({"quib": "glim"})
+    assert split("{subject}_{reference}", row, Recorder(), rewrite) == "of_zorp_glim"
