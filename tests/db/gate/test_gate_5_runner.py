@@ -9,6 +9,7 @@ through a fake transport that finds exactly the seeded fictional names, and no O
 import dataclasses
 import importlib.util
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -137,8 +138,16 @@ def test_a_clean_run_passes_with_the_public_lines(
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "names: 500 synthetic names, 0 residual seeded values (required 0): ok"
     assert out[1] == f"{HEAD}: ok"
-    assert out[2].startswith("gate 5 PASS: ")
-    assert len(out) == 3
+    # DOC-032.D1: the fill report, one line per shape, then the shapes with no kept marker.
+    report = out[2:-1]
+    assert len(report) == len(gate_5.REPORT_SHAPES) + 1
+    for shape, line in zip(gate_5.REPORT_SHAPES, report, strict=False):
+        assert line.startswith(f"{gate_5.REPORT_HEAD}: {shape}: ")
+        assert line.endswith(
+            "0 lost (0 with a recorded entity redaction, 0 with no recorded redaction)"
+        )
+    assert report[-1] == f"{gate_5.REPORT_HEAD}: shapes with no kept marker: 0 of 6"
+    assert out[-1].startswith("gate 5 PASS: ")
 
 
 def test_a_run_makes_five_hundred_proposed_names_across_every_template(
@@ -159,7 +168,7 @@ def test_a_run_makes_five_hundred_proposed_names_across_every_template(
         )
         transport = gate_5.replay_transport(rows, fake_entity(rows))
         entity = gate_5.entity_for(config, fake_entity(rows))
-        by_hash = gate_5.run_nodes(schema, config, rows, rules, entity, transport)
+        by_hash = gate_5.run_nodes(schema, config, rows, rules, entity, transport).names
         cleared = gate_5.expected_cleared(rows, rules, config.naming.fictional_names)
     made = list(by_hash.values())
     assert len(made) == gate_5.TOTAL_NAMES
@@ -191,7 +200,7 @@ def with_naming(monkeypatch: pytest.MonkeyPatch, **update: Any) -> None:
     ("update", "says"),
     [
         ({"fictional_names": False}, "a cleared row's {reference} did not reach its name"),
-        ({"min_informative_words": 0}, "the R-NAME-14 fill did not complete a thin name"),
+        ({"min_informative_words": 0}, "the R-NAME-14 fill did not complete any thin name"),
     ],
 )
 def test_a_run_that_misses_a_doc_027_path_fails_instead_of_passing_vacuously(
@@ -212,24 +221,23 @@ def test_a_run_that_misses_a_doc_027_path_fails_instead_of_passing_vacuously(
     assert captured.out == ""
 
 
-def test_a_fill_word_the_entity_rule_takes_fails_coverage(
+def test_a_fill_word_the_entity_rule_takes_is_reported_not_failed(
     rules_path: Path,
     entity_data: Path,
     names_file: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The first live run's failure, reproduced: the entity model tags a colour word as a
-    person. The fill still runs, but its word is redacted, so the thin name shows nothing of
-    the visual fields. That must fail coverage in fixed text, never pass and never print it."""
+    """DOC-032.D1: the entity model tags a colour word as a person, so the rows whose marker
+    it is lose it. The gate passes, and the report counts those losses as explained by a
+    recorded entity redaction, in fixed text that never prints the word."""
     word = gate_5.COLORS[0]
-    assert run(rules_path, entity_data, names_file, also=[(word, "PERSON")]) == 1
-    captured = capsys.readouterr()
-    assert captured.err == (
-        "gate 5 FAIL: the R-NAME-14 fill did not complete a thin name from the visual fields: "
-        "the run did not cover DOC-027\n"
-    )
-    assert captured.out == ""
-    assert word not in captured.err
+    assert run(rules_path, entity_data, names_file, also=[(word, "PERSON")]) == 0
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.startswith(gate_5.REPORT_HEAD)]
+    recorded = [int(re.search(r"\((\d+) with a recorded", line)[1]) for line in lines[:-1]]
+    unrecorded = [int(re.search(r", (\d+) with no recorded", line)[1]) for line in lines[:-1]]
+    assert sum(recorded) > 0 and sum(unrecorded) == 0
+    assert word not in out
 
 
 def test_a_reference_kept_on_rows_that_are_not_cleared_fails_the_gate(

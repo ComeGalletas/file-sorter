@@ -16,17 +16,20 @@ Runs inside the `test` container (`make gate-5`), in two sections:
     through the real sanitize rules, the real caption node (sanitize on write, answer 6) and
     the real name node, on the real templates. Every seed is checked against every name; one
     that survives anywhere is a residue, and none may (TST-020.D1, D2: every seeded value
-    counts). A run that misses one of DOC-027's paths fails instead of passing vacuously.
+    counts). A run that misses one of DOC-027's paths fails instead of passing vacuously: a
+    cleared row's `{reference}` missing from its name or shown on another row, or no thin row
+    the fill reached at all. A single row's missing marker is not a failure (DOC-032, for
+    now): the gate prints, per shape, the markers kept and lost and whether a recorded
+    `entity` redaction explains each loss, on synthetic rows only.
     The thin-visual rows take five shapes (DOC-030): the seeded one, which keeps a literal
     seed beside the marker colour in `colors`, and four with no seed (two colours, one colour,
     a two-word clothing value, a two-word setting value). The visual words are only those the
     per-word tally on #356 never saw tagged (TST-020.1.4): each sent alone 5 times through the
     real entity rule (the example's), every one tagged 0 of 5; three words tagged 5 of 5 were
-    dropped. The accepted gap: the coverage check proves the fill path and DOC-030's
-    joined-span case, never what the entity rule does to a word it tags on its own (no such
-    word is drawn). And the tally is a sample of the live model under the example's entity
-    rule, not a proof: the gate run before it, on the local rules, lost single colours the
-    tally never saw tagged, so a word can still be tagged in a run and fail its row's marker.
+    dropped. The accepted gap: the gate never draws a word the entity rule tags on its own.
+    And the tally is a sample of the live model, not a proof: a word it never saw tagged
+    alone can still be tagged in a run, alone or beside other words (#356's tally 2), which
+    is why a lost marker is reported, not judged (DOC-032).
   - real names (DOC-020.D2, TST-016.D2): box-only and informational. Every name in the
     git-ignored fixtures/names_local.txt goes through the sanitize rules and the
     `keep-original` and `descriptive` templates with a synthetic caption, and no `literal`
@@ -200,8 +203,8 @@ REFERENCE_TEMPLATES = ("descriptive", "reference")
 # option A) never saw tagged: each word sent alone through the real entity rule 5 times, as
 # the fill's per-word check sends it. Every colour, `poncho`, `smock`, `apron`, `cellar` and
 # `attic` were tagged 0 of 5; `tabard`, `quarry` and `jetty` were tagged 5 of 5 and are dropped.
-# The marker check wants every row, so a word the entity rule tags on its own would fail the
-# run, however DOC-030 checks the field.
+# A word the entity rule tags on its own would lose its row's marker on every run, however
+# DOC-030 checks the field, so the fill report (DOC-032) would show the loss, not the fill.
 COLORS = ("teal", "cyan", "ochre", "slate")
 CLOTHING = ("poncho", "smock", "apron")
 SETTINGS = ("cellar", "attic")
@@ -917,11 +920,31 @@ def seed_ledger(conn: Any, rows: Sequence[Row], rules: Any, entity: Any) -> None
             )
 
 
+@dataclass(frozen=True)
+class Logged:
+    """One `sanitize_log` row of the run: the rule, the field and the keyed hash, never a
+    value (R-SAN-6). Read for the fill report (DOC-032)."""
+
+    source_hash: str
+    rule_id: str
+    log_field: str
+    before_hash: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class NodesRun:
+    """The proposed file names by source hash (a row that didn't reach `proposed` adds none)
+    and the run's `sanitize_log` rows."""
+
+    names: dict[str, str]
+    logged: tuple[Logged, ...] = ()
+
+
 def run_nodes(
     dsn: str, config: Any, rows: Sequence[Row], rules: Any, entity: Any, transport: Any
-) -> dict[str, str]:
+) -> NodesRun:
     """Seed the ledger, run the real caption node and then the real name node, and return
-    the proposed file names by source hash (a row that didn't reach `proposed` adds none)."""
+    the proposed names and the `sanitize_log` rows, read before the rollback."""
     import psycopg
 
     from classifier.graph.caption import caption
@@ -943,12 +966,19 @@ def run_nodes(
                 "select source_hash, proposed_path from files where status = 'proposed'"
             ).fetchall()
         )
+        logged = tuple(
+            Logged(*entry)
+            for entry in conn.execute(
+                "select source_hash, rule_id, field, before_hash from sanitize_log"
+            ).fetchall()
+        )
         conn.rollback()  # the schema is dropped anyway: nothing here is kept
-    return {
+    names = {
         r.source_hash: PurePosixPath(proposed[r.source_hash]).name
         for r in rows
         if r.source_hash in proposed
     }
+    return NodesRun(names, logged)
 
 
 # --- Coverage (TST-020.1): a run that misses one of DOC-027's paths fails ---------------
@@ -974,13 +1004,41 @@ def _first_word(text: str) -> str:
     return normalize(text).split("_")[0]
 
 
+def fill_words(row: Row) -> tuple[str, ...]:
+    """The synthetic words the fill can add to a thin row's name: a visual row's drawn words
+    in its own visual fields, an original row's lead word. Never a seed."""
+    if row.thin == THIN_ORIGINAL:
+        return (row.marker,)
+    drawn = {*COLORS, *CLOTHING, *SETTINGS}
+    return tuple(
+        word for f in VISUAL_FIELDS for word in getattr(row.caption, f).split() if word in drawn
+    )
+
+
+def fill_rows(rows: Iterable[Row], thin: str, cleared: frozenset[str]) -> list[Row]:
+    """The thin rows the fill must reach: not cleared, on a template the fill runs on."""
+    return [
+        r
+        for r in rows
+        if r.thin == thin and r.source_hash not in cleared and r.template in FILL_TEMPLATES
+    ]
+
+
+def _holds(made: dict[str, str], row: Row, word: str) -> bool:
+    name = made.get(row.source_hash)
+    return name is not None and word in judged_stem(name).split("_")
+
+
 def check_coverage(rows: Sequence[Row], made: dict[str, str], cleared: frozenset[str]) -> None:
     """DOC-027's paths ran: a cleared row's `{reference}` reaches its name and no other row's
-    does, and the fill completes thin names from the visual fields and the original name."""
+    does, and the fill completed thin names from the visual fields and the original name.
+
+    DOC-032.D1, D2: a missing marker is reported (`fill_report`), not a failure. What still
+    fails is a source whose thin rows the fill reached none of: no eligible row's name holds
+    any of its own fill words."""
 
     def holds(row: Row, word: str) -> bool:
-        name = made.get(row.source_hash)
-        return name is not None and word in judged_stem(name).split("_")
+        return _holds(made, row, word)
 
     shown = [r for r in rows if r.source_hash in cleared and r.template in REFERENCE_TEMPLATES]
     if not shown or not all(holds(r, _first_word(r.coin)) for r in shown):
@@ -991,16 +1049,85 @@ def check_coverage(rows: Sequence[Row], made: dict[str, str], cleared: frozenset
     if any(holds(r, _first_word(r.coin)) for r in rows if r.source_hash not in cleared):
         raise GateRunError("a {reference} reached the name of a row that is not cleared (R-SAN-10)")
     for thin, source in ((THIN_VISUAL, "the visual fields"), (THIN_ORIGINAL, "the original name")):
-        filled = [
-            r
-            for r in rows
-            if r.thin == thin and r.source_hash not in cleared and r.template in FILL_TEMPLATES
-        ]
-        if not filled or not all(holds(r, r.marker) for r in filled):
+        eligible = fill_rows(rows, thin, cleared)
+        if not any(any(holds(r, w) for w in fill_words(r)) for r in eligible):
             raise GateRunError(
-                f"the R-NAME-14 fill did not complete a thin name from {source}: the run did "
+                f"the R-NAME-14 fill did not complete any thin name from {source}: the run did "
                 "not cover DOC-027"
             )
+
+
+# --- The fill report (DOC-032.D1): report-only, synthetic rows only ---------------------
+# Per shape: markers kept and lost, a loss split by whether the run's sanitize_log holds a
+# redaction by a loaded `entity` rule of a span of the raw synthetic text holding the marker.
+# Fixed text and counts of synthetic rows: never a word, a value, a hash or a row.
+
+REPORT_HEAD = "fill words (synthetic, report-only)"
+REPORT_SHAPES = (*VISUAL_SHAPES, THIN_ORIGINAL)
+
+
+def _marker_source(row: Row) -> tuple[str, tuple[str, ...]]:
+    """The raw synthetic text holding the marker and the `sanitize_log` fields it is logged
+    under: a caption visual field, or the path (FILENAME, PATH_SEGMENT)."""
+    from classifier.sanitize.rules import FILENAME, PATH_SEGMENT
+
+    if row.thin == THIN_ORIGINAL:
+        return row.path, (FILENAME, PATH_SEGMENT)
+    place = next(f for f in VISUAL_FIELDS if row.marker in getattr(row.caption, f).split())
+    return getattr(row.caption, place), (f"caption:{place}",)
+
+
+def marker_span_hashes(text: str, word: str, key: bytes) -> frozenset[str]:
+    """The keyed `before_hash` of every span of `text`, word to word, that holds `word`: an
+    entity redaction of the marker is logged under one of them (R-SAN-6)."""
+    from classifier.sanitize.rules import before_hash
+
+    spans = [(m.start(), m.end(), m.group()) for m in re.finditer(r"[^\W_]+", text)]
+    at = [k for k, (_, _, w) in enumerate(spans) if w.lower() == word.lower()]
+    return frozenset(
+        before_hash(text[spans[i][0] : spans[j][1]], key)
+        for i in range(len(spans))
+        for j in range(i, len(spans))
+        if any(i <= k <= j for k in at)
+    )
+
+
+def fill_report(
+    rows: Sequence[Row],
+    made: dict[str, str],
+    cleared: frozenset[str],
+    logged: Iterable[Logged],
+    entity_ids: Iterable[str],
+    key: bytes,
+) -> list[str]:
+    """One line per shape, then the shapes with no kept marker (the "one surviving row per
+    shape" condition, report-only). Never changes the exit code (DOC-032.D1)."""
+    ids = set(entity_ids)
+    by_row: dict[str, list[Logged]] = {}
+    for entry in logged:
+        if entry.rule_id in ids:
+            by_row.setdefault(entry.source_hash, []).append(entry)
+    eligible = [*fill_rows(rows, THIN_VISUAL, cleared), *fill_rows(rows, THIN_ORIGINAL, cleared)]
+    lines, empty = [], 0
+    for shape in REPORT_SHAPES:
+        mine = [r for r in eligible if (r.shape or r.thin) == shape]
+        kept = sum(_holds(made, r, r.marker) for r in mine)
+        recorded = 0
+        for r in mine:
+            if _holds(made, r, r.marker):
+                continue
+            text, fields = _marker_source(r)
+            hashes = marker_span_hashes(text, r.marker, key)
+            entries = by_row.get(r.source_hash, ())
+            recorded += any(e.log_field in fields and e.before_hash in hashes for e in entries)
+        lost = len(mine) - kept
+        empty += kept == 0
+        lines.append(
+            f"{REPORT_HEAD}: {shape}: {kept} kept, {lost} lost ({recorded} with a recorded "
+            f"entity redaction, {lost - recorded} with no recorded redaction)"
+        )
+    lines.append(f"{REPORT_HEAD}: shapes with no kept marker: {empty} of {len(REPORT_SHAPES)}")
+    return lines
 
 
 def measure_synthetic(
@@ -1016,6 +1143,7 @@ def measure_synthetic(
     import os
     import tempfile
 
+    from classifier.sanitize.clearing import entity_rule_ids
     from tests.integration.schema_support import migrated_schema
 
     rows = draw_rows(literal_values(rules.rules), names)
@@ -1029,9 +1157,10 @@ def measure_synthetic(
             config = _gate_2.load_config(base / "source", str(base / "results"), schema, rules_path)
             served: list[int] = []
             transport = replay_transport(rows, entity_transport, served)
-            by_hash = run_nodes(schema, config, rows, rules, entity, transport)
+            ran = run_nodes(schema, config, rows, rules, entity, transport)
             cleared = expected_cleared(rows, rules, config.naming.fictional_names)
     check_served(rows, served)
+    by_hash = ran.names
     made = list(by_hash.values())
     seeds = [seed for row in rows for seed in row.seeds]
     found = residues(seeds, made, tokens)
@@ -1039,7 +1168,12 @@ def measure_synthetic(
     # its public line (judge_names), and keeps that line.
     if len(made) == TOTAL_NAMES and not any(found):
         check_coverage(rows, by_hash, cleared)
-    lines = detail_lines(rows, found, os.environ["SANITIZE_LOG_KEY"].encode()) if detail else []
+    lines = []
+    if len(made) == TOTAL_NAMES:  # DOC-032.D1: reported, never judged
+        ids = entity_rule_ids(rules)
+        lines = fill_report(rows, by_hash, cleared, ran.logged, ids, rules.log_key)
+    if detail:
+        lines += detail_lines(rows, found, os.environ["SANITIZE_LOG_KEY"].encode())
     return judge_names(len(made), found), lines
 
 

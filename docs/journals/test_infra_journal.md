@@ -1030,6 +1030,7 @@ references or host paths here. Use hashes.
   - [x] TST-020.1.1 (7a65e1d) — The draw covers DOC-027's paths, with the coverage proof
   - [x] TST-020.1.2 (3461d9a) — Fill words that double as no given name or place
   - [x] TST-020.1.3 (892bb2b) — Thin-visual rows in five shapes, four with no seed (DOC-030); a literal seed kept beside the marker colour
-  - [x] TST-020.1.4 — The visual fields draw only words the per-word tally never saw tagged (the human's ruling on #356, option A)
+  - [x] TST-020.1.4 (724d14b) — The visual fields draw only words the per-word tally never saw tagged (the human's ruling on #356, option A)
+  - [x] TST-020.1.5 — A missing marker is reported per shape, not failed; only "no thin row filled at all" still fails (DOC-032)
 
 ## TST-020 — Results

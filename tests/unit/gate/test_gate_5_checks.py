@@ -1024,33 +1024,145 @@ def test_a_reference_on_a_row_that_is_not_cleared_fails_coverage() -> None:
     assert_fixed_coverage_failure(rows, shown, cleared, "not cleared")
 
 
+def without_fill_words(made: dict[str, str], row) -> None:
+    """`row`'s name with every fill word of its own replaced: the fill did not reach it."""
+    stem = made[row.source_hash]
+    for word in gate_5.fill_words(row):
+        stem = "_".join("qq" if w == word else w for w in stem.split("_"))
+    made[row.source_hash] = stem
+
+
 @pytest.mark.parametrize(
     ("thin", "source"), [("visual", "visual fields"), ("original", "original name")]
 )
-def test_a_thin_name_left_unfilled_fails_coverage(thin: str, source: str) -> None:
+def test_no_thin_row_filled_at_all_fails_coverage(thin: str, source: str) -> None:
+    """DOC-032.D2: a source the fill reached on no row still fails, with fixed text."""
     rows, made, cleared = coverage_names()
-    row = next(
-        r
-        for r in rows
-        if r.thin == thin and r.source_hash not in cleared and r.template in gate_5.FILL_TEMPLATES
-    )
+    eligible = gate_5.fill_rows(rows, thin, cleared)
     unfilled = dict(made)
-    unfilled[row.source_hash] = made[row.source_hash].replace(row.marker, "qq")
+    for row in eligible:
+        without_fill_words(unfilled, row)
+    assert_fixed_coverage_failure(rows, unfilled, cleared, "did not complete any thin name")
     assert_fixed_coverage_failure(rows, unfilled, cleared, source)
-    missing = {h: n for h, n in made.items() if h != row.source_hash}
+    missing = {h: n for h, n in made.items() if h not in {r.source_hash for r in eligible}}
     assert_fixed_coverage_failure(rows, missing, cleared, source)
+    # One row the fill reached is enough.
+    unfilled[eligible[-1].source_hash] = made[eligible[-1].source_hash]
+    gate_5.check_coverage(rows, unfilled, cleared)
 
 
-@pytest.mark.parametrize("shape", gate_5.VISUAL_SHAPES)
-def test_a_thin_name_that_lost_its_shapes_marker_fails_coverage(shape: str) -> None:
-    """The marker check is as strict on every shape: one row without its marker fails."""
+def test_a_draw_with_no_eligible_thin_row_fails_coverage() -> None:
     rows, made, cleared = coverage_names()
-    row = next(
-        r
-        for r in rows
-        if r.shape == shape and r.source_hash not in cleared and r.template in gate_5.FILL_TEMPLATES
+    flat = tuple(dataclasses.replace(r, thin="", shape="", marker="") for r in rows)
+    assert_fixed_coverage_failure(flat, made, cleared, "visual fields")
+
+
+def lose_marker(lost: dict[str, str], made: dict[str, str], row) -> None:
+    lost[row.source_hash] = "_".join(
+        "qq" if w == row.marker else w for w in made[row.source_hash].split("_")
     )
+
+
+def loss_tail(lost: int, recorded: int, unrecorded: int) -> str:
+    return (
+        f"{lost} lost ({recorded} with a recorded entity redaction, "
+        f"{unrecorded} with no recorded redaction)"
+    )
+
+
+def report(rows, made, cleared, logged=()) -> list[str]:
+    return gate_5.fill_report(rows, made, cleared, logged, ["entities"], KEY)
+
+
+def report_line(lines: list[str], shape: str) -> str:
+    return next(line for line in lines if line.startswith(f"{gate_5.REPORT_HEAD}: {shape}: "))
+
+
+def first_fill_row(rows, cleared, shape: str):
+    thin = "original" if shape == "original" else "visual"
+    return next(r for r in gate_5.fill_rows(rows, thin, cleared) if (r.shape or r.thin) == shape)
+
+
+@pytest.mark.parametrize("shape", gate_5.REPORT_SHAPES)
+def test_a_lost_marker_is_reported_not_failed(shape: str) -> None:
+    """DOC-032.D1: one row without its marker passes, and the report counts it lost, with no
+    recorded redaction when the run logged none."""
+    rows, made, cleared = coverage_names()
+    row = first_fill_row(rows, cleared, shape)
     assert row.marker in gate_5.judged_stem(made[row.source_hash]).split("_")
-    unfilled = dict(made)
-    unfilled[row.source_hash] = made[row.source_hash].replace(row.marker, "qq")
-    assert_fixed_coverage_failure(rows, unfilled, cleared, "visual fields")
+    mine = [r for r in gate_5.fill_rows(rows, row.thin, cleared) if (r.shape or r.thin) == shape]
+    before = report_line(report(rows, made, cleared), shape)
+    assert before.endswith(f": {len(mine)} kept, " + loss_tail(0, 0, 0))
+    lost = dict(made)
+    lose_marker(lost, made, row)
+    gate_5.check_coverage(rows, lost, cleared)  # no raise
+    after = report_line(report(rows, lost, cleared), shape)
+    assert after.endswith(f": {len(mine) - 1} kept, " + loss_tail(1, 0, 1))
+
+
+def logged_for(row, value: str, rule_id: str = "entities", log_field: str | None = None):
+    from classifier.sanitize.rules import before_hash
+
+    _, fields = gate_5._marker_source(row)
+    return gate_5.Logged(row.source_hash, rule_id, log_field or fields[0], before_hash(value, KEY))
+
+
+@pytest.mark.parametrize("shape", gate_5.REPORT_SHAPES)
+def test_a_loss_the_log_explains_is_counted_as_recorded(shape: str) -> None:
+    rows, made, cleared = coverage_names()
+    row = first_fill_row(rows, cleared, shape)
+    lost = dict(made)
+    lose_marker(lost, made, row)
+    tail = loss_tail(1, 1, 0)
+    line = report_line(report(rows, lost, cleared, [logged_for(row, row.marker)]), shape)
+    assert line.endswith(tail)
+    # A span holding the marker, as a joined tag would log it, counts too.
+    text, _ = gate_5._marker_source(row)
+    first = re.search(r"[^\W_]+", text)
+    assert first is not None
+    end = max(m.end() for m in re.finditer(r"[^\W_]+", text) if m.group() == row.marker)
+    span = text[first.start() : end]
+    assert report_line(report(rows, lost, cleared, [logged_for(row, span)]), shape).endswith(tail)
+
+
+def test_a_log_entry_that_is_not_the_markers_does_not_count() -> None:
+    """A seed's own redaction in the marker's field, a literal rule's, or another field's,
+    leaves the loss with no recorded redaction."""
+    rows, made, cleared = coverage_names()
+    row = first_fill_row(rows, cleared, gate_5.SEEDED)
+    lost = dict(made)
+    lose_marker(lost, made, row)
+    seed = visual_seed(row)
+    entries = [
+        logged_for(row, seed.value),  # the seed, not the marker
+        logged_for(row, row.marker, rule_id="mine"),  # not an entity rule
+        logged_for(row, row.marker, log_field=FILENAME),  # not the marker's field
+    ]
+    line = report_line(report(rows, lost, cleared, entries), gate_5.SEEDED)
+    assert line.endswith(loss_tail(1, 0, 1))
+
+
+def test_a_shape_with_no_kept_marker_is_reported_not_failed() -> None:
+    """The "one surviving row per shape" condition is report-only (DOC-032)."""
+    rows, made, cleared = coverage_names()
+    none_kept = f"{gate_5.REPORT_HEAD}: shapes with no kept marker"
+    assert report(rows, made, cleared)[-1] == f"{none_kept}: 0 of 6"
+    lost = dict(made)
+    for row in gate_5.fill_rows(rows, "visual", cleared):
+        if row.shape == gate_5.TWO_SETTING:
+            lose_marker(lost, made, row)
+    gate_5.check_coverage(rows, lost, cleared)  # no raise: other rows were filled
+    lines = report(rows, lost, cleared)
+    assert lines[-1] == f"{none_kept}: 1 of 6"
+    assert ": two-setting: 0 kept, " in report_line(lines, gate_5.TWO_SETTING)
+
+
+def test_the_report_is_fixed_text_and_counts_only() -> None:
+    rows, made, cleared = coverage_names()
+    lines = report(rows, made, cleared)
+    assert len(lines) == len(gate_5.REPORT_SHAPES) + 1
+    words = {*gate_5.COLORS, *gate_5.CLOTHING, *gate_5.SETTINGS, *gate_5.ORIGINAL_WORDS, SECRET}
+    words |= {w for coin in gate_5.REFERENCE_COINS for w in coin.split()}
+    for line in lines:
+        assert re.fullmatch(r"[a-z0-9 ,:()\-]+", line), line
+        assert not any(w.lower() in line.lower().split() for w in words)
