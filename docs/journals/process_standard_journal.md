@@ -984,3 +984,35 @@ Rule text in DESIGN.md (§11 M5, §13 C-39), with two wording follow-ups from #3
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; no names, captions or counts from the human's images.
+
+## DOC-033 — Requirement (human, 2026-12-30)
+
+**Objective:** Stop two harmless image settings from leaving a file without a name.
+
+**Details:** the strip's read-back fails a PNG with a `cICP` chunk and a GIF with a pixel aspect ratio, because neither tag is on the file-structure allow-list. The human approved adding both.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1), docs only. The lead allocates the code change and the index row (RUN-002.D13).
+
+## DOC-033 — Confirmed reading
+
+- **DOC-033.D1: two more file-structure tags are kept (R-SAN-2, §13 C-40).**
+  - PNG `cICP`: `ColorPrimaries`, `TransferCharacteristics`, `MatrixCoefficients`, `VideoFullRangeFlag`. GIF: `PixelAspectRatio`. Nothing else is added.
+  - All five are numbers or fixed codes that say how to show the pixels, like the ICC profile (SAN-001.D4) and Adobe APP14 (SAN-001.D13). None can hold text.
+  - The read-back check stays as strict as it is: any tag off the list, in these groups too, still fails the file closed (SAN-001.D2).
+  - (human, 2026-12-30: "Add both settings and continue")
+- **DOC-033.D2: wording that catches up with what was built.**
+  - The `naming.joining_words` example quotes `"on"`, as `config.yaml` does: YAML can read a bare `on` as true.
+  - C-39 says "per shape", that a shape that loses every word is reported, not a failure, and that "no thin row filled at all" is judged for each source on its own: the visual fields and the original name. The lead settled this when building TST-020.1.5; it narrows nothing in DOC-032.D2.
+
+## DOC-033 — Plan
+
+Rule text in DESIGN.md (R-SAN-2, §6 `naming.joining_words`, §13 C-39 and C-40), human-side; no code. The lead allocates the allow-list change with synthetic tests: a PNG and a GIF with these tags pass, and an unknown tag in each group still fails closed.
+
+## DOC-033 — Tasks
+
+- [x] DOC-033.1 — DESIGN.md: keep the PNG `cICP` and GIF pixel-aspect tags; the wording fixes · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-033 — Results
+
+- **Status:** in review.
+- **Privacy:** synthetic wording only; nothing about the human's images.
