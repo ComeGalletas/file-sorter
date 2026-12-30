@@ -9,6 +9,7 @@ through a fake transport that finds exactly the seeded fictional names, and no O
 import dataclasses
 import importlib.util
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -89,13 +90,38 @@ def names_file(tmp_path: Path) -> Path:
     return path
 
 
-def fake_entity(rows: Sequence[Any]) -> httpx.MockTransport:
-    """The text model, as a perfect detector: it finds exactly the seeded fictional names."""
-    known = {(s.value, s.label) for r in rows for s in r.seeds if s.kind == gate_5.ENTITY}
+def _sent_text(prompt: str) -> str:
+    """The text the entity prompt fences (`<<<TEXT` ... `TEXT>>>`)."""
+    return prompt.split("<<<TEXT\n", 1)[-1].rsplit("\nTEXT>>>", 1)[0]
+
+
+def fake_entity(
+    rows: Sequence[Any], also: Sequence[tuple[str, str]] = (), *, alone: bool = True
+) -> httpx.MockTransport:
+    """The text model, as a perfect detector: it finds exactly the seeded fictional names, and
+    the `also` spans (a word the live model tags though no seed holds it).
+
+    With `alone` (TST-020.1.7), a word of a seeded name sent alone is tagged with that name's
+    label, as the live model tags a name's words (#356). DOC-030 asks a visual field's tagged
+    words again one by one and replaces only the words tagged alone, so a detector that finds
+    a name only whole leaves a multi-word name in the caption, and the fill (one word per call,
+    DOC-029) carries it into the name. Only the seeded names' own words, nothing broader.
+    `alone=False` is that detector, kept to pin DOC-030.D2's gap: the gate must still fail."""
+    seeded = {(s.value, s.label) for r in rows for s in r.seeds if s.kind == gate_5.ENTITY}
+    known = seeded | set(also)
+    words = {
+        word: label
+        for value, label in sorted(seeded)
+        for word in re.split(r"[^A-Za-z0-9]+", value)
+        if word
+    }
 
     def handle(request: httpx.Request) -> httpx.Response:
         prompt = json.loads(request.content)["prompt"]
         found = [{"text": v, "label": lab} for v, lab in sorted(known) if v in prompt]
+        sent = _sent_text(prompt).strip()
+        if alone and not found and sent in words:
+            found = [{"text": sent, "label": words[sent]}]
         return httpx.Response(200, json={"response": json.dumps({"entities": found})})
 
     return httpx.MockTransport(handle)
@@ -107,8 +133,17 @@ def drawn(rules_path: Path, entity_data: Path) -> tuple[Any, ...]:
     return gate_5.draw_rows(literals, names)
 
 
-def run(rules_path: Path, entity_data: Path, names_file: Path, *args: str) -> int:
-    transport = fake_entity(drawn(rules_path, entity_data))
+def run(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    *args: str,
+    also: Sequence[tuple[str, str]] = (),
+    alone: bool = True,
+) -> int:
+    """`main` with the fake entity transport; `also` adds spans it tags as well, and
+    `alone=False` never tags a word sent alone (`fake_entity`)."""
+    transport = fake_entity(drawn(rules_path, entity_data), also, alone=alone)
     return gate_5.main(
         list(args),
         rules_path=rules_path,
@@ -128,8 +163,16 @@ def test_a_clean_run_passes_with_the_public_lines(
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "names: 500 synthetic names, 0 residual seeded values (required 0): ok"
     assert out[1] == f"{HEAD}: ok"
-    assert out[2].startswith("gate 5 PASS: ")
-    assert len(out) == 3
+    # DOC-032.D1: the fill report, one line per shape, then the shapes with no kept marker.
+    report = out[2:-1]
+    assert len(report) == len(gate_5.REPORT_SHAPES) + 1
+    for shape, line in zip(gate_5.REPORT_SHAPES, report, strict=False):
+        assert line.startswith(f"{gate_5.REPORT_HEAD}: {shape}: ")
+        assert line.endswith(
+            "0 lost (0 with a recorded entity redaction, 0 with no recorded redaction)"
+        )
+    assert report[-1] == f"{gate_5.REPORT_HEAD}: shapes with no kept marker: 0 of 6"
+    assert out[-1].startswith("gate 5 PASS: ")
 
 
 def test_a_run_makes_five_hundred_proposed_names_across_every_template(
@@ -150,11 +193,112 @@ def test_a_run_makes_five_hundred_proposed_names_across_every_template(
         )
         transport = gate_5.replay_transport(rows, fake_entity(rows))
         entity = gate_5.entity_for(config, fake_entity(rows))
-        made = gate_5.run_nodes(schema, config, rows, rules, entity, transport)
+        by_hash = gate_5.run_nodes(schema, config, rows, rules, entity, transport).names
+        cleared = gate_5.expected_cleared(rows, rules, config.naming.fictional_names)
+    made = list(by_hash.values())
     assert len(made) == gate_5.TOTAL_NAMES
-    assert len(set(made)) == gate_5.TOTAL_NAMES
+    # Unique within a folder (R-NAME-6): a template's topic and the branch pick the folder,
+    # and two folders may hold the same file name.
+    folders = {(r.template, r.branch, by_hash[r.source_hash]) for r in rows}
+    assert len(folders) == gate_5.TOTAL_NAMES
     assert any(name.startswith("nsfw_") for name in made)  # the adult prefix path ran
     assert any(not name.startswith("nsfw_") for name in made)
+    # TST-020.1: the real nodes cleared exactly the cleared rows, filled the thin ones, and
+    # every DOC-027 path ran.
+    assert cleared == {r.source_hash for r in rows if r.privacy == "cleared"}
+    gate_5.check_coverage(rows, by_hash, cleared)
+
+
+def with_naming(monkeypatch: pytest.MonkeyPatch, **update: Any) -> None:
+    """The gate's config with `naming` changed: a stand-in for a local config.yaml."""
+    load = gate_5._gate_2.load_config
+
+    def changed(*args: Any, **kwargs: Any) -> Any:
+        config = load(*args, **kwargs)
+        naming = config.naming.model_copy(update=update)
+        return config.model_copy(update={"naming": naming})
+
+    monkeypatch.setattr(gate_5._gate_2, "load_config", changed)
+
+
+@pytest.mark.parametrize(
+    ("update", "says"),
+    [
+        ({"fictional_names": False}, "a cleared row's {reference} did not reach its name"),
+        ({"min_informative_words": 0}, "the R-NAME-14 fill did not complete any thin name"),
+    ],
+)
+def test_a_run_that_misses_a_doc_027_path_fails_instead_of_passing_vacuously(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    update: dict[str, Any],
+    says: str,
+) -> None:
+    """With the reference or the fill off, no seed can survive through them, so the residue
+    line alone would pass: the coverage check must fail the run, in fixed text."""
+    with_naming(monkeypatch, **update)
+    assert run(rules_path, entity_data, names_file) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith(f"gate 5 FAIL: {says}")
+    assert captured.out == ""
+
+
+def test_a_fill_word_the_entity_rule_takes_is_reported_not_failed(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """DOC-032.D1: the entity model tags a colour word as a person, so the rows whose marker
+    it is lose it. The gate passes, and the report counts those losses as explained by a
+    recorded entity redaction, in fixed text that never prints the word."""
+    word = gate_5.COLORS[0]
+    assert run(rules_path, entity_data, names_file, also=[(word, "PERSON")]) == 0
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.startswith(gate_5.REPORT_HEAD)]
+    recorded = [int(re.search(r"\((\d+) with a recorded", line)[1]) for line in lines[:-1]]
+    unrecorded = [int(re.search(r", (\d+) with no recorded", line)[1]) for line in lines[:-1]]
+    assert sum(recorded) > 0 and sum(unrecorded) == 0
+    assert word not in out
+
+
+def test_a_name_with_no_word_tagged_alone_still_fails_the_gate(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """DOC-030.D2 pinned (TST-020.1.7): a detector that finds a seeded name only whole, never
+    one of its words alone, leaves a multi-word name in a visual field, and the fill carries it
+    into the name (#356). The gate must report it as a residue and fail, never pass."""
+    assert run(rules_path, entity_data, names_file, alone=False) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "names: 500 synthetic names, seeded values survived (required 0): FAIL"
+    assert out[-1].startswith("gate 5 FAIL: ")
+
+
+def test_a_reference_kept_on_rows_that_are_not_cleared_fails_the_gate(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Both nodes treat every row as cleared: the references of rows that are not, with their
+    entity-class seeds, skip the entity model and reach the names. The gate must fail."""
+    import classifier.graph.caption as caption_node
+    import classifier.graph.name as name_node
+
+    # load_facts answers for every seeded row, so cleared() is asked about each one.
+    monkeypatch.setattr(caption_node, "cleared", lambda facts: True)
+    monkeypatch.setattr(name_node, "cleared", lambda facts: True)
+    assert run(rules_path, entity_data, names_file) == 1
+    out = capsys.readouterr().out
+    assert "names: 500 synthetic names, seeded values survived (required 0): FAIL" in out
+    assert not any(value.lower() in out.lower() for value in LITERALS)
 
 
 def test_a_planted_leak_turns_the_line_to_fail(
