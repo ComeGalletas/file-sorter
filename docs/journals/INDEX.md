@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-012 · CLS-009 · CAP-006 · RAG-001 · NAME-011 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-033
+**Next free:** ING-003 · SAN-013 · CLS-009 · CAP-006 · RAG-001 · NAME-011 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-034 (DOC-033 reserved for the human's session)
 
 ## Work items
 
@@ -78,6 +78,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | SAN-009 | SAN-008's name-node test follows DOC-024: the entity model is asked about the stem without the generated number (`main` red after #329 and #333) | SAN, NAME, TST | bug | done (PR #336) | m5 | #335 (PR #336) | [sanitize_journal.md](sanitize_journal.md) | `san-009.1-keep-test-stem` | 2026-12-14 |
 | SAN-010 | The privacy check: one local VLM call for real faces and personal data, the `cleared()` rule, migration `0011` (R-SAN-10, DOC-027.D4, D5) | SAN, MOD, DB, PIPE | feature | done (PRs #358, #359, #361) | m5 | #349 (PR #358), #350 (PR #359), #351 (PR #361) | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-15 |
 | SAN-011 | The caption visual fields (`colors`, `clothing`, `setting`): whole field, then words for the `entity` rule (the human's ruling after gate 5's coverage check, #356) (R-SAN-3, R-SAN-7, R-SAN-9, R-CAP-5, R-NAME-14, DOC-030) | SAN, CAP | bug | done (PR #373) | m5 | #371 (PR #373) | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-22 |
+| SAN-012 | The metadata strip's allow-list gains the PNG `cICP` and GIF pixel-aspect structure tags (found on the human's real dry run) (R-SAN-2, SAN-001.D2) | SAN | bug | proposed | m5 | #384 | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-30 |
 | RUN-014 | The role guard judges worker commands in one `awk` pass (desks froze on long heredocs) | RUN | bug | done (human-side) | m3 | PR #107 | [bootstrap_journal.md](bootstrap_journal.md) | `run-014-guard-speed` | 2026-10-12 |
 | RUN-015 | The guard refuses when its judge gives no verdict; `bs` quoting restored (#107's follow-ups) | RUN | bug | done (human-side) | m3 | PR #108 | [bootstrap_journal.md](bootstrap_journal.md) | `run-015-guard-fail-closed` | 2026-10-14 |
 | RUN-016 | One resident Ollama model (`OLLAMA_MAX_LOADED_MODELS=1`) and `make models` pulls `qwen3-vl:8b-instruct` | RUN, MOD | feature | done (human-side) | m3 | PR #139 | [bootstrap_journal.md](bootstrap_journal.md) | `run-016-one-ollama-model` | 2026-10-18 |
