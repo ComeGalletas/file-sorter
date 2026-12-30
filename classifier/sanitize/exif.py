@@ -84,7 +84,11 @@ _STRUCTURE_TAGS: dict[str, frozenset[str]] = {
         "GIF": """
             GIFVersion ImageWidth ImageHeight HasColorMap ColorResolutionDepth
             BitsPerPixel BackgroundColor AnimationIterations FrameCount Duration
-            TransparentColor
+            TransparentColor PixelAspectRatio
+        """,
+        # SAN-012.D1: the cICP chunk's colour codes, all numeric (R-SAN-2, SAN-001.D2).
+        "PNG-cICP": """
+            ColorPrimaries TransferCharacteristics MatrixCoefficients VideoFullRangeFlag
         """,
         "QuickTime": """
             MajorBrand MinorVersion CompatibleBrands HandlerType ImageSpatialExtent
