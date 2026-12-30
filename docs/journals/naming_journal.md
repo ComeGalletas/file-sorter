@@ -543,8 +543,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-010 — Tasks
 
-- [x] NAME-010.1 (ffb62cf) — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1 (this commit; the hash is in the PR)
-- [x] NAME-010.2 (bc7209a) — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list · NAME-010.2.1 (this commit; the hash is in the PR)
+- [x] NAME-010.1 (ffb62cf) — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1
+- [x] NAME-010.2 (bc7209a) — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list · NAME-010.2.1
 
 ## NAME-010 — Results
 
