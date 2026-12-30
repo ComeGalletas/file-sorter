@@ -1,7 +1,7 @@
 # Naming — journal
 
 **ID:** NAME-001 (+ NAME-002, CLI-010) · **Systems:** NAME (+ PIPE, CLI, SAN, FOP, DB) · **Type:** feature ·
-**Status:** in progress (M5: NAME-001 to NAME-009 done; NAME-010) · **Milestone:** m5 ·
+**Status:** done (M5: NAME-001 to NAME-010) · **Milestone:** m5 ·
 **Issues:** see each Tasks section · **Branch:** per task (`office/*`)
 
 <!--
@@ -543,8 +543,8 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 
 ## NAME-010 — Tasks
 
-- [x] NAME-010.1 — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1 (this commit; the hash is in the PR)
-- [x] NAME-010.2 — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list · NAME-010.2.1 (this commit; the hash is in the PR)
+- [x] NAME-010.1 (ffb62cf) — The R-NAME-14 fill order: clothing, then setting, then colors · #376 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`, with a regression test that fails under the old order (a thin name with all three fields: clothing is appended first, and colors only if still short) · NAME-010.1.1
+- [x] NAME-010.2 (bc7209a) — Trim joining words at the name's edges (`naming.joining_words`) · #377 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · after NAME-010.1 merges · tests (DOC-031's Plan plus NAME-010.D4): a joining word at each end, several in a row, one inside the name, a `{reference}` title that starts with one, a template's fixed text, a trailing `{seq}`, the `nsfw_` prefix, a dropped placeholder that leaves a joining word at the end, a name of only joining words that is then filled, the same with nothing to fill from (→ `short_hash`), and an empty list · NAME-010.2.1
 
 ## NAME-010 — Results
 
@@ -556,6 +556,7 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - updated for the order: the in-order test in `test_templates.py`, the all-placeholder test (`kimono_teal_gold`), the full re-check test (fields swapped, so its point and call list are kept), and `test_name_node.py::test_the_visual_fields_fill_a_thin_name` (`zorp_kimono_teal_gold`).
   - light runs: naming unit 221 passed; `test_name_node.py` 68 passed; lint clean. The pre-push counts are in the PR body.
 - **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: the regression test pins the order through the fill's words and calls, and the name-node db test covers clothing and colors only, not setting.
+- **Lead, at merge (PR #380, 2026-12-29):** pre-push: default tiers 3987 passed; acceptance 174 passed. Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged as `6282f02`.
 
 ### NAME-010.2 — Pipeline desk, Widget (#377, branch `name-010.2-joining-words`)
 
@@ -590,3 +591,4 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
   - db `test_name_node.py`: two existing rows now lose an edge joining word in the proposed path (the generic-word row, and the placeholder rows with a `{seq}`).
 - **Light runs:** naming and config unit 385 passed; `test_name_node.py` 68 passed; lint clean. The first unit run (the Stop hook's) failed the config tests because YAML reads a bare `on` as `true`; `config.yaml` now quotes it, and `test_joining_words_default_as_designed` pins it.
 - **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: where a stopping piece was rewritten, or a file word repeats a protected piece exactly, the trim is conservative and keeps a joining word. That case is tested.
+- **Lead, at merge (PR #381, 2026-12-29):** pre-push: default tiers 4006 passed; acceptance 187 passed. Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged as `9607823`. NAME-010 is done.
