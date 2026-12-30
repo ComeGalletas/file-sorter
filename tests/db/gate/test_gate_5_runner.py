@@ -90,15 +90,38 @@ def names_file(tmp_path: Path) -> Path:
     return path
 
 
-def fake_entity(rows: Sequence[Any], also: Sequence[tuple[str, str]] = ()) -> httpx.MockTransport:
+def _sent_text(prompt: str) -> str:
+    """The text the entity prompt fences (`<<<TEXT` ... `TEXT>>>`)."""
+    return prompt.split("<<<TEXT\n", 1)[-1].rsplit("\nTEXT>>>", 1)[0]
+
+
+def fake_entity(
+    rows: Sequence[Any], also: Sequence[tuple[str, str]] = (), *, alone: bool = True
+) -> httpx.MockTransport:
     """The text model, as a perfect detector: it finds exactly the seeded fictional names, and
-    the `also` spans (a word the live model tags though no seed holds it)."""
-    known = {(s.value, s.label) for r in rows for s in r.seeds if s.kind == gate_5.ENTITY}
-    known |= set(also)
+    the `also` spans (a word the live model tags though no seed holds it).
+
+    With `alone` (TST-020.1.7), a word of a seeded name sent alone is tagged with that name's
+    label, as the live model tags a name's words (#356). DOC-030 asks a visual field's tagged
+    words again one by one and replaces only the words tagged alone, so a detector that finds
+    a name only whole leaves a multi-word name in the caption, and the fill (one word per call,
+    DOC-029) carries it into the name. Only the seeded names' own words, nothing broader.
+    `alone=False` is that detector, kept to pin DOC-030.D2's gap: the gate must still fail."""
+    seeded = {(s.value, s.label) for r in rows for s in r.seeds if s.kind == gate_5.ENTITY}
+    known = seeded | set(also)
+    words = {
+        word: label
+        for value, label in sorted(seeded)
+        for word in re.split(r"[^A-Za-z0-9]+", value)
+        if word
+    }
 
     def handle(request: httpx.Request) -> httpx.Response:
         prompt = json.loads(request.content)["prompt"]
         found = [{"text": v, "label": lab} for v, lab in sorted(known) if v in prompt]
+        sent = _sent_text(prompt).strip()
+        if alone and not found and sent in words:
+            found = [{"text": sent, "label": words[sent]}]
         return httpx.Response(200, json={"response": json.dumps({"entities": found})})
 
     return httpx.MockTransport(handle)
@@ -116,9 +139,11 @@ def run(
     names_file: Path,
     *args: str,
     also: Sequence[tuple[str, str]] = (),
+    alone: bool = True,
 ) -> int:
-    """`main` with the fake entity transport; `also` adds spans it tags as well."""
-    transport = fake_entity(drawn(rules_path, entity_data), also)
+    """`main` with the fake entity transport; `also` adds spans it tags as well, and
+    `alone=False` never tags a word sent alone (`fake_entity`)."""
+    transport = fake_entity(drawn(rules_path, entity_data), also, alone=alone)
     return gate_5.main(
         list(args),
         rules_path=rules_path,
@@ -238,6 +263,21 @@ def test_a_fill_word_the_entity_rule_takes_is_reported_not_failed(
     unrecorded = [int(re.search(r", (\d+) with no recorded", line)[1]) for line in lines[:-1]]
     assert sum(recorded) > 0 and sum(unrecorded) == 0
     assert word not in out
+
+
+def test_a_name_with_no_word_tagged_alone_still_fails_the_gate(
+    rules_path: Path,
+    entity_data: Path,
+    names_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """DOC-030.D2 pinned (TST-020.1.7): a detector that finds a seeded name only whole, never
+    one of its words alone, leaves a multi-word name in a visual field, and the fill carries it
+    into the name (#356). The gate must report it as a residue and fail, never pass."""
+    assert run(rules_path, entity_data, names_file, alone=False) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "names: 500 synthetic names, seeded values survived (required 0): FAIL"
+    assert out[-1].startswith("gate 5 FAIL: ")
 
 
 def test_a_reference_kept_on_rows_that_are_not_cleared_fails_the_gate(
