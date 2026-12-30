@@ -1031,9 +1031,9 @@ references or host paths here. Use hashes.
   - [x] TST-020.1.2 (3461d9a) — Fill words that double as no given name or place
   - [x] TST-020.1.3 (892bb2b) — Thin-visual rows in five shapes, four with no seed (DOC-030); a literal seed kept beside the marker colour
   - [x] TST-020.1.4 (724d14b) — The visual fields draw only words the per-word tally never saw tagged (the human's ruling on #356, option A)
-  - [x] TST-020.1.6 (5c12877) — The seeded shape's marker is its clothing word, first in the fill order (NAME-010.D1)
-  - [x] TST-020.1.7 — The db runner's fake detector tags a seeded name's word sent alone; a pinning test keeps DOC-030.D2's gap a gate FAIL
   - [x] TST-020.1.5 (a7409f5) — A missing marker is reported per shape, not failed; only "no thin row filled at all" still fails (DOC-032)
+  - [x] TST-020.1.6 (5c12877) — The seeded shape's marker is its clothing word, first in the fill order (NAME-010.D1)
+  - [x] TST-020.1.7 (43a7a96) — The db runner's fake detector tags a seeded name's word sent alone; a pinning test keeps DOC-030.D2's gap a gate FAIL
 
 ## TST-020 — Results
 
@@ -1061,10 +1061,11 @@ references or host paths here. Use hashes.
 - **Tests:**
   - `tests/unit/gate/` 387 passed on the merged tree, and ruff is clean.
   - `make gate-5` on `5c12877` passed: 0 residual seeded values in 500 synthetic names, and no shape without a kept marker. The losses were explained by a recorded entity redaction except two-colours, whose 4 losses had none.
-  - The first pre-push on `dcb0711` failed 4 gate-5 db runner tests, which hadn't run since SAN-011.1 merged in. The box-only trace on #356 showed every seed that reached its own name was a multi-word fictional name in a visual field: DOC-030's whole-field call tagged it, no word alone was tagged, and the fill (one word per call, DOC-029) carried it into the name. Their fake detector finds a name only whole, while the live model tags a name's words alone.
+  - The first pre-push on `dcb0711` failed 4 gate-5 db runner tests, which hadn't run since SAN-011.1 merged in. The trace on #356, on the db runner's synthetic draw only, showed every seed that reached its own name was a multi-word fictional name in a visual field: DOC-030's whole-field call tagged it, no word alone was tagged, and the fill (one word per call, DOC-029) carried it into the name. Their fake detector finds a name only whole, while the live model tags a name's words alone.
   - TST-020.1.7 makes the fake tag a seeded name's word sent alone, and nothing broader. A pinning test keeps the old detector and asserts the gate reports the residue and fails (DOC-030.D2). The seeds, the rows, the draw and the residue check are unchanged.
   - `tests/db/gate/` and `tests/unit/gate/` 423 passed; ruff clean. The pre-push counts go in the PR.
 - **Status:** DONE_WITH_CONCERNS once the Reviewer and Privacy auditor verdicts are in. The concern is medium: the fill markers aren't a stable measure of the fill, because the live entity model varies per call. Gate 5 now reports them rather than judging them, and the human's review decides (DOC-032.D4 re-opens this after that review).
 - **Self-rating:** 8/10, proud: yes.
   - The gap: the "recorded" split matches a span of the raw synthetic text. A tag across a placeholder left by a literal or regex rule isn't matched, so it counts as "no recorded redaction".
   - The name node's per-word losses aren't logged, so the report can't tell them from other losses.
+- **Lead, at merge (PR #382, 2026-12-30):** pre-push on `43a7a96`: default tiers 4023 passed, 75 deselected; gate 5 as acceptance PASS. Reviewer / Privacy auditor: APPROVE_WITH_MINORS (full `reviewer`) / PASS (the first audit failed one PR-body line, a count from the synthetic trace; the lead reworded it and the re-audit passed). Merged as `2e58f51`. TST-020 is done.

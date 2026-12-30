@@ -786,4 +786,3 @@ Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the n
 ## SAN-011 — Results
 
 - **Lead, at merge (SAN-011.1, PR #373, 2026-12-22):** Reviewer APPROVE (full, at `3202d8f`), Privacy PASS. Pre-push: 3986 passed, 75 deselected; acceptance `test_entity.py` 104 passed. `sanitize_visual` checks each visual field whole, then each word alone, and replaces only what both calls agree on; the caption node uses it for `colors`, `clothing` and `setting` only. Minor findings, not blocking: a zero-word span replaces nothing; `x[L]y` merges words in the model's view. Status DONE. SAN-011 is done. Gate 5's next run showed a further gap, a lone colour word tagged alone, which the human accepted (DOC-031.D3).
-
