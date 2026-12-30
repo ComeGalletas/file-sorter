@@ -804,6 +804,17 @@ One commit in `classifier/sanitize/exif.py` and `tests/unit/sanitize/test_exif.p
 
 ## SAN-012 — Tasks
 
-- [ ] SAN-012.1 — Allow the PNG `cICP` and GIF pixel-aspect structure tags in the metadata strip · #384 · Pipeline · acceptance: `tests/unit/sanitize/test_exif.py`
+- [x] SAN-012.1 — Allow the PNG `cICP` and GIF pixel-aspect structure tags in the metadata strip · #384 · Pipeline · acceptance: `tests/unit/sanitize/test_exif.py` · SAN-012.1.1 (this commit; the hash is in the PR)
 
 ## SAN-012 — Results
+
+### SAN-012.1 — Pipeline desk, Widget
+
+- **Change:** `_STRUCTURE_TAGS` gains a `PNG-cICP` group with exactly `ColorPrimaries`, `TransferCharacteristics`, `MatrixCoefficients` and `VideoFullRangeFlag`, and `GIF` gains `PixelAspectRatio` (SAN-012.D1). No other group, tag or check changed; `QuickTime` keeps its own copies.
+- **Tests** (`tests/unit/sanitize/test_exif.py`, synthetic images generated in the test, none committed):
+  - a PNG with a `cICP` chunk inserted after `IHDR`, and a GIF with a non-zero pixel-aspect byte, pass the strip with an empty keep list, and the read-back shows the new tags;
+  - on the same files, with one of their real names taken off the allow-list, the strip still fails closed with `sanitize_metadata_residual`, and the error text names no tag;
+  - `is_structure_tag` keeps the five new entries and refuses a made-up name in `PNG-cICP` and `GIF`, and the cICP names under `PNG` or `GIF`.
+- **Regression check:** with the old allow-list, the 7 new keep and pass cases fail.
+- **Light runs:** `test_exif.py` 103 passed; `make lint` clean. Pre-push counts are in the PR.
+- **Status:** DONE. **Self-rating:** 10/10, proud: yes. Small task: two allow-list entries, the approved scope only, each with a pass and a fail-closed test.

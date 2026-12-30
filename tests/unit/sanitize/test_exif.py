@@ -6,8 +6,10 @@ Synthetic images only, generated here and seeded with made-up tag values through
 import logging
 import re
 import shutil
+import struct
 import subprocess
 import traceback
+import zlib
 from pathlib import Path
 
 import pytest
@@ -367,6 +369,11 @@ def test_exif_field_never_removes_a_structure_or_icc_tag(tmp_path: Path) -> None
         ("PNG", "PNG", "BitDepth"),
         ("RIFF", "RIFF", "VP8Version"),
         ("QuickTime", "QuickTime", "ImageSpatialExtent"),
+        ("PNG", "PNG-cICP", "ColorPrimaries"),  # SAN-012.1
+        ("PNG", "PNG-cICP", "TransferCharacteristics"),
+        ("PNG", "PNG-cICP", "MatrixCoefficients"),
+        ("PNG", "PNG-cICP", "VideoFullRangeFlag"),
+        ("GIF", "GIF", "PixelAspectRatio"),
     ],
 )
 def test_is_structure_tag_keeps_icc_app14_and_structure(group0: str, group1: str, tag: str) -> None:
@@ -385,6 +392,10 @@ def test_is_structure_tag_keeps_icc_app14_and_structure(group0: str, group1: str
         ("JFIF", "JFIF", "JFIFVersion"),  # D13: JFIF is removed
         ("EXIF", "GPS", "ImageWidth"),  # a structure name under the wrong group
         ("PNG", "PNG", "StripOffsets"),
+        ("PNG", "PNG-cICP", "MadeUpTag"),  # SAN-012.1: only the listed names
+        ("GIF", "GIF", "MadeUpTag"),
+        ("PNG", "PNG", "ColorPrimaries"),  # a cICP name under the wrong group
+        ("GIF", "GIF", "ColorPrimaries"),
     ],
 )
 def test_is_structure_tag_refuses_metadata_and_wrong_groups(
@@ -416,6 +427,61 @@ def test_is_allowed_follows_the_keep_list_and_exif_field_rules() -> None:
     assert not exif.is_allowed(artist, rules())
     assert not exif.is_allowed(orientation, rules(drops=(drop,)))  # D15: beats the keep list
     assert exif.is_allowed(width, rules(drops=(drop,)))  # D15: never a structure tag
+
+
+# --- PNG cICP and GIF pixel aspect (SAN-012.1) -----------------------------------------------
+
+
+def png_with_cicp(path: Path) -> Path:
+    """A synthetic PNG with a cICP chunk (BT.709 primaries, sRGB transfer, RGB, full range)."""
+    make_image(path, "PNG")
+    data = path.read_bytes()
+    body = b"cICP" + bytes([1, 13, 0, 1])
+    chunk = struct.pack(">I", 4) + body + struct.pack(">I", zlib.crc32(body))
+    ihdr_end = 8 + 4 + 4 + 13 + 4  # signature, then IHDR's length, type, data and CRC
+    path.write_bytes(data[:ihdr_end] + chunk + data[ihdr_end:])
+    return path
+
+
+def gif_with_pixel_aspect(path: Path) -> Path:
+    """A synthetic GIF whose logical screen descriptor sets a pixel aspect ratio."""
+    make_image(path, "GIF")
+    data = bytearray(path.read_bytes())
+    data[12] = 33  # (33 + 15) / 64 = 0.75
+    path.write_bytes(bytes(data))
+    return path
+
+
+STRUCTURE_CASES = {
+    "png-cicp": (png_with_cicp, "PNG-cICP", "VideoFullRangeFlag"),
+    "gif-aspect": (gif_with_pixel_aspect, "GIF", "PixelAspectRatio"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(STRUCTURE_CASES))
+def test_cicp_and_gif_pixel_aspect_pass_the_read_back(tmp_path: Path, case: str) -> None:
+    build, group, name = STRUCTURE_CASES[case]
+    path = build(tmp_path / f"work image.{case.split('-')[0]}")
+    seed(path)
+    strip_metadata(path, rules(keep=[]))
+    after = read_tags(path)
+    assert any(t.group1 == group and t.name == name for t in after.entries)
+    assert all(exif.is_structure_tag(t) for t in after.entries)
+
+
+@pytest.mark.parametrize("case", sorted(STRUCTURE_CASES))
+def test_an_unlisted_tag_in_those_groups_still_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    build, group, name = STRUCTURE_CASES[case]
+    path = build(tmp_path / f"work image.{case.split('-')[0]}")
+    # The same file, with one of its real tags left off the allow-list: the group allows
+    # only the names it lists, so the read-back refuses it (SAN-001.D2).
+    monkeypatch.setitem(exif._STRUCTURE_TAGS, group, exif._STRUCTURE_TAGS[group] - {name})
+    with pytest.raises(MetadataStripError) as caught:
+        strip_metadata(path, rules(keep=[]))
+    assert caught.value.reason == RESIDUAL_REASON
+    assert name not in str(caught.value) and group not in str(caught.value)
 
 
 # --- fail closed (SAN-001.D2)----------------------------------------------------------------
