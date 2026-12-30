@@ -787,3 +787,23 @@ Migration first (`0011`, Pipeline A) and the client (ML) in parallel; then the n
 
 - **Lead, at merge (SAN-011.1, PR #373, 2026-12-22):** Reviewer APPROVE (full, at `3202d8f`), Privacy PASS. Pre-push: 3986 passed, 75 deselected; acceptance `test_entity.py` 104 passed. `sanitize_visual` checks each visual field whole, then each word alone, and replaces only what both calls agree on; the caption node uses it for `colors`, `clothing` and `setting` only. Minor findings, not blocking: a zero-word span replaces nothing; `x[L]y` merges words in the model's view. Status DONE. SAN-011 is done. Gate 5's next run showed a further gap, a lone colour word tagged alone, which the human accepted (DOC-031.D3).
 
+## SAN-012 — Requirement (lead, from the human's answer relayed by the human's session, 2026-12-30)
+
+- **Objective:** files whose only remaining metadata after the strip are two kinds of pixel-display structure tags stop failing the read-back check.
+- **Details:** a PNG `cICP` chunk reports group1 `PNG-cICP` (`ColorPrimaries`, `TransferCharacteristics`, `MatrixCoefficients`, `VideoFullRangeFlag`), and a GIF header can report `GIF:PixelAspectRatio`. `_STRUCTURE_TAGS` lists those names only under `QuickTime`, so the check refuses them and the file ends `sanitize_metadata_residual`. Found on the human's real dry run; described here by mechanism only.
+- **Constraint:** only these five names in these two groups. An unknown tag in any group still fails closed (SAN-001.D2).
+- **Implements:** R-SAN-2, SAN-001.D2.
+
+## SAN-012 — Confirmed reading
+
+- **SAN-012.D1 — the human's approval** (2026-12-30, relayed: "Add both settings and continue"): the values are numeric or fixed codes that describe how pixels are shown and can hold no text, so allowing them widens nothing that can carry private data. Nothing else in the allow-list changes.
+
+## SAN-012 — Plan
+
+One commit in `classifier/sanitize/exif.py` and `tests/unit/sanitize/test_exif.py`, with synthetic images generated in the test: a PNG with a `cICP` chunk and a GIF with a pixel aspect ratio pass; an unknown tag in each of the two groups still fails closed.
+
+## SAN-012 — Tasks
+
+- [ ] SAN-012.1 — Allow the PNG `cICP` and GIF pixel-aspect structure tags in the metadata strip · #384 · Pipeline · acceptance: `tests/unit/sanitize/test_exif.py`
+
+## SAN-012 — Results
