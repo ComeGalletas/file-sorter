@@ -276,22 +276,57 @@ def _is_boundary(char: str) -> bool:
     return bool(folded) and _NON_NAME.fullmatch(folded.lower()) is not None
 
 
-def _cut(value: str, limit: int) -> str:
-    """`|max=N`: the longest head of at most N characters that ends at a word boundary.
+_PHRASE_END = re.compile(r"[,;]")
 
-    NAME-004.D1: a value of at most N characters is unchanged; trailing separators are
-    dropped; a first word longer than N is still cut at N.
+
+def _strip_end(head: str) -> str:
+    """`head` without its trailing word boundaries (separators and punctuation)."""
+    while head and _is_boundary(head[-1]):
+        head = head[:-1]
+    return head
+
+
+def _word_cut(value: str, limit: int) -> str:
+    """The longest head of at most `limit` characters that ends at a word boundary.
+
+    NAME-004.D1: trailing separators are dropped; a first word longer than `limit` is cut at
+    `limit`. The caller passes only a value longer than `limit`.
     """
-    if len(value) <= limit:
-        return value
     for end in range(limit, 0, -1):  # value[limit] exists: len(value) > limit
         if _is_boundary(value[end]):
-            head = value[:end]
-            while head and _is_boundary(head[-1]):
-                head = head[:-1]
+            head = _strip_end(value[:end])
             if head:
                 return head
     return value[:limit]
+
+
+def _cut(value: str, limit: int) -> str:
+    """`|max=N`: the value up to a phrase end, not mid-phrase (NAME-011.1, DOC-034).
+
+    A value of at most N characters is unchanged. Otherwise whole phrases (split at commas and
+    semicolons) are kept while they fit in N; the phrase that crosses N is kept whole if the head
+    stays within 1.5 × N (rounded down), else left out. If not even the first phrase fits within
+    1.5 × N, it is cut at the last word boundary within 1.5 × N (NAME-004.D1's cut). Trailing
+    separators and punctuation are dropped; the joining-word trim (R-NAME-9) runs later.
+    """
+    if len(value) <= limit:
+        return value
+    soft = limit * 3 // 2
+    ends = [m.start() for m in _PHRASE_END.finditer(value)] + [len(value)]
+    kept = ""
+    for end in ends:
+        head = _strip_end(value[:end])
+        if not head:  # an empty phrase before the first word adds nothing
+            continue
+        if len(head) <= limit:
+            kept = head
+            continue
+        if len(head) <= soft:
+            kept = head
+        break
+    if kept or len(value) <= soft:  # the second: only separators, nothing to keep
+        return kept or value
+    return _word_cut(value, soft)
 
 
 def _when(tokens: Tokens) -> datetime | None:
@@ -509,7 +544,7 @@ def _original_head(original: str, ext: str, limit: int) -> str:
 
     The extension comes off only when the name ends with the row's own. The count is taken
     after `normalize()`; the cut moves back to the last whole word, unless the first word alone
-    is longer, which is cut at `limit` (as `|max=N` does, NAME-004.D1).
+    is longer, which is cut at `limit` (as NAME-004.D1's word cut does, `_word_cut`).
     """
     suffix = "." + ext.lstrip(".")
     stem = original
