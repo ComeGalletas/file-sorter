@@ -840,7 +840,7 @@ One PR with two commits: the extension split in `classifier/sanitize/rules.py`; 
 - [x] SAN-013.1 — Keep image extensions inside a name out of the rules · #387 · Pipeline · acceptance: `tests/unit/sanitize/` · SAN-013.1.1 `f9343c1`
 - [x] SAN-013.2 — A `regex` match that is only a date or an id doesn't block clearing · #387 · Pipeline · acceptance: `tests/unit/sanitize/` · SAN-013.2.1 `d745b89` (migration `0013`)
 - [x] SAN-013.3 — Tighten the date and time shapes that don't block clearing (PR #393's review) · #394 · Pipeline · acceptance: `tests/unit/sanitize/test_date_id_matches.py` · SAN-013.3.1 `2a78319`
-- [ ] SAN-013.4 — Narrow the trailing groups after a date-time so a two-group local number blocks (PR #399's review) · #397 · Pipeline · acceptance: `tests/unit/sanitize/test_date_id_matches.py`
+- [x] SAN-013.4 — Narrow the trailing groups after a date-time so a two-group local number blocks (PR #399's review) · #397 · Pipeline · acceptance: `tests/unit/sanitize/test_date_id_matches.py` · SAN-013.4 `7430469`
 
 ## SAN-013 — Results
 
@@ -866,10 +866,11 @@ One commit: the list and the span check in `classifier/sanitize/`, applied where
 ## SAN-014 — Tasks
 
 - [x] SAN-014.1 — Ordinary descriptive words aren't replaced as names · #388 · Pipeline · acceptance: `tests/unit/sanitize/test_descriptive.py` · SAN-014.1.1 `d92c0a8`, SAN-014.1.2 `e5cc498`, SAN-014.1.3 `476db83`
-- [ ] SAN-014.2 — The reviewed list words get the surname-like treatment, with `golden` (PR #395's review; the human's side's answer) · #396 · Pipeline · acceptance: `tests/unit/sanitize/test_descriptive.py`
+- [x] SAN-014.2 — The reviewed list words get the surname-like treatment, with `golden` (PR #395's review; the human's side's answer) · #396 · Pipeline · acceptance: `tests/unit/sanitize/test_descriptive.py` · SAN-014.2 `fa00033`
 
 ## SAN-014 — Results
 
 - **SAN-014.D3 — sources in the name node** (the human's side, 2026-12-31): the list applies to caption-derived words and to the R-NAME-14 fill's visual words, never to words from the original file name. Where the node can't tell the sources apart (a template that reads `{original_sanitized}` or `{ext}`), the whole file-derived block gets no list.
 - **SAN-014.D4 — surname-like words** (the human's side, 2026-12-31): `long`, `short`, `fox`, `foxes`, `bird`, `hood`, `knight`, `head`, `bow` and `lion` count only beside a word that is neither surname-like nor a surname colour; a surname colour also needs such a companion. `angel` is a given name and is never listed.
 - **Lead, at merge (SAN-014.1, PR #395, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `4ab8fb4`), Privacy PASS. Pre-push: 4195 passed, 75 deselected; acceptance 62 passed. One QA-owned test changed with the lead's approval (gate 5's runner test now tags a word off the list). Merged as `9b576c5`. Status DONE. Minors: some listed words may be names, surnames or places (→ SAN-014.2, with the human's side's split); a template reading the original name gets no list (accepted, the stricter side). **Privacy advisory, accepted:** on a cleared file the local caption model sees the original stem, so a listed stem word it echoes into a caption survives; this sits inside R-SAN-10's accepted risk for cleared files (DOC-027.D5). The push overlapped another desk's pre-push because the lead's go was ambiguous; both passed.
+- **Lead, at merge (SAN-014.2, PR #401, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `dd83c67`), Privacy PASS. `golden`, `teal`, `slate`, `bunny`, `bee`, `tiger`, `wing`, `bright`, `crown`, `belt`, `horn`, `duck`, `light` and `cape` join the surname-like group; `golden` comes off `NAME_LIKE`; `costume` is added to the clothing words. Surname-like words no longer vouch for a surname colour (`black wing` is replaced; fails closed). Merged as `61d8778`. Status DONE.
