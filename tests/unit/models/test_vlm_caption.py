@@ -278,7 +278,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v3")
+    prompt = load_prompt(f"caption_{branch}_v4")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -287,7 +287,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v3"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v4"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -476,7 +476,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v4')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -502,7 +502,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v3"
+    name = f"caption_{branch}_v4"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -535,8 +535,30 @@ def test_the_recorded_caption_scenario_replays(
             client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
-    assert answer.prompt_version == f"caption_{branch}_v3"
+    assert answer.prompt_version == f"caption_{branch}_v4"
     # R-CAP-5 keys are always text from v3 on; CAP-005.D9 lets a value be empty.
+    assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v3_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v3 regression replay, not a behaviour the caption node uses: the node captions with v4.
+    # CAP-007.2 keeps the v3 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-005.1.3) so the v3 text stays pinned and none is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v3")
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v3"
     assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
 
 
@@ -548,7 +570,7 @@ def test_v2_regression_replay_of_the_recorded_caption_scenario(
     ollama_transport: Callable[[str], httpx.BaseTransport],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v3.
+    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v4.
     # CAP-005.1 keeps the v2 prompts loadable and traceable (R-CAP-3); this replays their
     # committed recordings (CAP-004.1.3) so the v2 text stays pinned and none is orphaned.
     monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v2")
