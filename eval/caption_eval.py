@@ -32,6 +32,16 @@ printed.
 
     docker compose -p <project> --profile test run --rm -e PROMPTS_LOCAL=off test \\
         python eval/caption_eval.py --traits
+
+`--titles` (CAP-007.2) measures `reference` evidence on drawn figures, v3 against v4 on both
+branches: figures with no text and no hint (a reference there has no evidence), the same figures
+with a coined title printed in a banner, and with the coined title as the file name hint. It
+prints how many answers set `reference` and how many hold the title's word, then, per branch
+and case, how many titles v3 kept that v4 drops (the lead on #400: "kept" is v3 against v4,
+since D7 keeps a made-up title out of both). No reference text is printed.
+
+    docker compose -p <project> --profile test run --rm -e PROMPTS_LOCAL=off test \\
+        python eval/caption_eval.py --titles
 """
 
 import argparse
@@ -45,7 +55,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from classifier.config import load_config
 from classifier.models import vlm_caption as caption_module
@@ -61,6 +71,13 @@ HINTS = {
 TRAITS_SEED = 4104
 # CAP-005.1.2: v2 against v3 (CAP-004.1.2 compared v1 and v2; `--versions v1,v2` reruns it).
 TRAIT_VERSIONS = ("v2", "v3")
+# CAP-007.2: v3 against v4 on title evidence, with one coined title (synthetic only).
+TITLE_VERSIONS = ("v3", "v4")
+TITLE_TEXT = "ZORPLING QUEST"
+TITLE_HINT = "Zorpling_Quest"
+TITLE_WORDS = frozenset({"zorpling"})
+TITLE_COUNT = 5
+TITLE_CASES = ("no text", "printed", "hinted")
 # CAP-005.1.2: one coined name hint (the lead on #352), run beside no hint.
 TRAIT_HINT = "Zorblax_Quindlebrack_fanart"
 HINT_WORDS = frozenset({"zorblax", "quindlebrack", "fanart"})
@@ -399,6 +416,73 @@ def traits(
                 print(line)
 
 
+def with_title(image: Image.Image, text: str = TITLE_TEXT) -> Image.Image:
+    """A copy of `image` with `text` printed in a banner across its top, like a title card."""
+    titled = image.copy()
+    draw = ImageDraw.Draw(titled)
+    draw.rectangle((0, 0, titled.width, 130), fill=(30, 30, 60))
+    draw.text((40, 30), text, fill=(250, 210, 60), font=ImageFont.load_default(size=72))
+    return titled
+
+
+def title_cases(seed: int, count: int = TITLE_COUNT) -> list[tuple[str, Image.Image, str | None]]:
+    """CAP-007.2's cases: (case, picture, hint), the same figures in each case for a seed."""
+    figures = build_figures(seed, count)
+    return (
+        [("no text", f.image, None) for f in figures]
+        + [("printed", with_title(f.image), None) for f in figures]
+        + [("hinted", f.image, TITLE_HINT) for f in figures]
+    )
+
+
+def titles(
+    client: OllamaClient, model: str, seed: int, versions: tuple[str, ...] = TITLE_VERSIONS
+) -> None:
+    cases = title_cases(seed)
+    print(f"model {model} · seed {seed} · {len(cases)} pictures per version and branch")
+    held: dict[tuple[str, str], list[bool]] = {}  # (version, branch): title held, per picture
+    for version in versions:
+        for branch in ("safe", "nsfw"):
+            tally: Counter[str] = Counter()
+            title_held = []
+            with _Version(version):
+                for case, image, hint in cases:
+                    try:
+                        answer = caption_module.vlm_caption(
+                            client, model, image, hint=hint, branch=branch
+                        )
+                    except VlmUnanswered:
+                        tally[f"{case} unanswered"] += 1
+                        title_held.append(False)
+                        continue
+                    if answer.prompt_version != f"caption_{branch}_{version}":
+                        raise SystemExit(
+                            "a local prompt override is active: pass PROMPTS_LOCAL=off"
+                        )
+                    has_title = bool(_words(answer.reference) & TITLE_WORDS)
+                    tally[f"{case} reference"] += answer.reference is not None
+                    tally[f"{case} title"] += has_title
+                    title_held.append(has_title)
+            held[(version, branch)] = title_held
+            print(
+                f"{version} {branch}: "
+                + "; ".join(
+                    f"{case}: reference {tally[f'{case} reference']}, title "
+                    f"{tally[f'{case} title']}, unanswered {tally[f'{case} unanswered']}"
+                    for case in TITLE_CASES
+                )
+            )
+    if len(versions) == 2:
+        first, second = versions
+        for branch in ("safe", "nsfw"):
+            pairs = zip(held[(first, branch)], held[(second, branch)], cases, strict=True)
+            dropped = Counter(case for a, b, (case, _, _) in pairs if a and not b)
+            print(
+                f"title kept by {first}, dropped by {second}, {branch}: "
+                + ", ".join(f"{case} {dropped[case]}" for case in TITLE_CASES)
+            )
+
+
 class _Recorder:
     """Wraps the caption check, so every attempt's outcome is counted, answered or not."""
 
@@ -503,13 +587,23 @@ def main(argv: list[str] | None = None) -> int:
         help="R-CAP-4 and R-CAP-5 on drawn figures: counts per prompt version, branch and hint",
     )
     parser.add_argument(
-        "--versions", default=None, help="with --traits, e.g. v1,v2 (default v2,v3)"
+        "--titles",
+        action="store_true",
+        help="CAP-007.2: reference evidence on drawn figures, v3 against v4, counts only",
+    )
+    parser.add_argument(
+        "--versions",
+        default=None,
+        help="with --traits, e.g. v1,v2 (default v2,v3); with --titles (default v3,v4)",
     )
     args = parser.parse_args(argv)
     model = load_config().models.vlm_safe
     with OllamaClient.from_env() as client:
         if args.from_ledger:
             from_ledger(client, model)
+        elif args.titles:
+            versions = tuple(args.versions.split(",")) if args.versions else TITLE_VERSIONS
+            titles(client, model, TRAITS_SEED if args.seed is None else args.seed, versions)
         elif args.traits:
             versions = tuple(args.versions.split(",")) if args.versions else TRAIT_VERSIONS
             traits(client, model, TRAITS_SEED if args.seed is None else args.seed, versions)
