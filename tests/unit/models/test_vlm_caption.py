@@ -578,6 +578,64 @@ def test_v3_keeps_a_reference_and_cuts_colors_to_three_words() -> None:
     assert answer.reference == "Zorblax Saga"
 
 
+NO_TITLE_PHRASES = [
+    "no reference",
+    "No reference.",
+    "no recognized fictional name",
+    "none",
+    "None",
+    "NONE!",
+    "unknown",
+    "n/a",
+    "N/A.",
+    "not recognized",
+    "no known character",
+    "No known characters.",
+    "no fictional reference found",
+    "No recognizable franchise identified",
+    "not a known character",
+    "(none)",
+    '"none"',
+    '""',
+    "no title",
+    "No specific artwork",
+]
+TITLES = [
+    "No Zorp Left",  # a real title that only starts with "No"
+    "Zorblax Saga",
+    "Nonesuch Quorvel",  # starts with "None"
+    "Unknown Zorp Chronicles",  # a no-title word followed by a title
+    "The Quindle With No Name Tag",
+    "Not Quite Zorp",
+]
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize("phrase", NO_TITLE_PHRASES)
+def test_a_no_title_phrase_in_reference_counts_as_empty(phrase: str) -> None:
+    # CAP-007.1: the model sometimes writes a sentence for "no title"; it means "".
+    client, seen = scripted(reply(**VISUAL | {"reference": f"  {phrase} "}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.reference is None and len(seen) == 1  # not a failed answer
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize("title", TITLES)
+def test_a_title_that_only_starts_like_a_no_title_phrase_stays(title: str) -> None:
+    client, _ = scripted(reply(**VISUAL | {"reference": title}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="nsfw")
+    assert answer.reference == title
+
+
+@pytest.mark.parametrize("version", sorted(V3_PROMPTS))
+def test_the_no_title_check_holds_for_every_version_that_asks_for_reference(version: str) -> None:
+    # CAP-007.1: in the client, not in one prompt's wording.
+    check = caption_module._check(version, visual=True)
+    base = {"subject": "zorp", "detail": "x", "caption": "a zorp", "tags": ["zorp"]} | VISUAL
+    assert check(base | {"reference": "No reference."}).reference is None
+    assert check(base | {"reference": "No Zorp Left"}).reference == "No Zorp Left"
+
+
 @pytest.mark.usefixtures("on_v3")
 def test_v3_keeps_a_generic_visual_field() -> None:
     # CAP-005.D6: measured by the eval, not rejected here.
