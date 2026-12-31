@@ -416,6 +416,7 @@ def _propose(
     config: Config,
     placeholder_words: frozenset[str] = frozenset(),
     reference: str = "",
+    clean_descriptive: Callable[[str], str] | None = None,
 ) -> tuple[str | None, bool]:
     """The unique final name for one row, or None when it can't be made stable, and whether
     R-NAME-14 left it thin.
@@ -456,6 +457,7 @@ def _propose(
         sanitize_generated=clean_rules,
         placeholder_words=placeholder_words,  # R-NAME-9: with config.naming.generic_words
         fill=filled,  # NAME-008.D6: by the resolved template's name
+        sanitize_descriptive=clean_descriptive,  # R-SAN-12: never the original name's words
     )
     ext = row.ext if row.ext.startswith(".") or not row.ext else f".{row.ext}"
     final = _final_name(
@@ -492,6 +494,12 @@ def _batch(
 ) -> NameResult:
     def clean(text: str) -> str:
         return sanitize_text(text, FILENAME, sanitize_rules, entity)[0]  # R-SAN-7: all rules
+
+    def clean_descriptive(text: str) -> str:
+        # R-SAN-12 (SAN-014.1): all rules, and a span of ordinary descriptive words is kept. For
+        # caption-derived text and the fill's visual words only, never the original name's
+        # words (`render_name`).
+        return sanitize_text(text, FILENAME, sanitize_rules, entity, descriptive=True)[0]
 
     def clean_rules(text: str) -> str:  # NAME-003.D2: literal and regex rules, no entity model
         return sanitize_text(text, FILENAME, sanitize_rules, None)[0]
@@ -536,6 +544,7 @@ def _batch(
                 config,
                 placeholder_words,
                 caption.reference if row.source_hash in kept else "",
+                clean_descriptive,
             )
         except EntityUnavailableError as error:  # fixed reason; act on it outside the handler (D9)
             unavailable = error.reason  # SAN-005.D2: unavailable, or cut off

@@ -9,7 +9,9 @@ A file is cleared when all of these hold (R-SAN-10):
 - `personal_data` is false;
 - the topic isn't `people`;
 - `has_sensitive_text` is not true (SAN-010.D7);
-- no `literal` or `regex` rule redacted anything in the name or path (SAN-010.D8).
+- no `literal` or `regex` rule redacted anything in the name or path (SAN-010.D8), except a
+  regex match that is plainly a date or an id (`sanitize_log.blocks_clearing` false;
+  SAN-013.2, DOC-034.D2).
 
 A row the privacy check never answered (`real_face` null) is not cleared (SAN-010.D4). The
 values are the ledger's; nothing here logs or prints them.
@@ -57,12 +59,15 @@ def entity_rule_ids(rules: Rules) -> list[str]:
 
 # SAN-010.D8: fail closed. A name or path redaction by any rule that isn't a currently loaded
 # entity rule counts as a literal or regex one, so a rule renamed or removed since still blocks.
+# SAN-013.2: a row written `blocks_clearing = false` (a date or an id) doesn't; older rows
+# default to true.
 NAME_REDACTED_SQL = f"""
 exists (
   select 1 from sanitize_log l
    where l.source_hash = files.source_hash
      and l.field in ('{FILENAME}', '{PATH_SEGMENT}')
      and not (l.rule_id = any(%(entity_rule_ids)s::text[]))
+     and l.blocks_clearing
 )
 """
 
