@@ -419,6 +419,59 @@ def test_sanitize_name_keeps_only_an_image_extension_out_of_the_rules() -> None:
     assert (tail.stem, tail.suffix) == ("[PERSON]", "")
 
 
+# --- SAN-013.1: an image extension inside the name stays out of the rules (DOC-034.D1) ------
+
+SHORT = {"id": "short", "type": "literal", "values": ["pg"], "replace": "[S]"}  # inside jpg/jpeg
+TAG = {"id": "tag", "type": "literal", "values": ["quib"], "replace": "[Q]"}
+
+
+def test_an_inner_extension_never_reaches_a_rule() -> None:
+    name = sanitize_name("zorp.jpg.quib.jpeg", make_rules(SHORT, TAG))
+    assert (name.stem, name.suffix) == ("zorp.jpg.[Q]", ".jpeg")
+    assert [r.rule_id for r in name.redactions] == ["tag"]
+
+
+@pytest.mark.parametrize(
+    ("file", "stem"),
+    [
+        ("zorp.JPG.quib.png", "zorp.JPG.[Q]"),  # any case
+        ("jpg.zorp.png", "jpg.zorp"),  # leading
+        ("zorp.png.tif.quib.webp", "zorp.png.tif.[Q]"),  # several in a row
+        ("zorp..jpg.quib.gif", "zorp..jpg.[Q]"),  # an empty piece stays where it was
+    ],
+)
+def test_inner_extensions_keep_their_text_and_place(file: str, stem: str) -> None:
+    name = sanitize_name(file, make_rules(SHORT, TAG))
+    assert name.stem == stem
+    assert all(r.rule_id == "tag" for r in name.redactions)
+
+
+def test_a_piece_that_only_contains_an_extension_is_still_checked() -> None:
+    # Fail closed: only a piece that is exactly an image extension is held out.
+    name = sanitize_name("zorp.jpgx.quib-jpg.png", make_rules(SHORT))
+    assert name.stem == "zorp.j[S]x.quib-j[S]"
+    assert len(name.redactions) == 2
+
+
+def test_a_value_spanning_the_pieces_between_extensions_still_matches() -> None:
+    # Each run between extensions is checked whole, dots kept, so a dotted value still matches.
+    dotted = {"id": "dotted", "type": "literal", "values": ["zorp quib"], "replace": "[D]"}
+    name = sanitize_name("zorp.quib.jpg.zorp_quib.png", make_rules(dotted))
+    assert name.stem == "[D].jpg.[D]"
+
+
+def test_each_run_between_extensions_gets_its_own_entity_call() -> None:
+    seen: list[str] = []
+
+    def entity(text: str, labels: Sequence[str]) -> list[tuple[str, str]]:
+        seen.append(text)
+        return [("Drax", "PERSON")] if "Drax" in text else []
+
+    name = sanitize_name("Drax.jpg.Velmora.png", make_rules(NER), entity)
+    assert seen == ["Drax", "Velmora"]  # never `jpg`
+    assert name.stem == "[PERSON].jpg.Velmora"
+
+
 # --- PR #65 round 3: repr of results, surrogates, rule ids ------------------------------
 
 
