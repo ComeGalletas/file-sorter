@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-016 · CLS-009 · CAP-009 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-035
+**Next free:** ING-003 · SAN-016 · CLS-009 · CAP-009 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-036
 
 ## Work items
 
@@ -126,6 +126,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | DOC-032 | DESIGN §11 M5: a missing fill word is reported per shape, not failed, and the human's review of real names decides for now (provisional); §13 C-39 (human-side) | DOC, TST, NAME | process | done (human-side, PR #379) | m5 | PR #379 | [process_standard_journal.md](process_standard_journal.md) | `doc-032-gate5-review` | 2026-12-22 |
 | DOC-033 | DESIGN wording follow-ups: the R-SAN-2 decision, the joining-words example, DOC-032's wording points; §13 C-40 (human-side, reserved for the human's session) | DOC, SAN, NAME, TST | process | done (human-side, PR #385) | m5 | — (PR #385) | [process_standard_journal.md](process_standard_journal.md) | — | 2026-12-30 |
 | DOC-034 | DESIGN wording for the M5 name fixes: inner extensions, dates and ids, descriptive words, the phrase cut, privacy_v2; §13 C-41 to C-43 (human-side) | DOC, SAN, NAME, CAP | process | done (human-side, PR #391) | m5 | — (PR #391) | [process_standard_journal.md](process_standard_journal.md) | — | 2026-12-31 |
+| DOC-035 | DESIGN wording after the M5 name fixes: where the descriptive-word list applies (the fill, surname-like words), what a title needs, the date-shape residuals, PR #391's minors (human-side) | DOC, SAN, NAME, CAP | process | done (human-side, PR #405) | m5 | — (PR #405) | [process_standard_journal.md](process_standard_journal.md) | — | 2026-12-31 |
 | CAP-001 | The caption client, prompts and node (both branches; sanitized on write) | CAP, MOD, PIPE, SAN | feature | done (PRs #275, #279) | m5 | #254, #255 | [caption_journal.md](caption_journal.md) | `office/sprocket-257d`, `cap-001.2-caption-node-sanitize` | 2026-11-15 |
 | CAP-002 | The caption node fails a `classified` row whose branch it doesn't know (PR #279 review) | CAP, PIPE | bug | done (PR #287) | m5 | #280 (PR #287) | [caption_journal.md](caption_journal.md) | `cap-002.1-unknown-branch` | 2026-12-02 |
 | CAP-003 | Safe-branch captions end `caption_vlm_unanswered` (failed G1 readability check) | CAP, MOD | bug | done (PR #325) | m5 | #320 (PR #325) | [caption_journal.md](caption_journal.md) | `cap-003.1-caption-unanswered` | 2026-12-10 |
