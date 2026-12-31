@@ -1010,9 +1010,38 @@ Rule text in DESIGN.md (R-SAN-2, §6 `naming.joining_words`, §13 C-39 and C-40)
 
 ## DOC-033 — Tasks
 
-- [x] DOC-033.1 — DESIGN.md: keep the PNG `cICP` and GIF pixel-aspect tags; the wording fixes · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-033.1 — DESIGN.md: keep the PNG `cICP` and GIF pixel-aspect tags; the wording fixes · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` · aade63b
 
 ## DOC-033 — Results
+
+- **Status:** merged (#385).
+- **Privacy:** synthetic wording only; nothing about the human's images.
+
+## DOC-034 — Requirement (human, 2026-12-31)
+
+**Objective:** Names keep what the picture shows, and a file's title isn't blocked by a date in its name.
+
+**Details:** the human reviewed M5's names and found them not ready yet. They approved the fixes the human's session proposed, and answered its two questions with "go with both of your recommendations".
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1), docs only. The lead allocates the code changes and the index row (RUN-002.D13).
+
+## DOC-034 — Confirmed reading
+
+- **DOC-034.D1: image extensions inside a name aren't checked (R-SAN-3, C-42).** An extension is never personal, and a short literal value can match inside one. Literal matching itself doesn't change.
+- **DOC-034.D2: a date or an id doesn't block clearing (R-SAN-10, C-42).** The number is still redacted. Runs of 9 to 15 digits that aren't a date still block, because they can be a phone number.
+- **DOC-034.D3: ordinary descriptive words are kept (R-SAN-12, C-41).** (human, 2026-12-31) It replaces DOC-031.D3's "no list of colour words is exempt" and narrows the strict check on a name's subject and detail. The human's own keep list stays empty.
+- **DOC-034.D4: `|max=N` ends at a phrase (R-NAME-2, C-43).** The default template keeps `max=40`. The 1.5 factor is provisional until the human has read the new names.
+- **DOC-034.D5: `privacy_v2` is a rewording in M5 (R-SAN-11).** M6's planned change becomes `privacy_v3`. **A realistic-looking game character still counts as a real face** (human, 2026-12-31).
+
+## DOC-034 — Plan
+
+Rule text in DESIGN.md (R-SAN-2, R-SAN-3, R-SAN-10 to R-SAN-12, R-CAP-5, R-NAME-2, §11, §13 C-41 to C-43), human-side; no code. The lead allocates the code with synthetic tests in both directions: the false alarm is gone, and a real phone number, name and face are still caught. No gate criterion changes.
+
+## DOC-034 — Tasks
+
+- [x] DOC-034.1 — DESIGN.md: descriptive words, dates and ids, phrase cuts, the `privacy_v2` rewording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-034 — Results
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; nothing about the human's images.
