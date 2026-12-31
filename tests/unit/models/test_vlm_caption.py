@@ -22,7 +22,9 @@ from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
 # CAP-004.D1, CAP-005.1: earlier versions stay loadable, so earlier rows stay traceable (R-CAP-3).
-V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3")
+# CAP-007.2: v4 changes the reference wording only, so "v3" checks below cover v3 and v4.
+V4_PROMPTS = ("caption_safe_v4", "caption_nsfw_v4")
+V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3", *V4_PROMPTS)
 CAPTION_PROMPTS = (
     "caption_safe_v1",
     "caption_nsfw_v1",
@@ -151,7 +153,8 @@ def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
 def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     body = load_prompt(name).render().lower()  # R-CAP-1, R-CAP-4, R-SAN-10
     assert "- reference: the name of an existing fictional character, franchise or artwork" in body
-    assert '"" when there is none' in body
+    # CAP-007.2: v4 states the empty value as "in doubt, exactly \"\"".
+    assert ('"" when there is none' if name.endswith("_v3") else 'reference is exactly ""') in body
     assert "goes in reference" in body and "never in subject or detail" in body
     # CAP-005.D7: known fictional names only; never a person, never a made-up word from the hint.
     assert "that you recognize" in body
@@ -159,6 +162,40 @@ def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     assert 'leave it "" for an unfamiliar or made-up word, even one in the file name' in body
     assert "a name that only appears in the file name and that you do not recognize" in body
     assert "as a known fictional work stays out" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v4_changes_only_v3s_reference_wording(branch: str) -> None:
+    # CAP-007.2: stricter only; the schema, sampling, user lines and every other line stay.
+    v3, v4 = load_prompt(f"caption_{branch}_v3"), load_prompt(f"caption_{branch}_v4")
+    assert v4.version == f"caption_{branch}_v4"
+    assert v4.output_schema == v3.output_schema
+    assert (v4.options, v4.retry_options, v4.keep_alive) == (
+        v3.options,
+        v3.retry_options,
+        v3.keep_alive,
+    )
+    assert (v4.user, v4.user_alt, v4.max_side, v4.jpeg_quality) == (
+        v3.user,
+        v3.user_alt,
+        v3.max_side,
+        v3.jpeg_quality,
+    )
+    old, new = v3.render().splitlines(), v4.render().splitlines()
+    changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+    assert len(changed) == 1 and changed[0][0].startswith("- reference:")
+
+
+@pytest.mark.parametrize("name", V4_PROMPTS)
+def test_v4_gives_a_reference_only_with_evidence(name: str) -> None:
+    body = load_prompt(name).render().lower()  # CAP-007.2
+    assert "given only with evidence: the title is written in the picture" in body
+    assert "it is in the file name" in body
+    assert "you recognize the character with certainty by its own distinctive design" in body
+    assert "a generic look is never evidence" in body
+    for look in ("anime", "hair colour", "cat ears", "armour", "game-like scene"):
+        assert look in body
+    assert 'when in doubt, reference is exactly "", never a sentence' in body
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
