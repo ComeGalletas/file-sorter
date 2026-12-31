@@ -32,6 +32,7 @@ from tests.unit.models.vlm_scenario import SCENARIO_LABELS, open_scenario_image
 HOST = "http://ollama"
 MODEL = "synthetic-vlm:1b"
 PROMPTS = Path(__file__).resolve().parents[3] / "prompts"
+VERSIONS = ("privacy_v1", "privacy_v2")  # CAP-006.1: v1 stays (R-CAP-3)
 OBSERVATION = "Qorvexian zhyndel plorvat observation"  # planted: must never come back
 
 Reply = dict | httpx.Response | type[httpx.RequestError]
@@ -139,8 +140,9 @@ def test_the_schema_asks_observation_first_then_the_two_fields() -> None:
         "clear enough to recognize the person",  # `identifiable`
     ],
 )
-def test_the_prompt_states_each_real_face_boundary(rule: str) -> None:
-    assert rule in load_prompt(PRIVACY_PROMPT).render().lower()
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_prompt_states_each_real_face_boundary(rule: str, version: str) -> None:
+    assert rule in load_prompt(version).render().lower()  # CAP-006.1: v2 keeps every rule
 
 
 @pytest.mark.parametrize(
@@ -153,8 +155,45 @@ def test_the_prompt_states_each_real_face_boundary(rule: str) -> None:
         "when unsure, true",
     ],
 )
-def test_the_prompt_states_the_personal_data_flag(item: str) -> None:
-    assert item in load_prompt(PRIVACY_PROMPT).render().lower()  # R-NAME-11
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_prompt_states_the_personal_data_flag(item: str, version: str) -> None:
+    assert item in load_prompt(version).render().lower()  # R-NAME-11; CAP-006.1: v2 keeps them
+
+
+# --- CAP-006.1: privacy_v2 -----------------------------------------------------------------
+
+
+def test_v2_keeps_v1s_schema_sampling_and_user_lines() -> None:
+    # Wording only (CAP-006.1): the front matter differs in the version alone.
+    v1, v2 = load_prompt("privacy_v1"), load_prompt("privacy_v2")
+    assert v2.version == "privacy_v2"
+    assert v2.output_schema == v1.output_schema
+    assert (v2.options, v2.retry_options, v2.keep_alive) == (
+        v1.options,
+        v1.retry_options,
+        v1.keep_alive,
+    )
+    assert (v2.max_side, v2.jpeg_quality, v2.raw) == (v1.max_side, v1.jpeg_quality, v1.raw)
+    assert (v2.user, v2.user_alt, v2.slots) == (v1.user, v1.user_alt, frozenset())
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "menus, hud",  # a game's interface ...
+        "chat window or inventory screen is not a photograph and not a document",
+        "stylized or clearly rendered game character",  # ... and its characters are drawn
+        "a game image alone sets neither real_face nor personal_data",
+        "rendered to look like a photograph counts as real",  # photorealistic still real
+        "a real account, profile, messaging or chat screen counts, even when it is about a game",
+    ],
+)
+def test_v2_tells_game_images_from_photos_and_documents(rule: str) -> None:
+    assert rule in load_prompt("privacy_v2").render().lower()
+
+
+def test_v2_has_a_local_example_file() -> None:
+    assert (PROMPTS / "local" / "privacy_v2.example.md").is_file()
 
 
 # --- the client ----------------------------------------------------------------------------
