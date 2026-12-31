@@ -874,3 +874,21 @@ One commit: the list and the span check in `classifier/sanitize/`, applied where
 - **SAN-014.D4 — surname-like words** (the human's side, 2026-12-31): `long`, `short`, `fox`, `foxes`, `bird`, `hood`, `knight`, `head`, `bow` and `lion` count only beside a word that is neither surname-like nor a surname colour; a surname colour also needs such a companion. `angel` is a given name and is never listed.
 - **Lead, at merge (SAN-014.1, PR #395, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `4ab8fb4`), Privacy PASS. Pre-push: 4195 passed, 75 deselected; acceptance 62 passed. One QA-owned test changed with the lead's approval (gate 5's runner test now tags a word off the list). Merged as `9b576c5`. Status DONE. Minors: some listed words may be names, surnames or places (→ SAN-014.2, with the human's side's split); a template reading the original name gets no list (accepted, the stricter side). **Privacy advisory, accepted:** on a cleared file the local caption model sees the original stem, so a listed stem word it echoes into a caption survives; this sits inside R-SAN-10's accepted risk for cleared files (DOC-027.D5). The push overlapped another desk's pre-push because the lead's go was ambiguous; both passed.
 - **Lead, at merge (SAN-014.2, PR #401, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `dd83c67`), Privacy PASS. `golden`, `teal`, `slate`, `bunny`, `bee`, `tiger`, `wing`, `bright`, `crown`, `belt`, `horn`, `duck`, `light` and `cape` join the surname-like group; `golden` comes off `NAME_LIKE`; `costume` is added to the clothing words. Surname-like words no longer vouch for a surname colour (`black wing` is replaced; fails closed). Merged as `61d8778`. Status DONE.
+
+## SAN-015 — Requirement (lead, from the human's session's dry run, 2026-12-31)
+
+- **Objective:** a tagged entity span never changes letters inside other words.
+- **Details:** the `entity` model tagged a single letter, and the replacement removed that letter everywhere in the field (synthetic: `hat coat` became `h t co t`). Found on the human's real dry run; described here by mechanism only.
+- **Constraint:** a name joined inside a longer word is still replaced; literal and regex rules unchanged; the keep list (R-SAN-9) and R-SAN-12 behave as before.
+- **Implements:** R-SAN-3, R-SAN-4.
+
+## SAN-015 — Confirmed reading
+
+- **SAN-015.D1 — only one-character spans** (the human's side, 2026-12-31): a span with fewer than 2 letters or digits is ignored. Replacement is **not** made whole-word only, because the model can rightly tag a name joined inside a longer word (synthetic: `zorpquibholiday` with `zorpquib` tagged still becomes a placeholder plus `holiday`).
+
+## SAN-015 — Tasks
+
+- [ ] SAN-015.1 — Ignore an entity span with fewer than 2 letters or digits · #404 · Pipeline
+
+## SAN-015 — Results
+

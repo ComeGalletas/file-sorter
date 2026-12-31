@@ -357,3 +357,17 @@ One commit: the prompt, the version switch and new synthetic eval cases. Then `e
 ## CAP-007 — Results
 
 - **Lead, at merge (CAP-007, PR #402, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `a2b90bb`), Privacy PASS. `eval/caption_eval.py --titles`, v3 against v4, on synthetic drawn pictures: a figure with no text got no reference under either version; a title printed in the picture was kept every time by both; a coined title found only in the file-name hint was kept sometimes by v3 and never by v4, which is D7 holding (CAP-007.D2). The eval can't show whether a real title in a file name is still kept; the human's side checks that on the box. A value that is wholly "none", "unknown", "n/a", "no name" and similar counts as empty, so a work actually titled that way loses its title (accepted). Merged as `981b258`. Status DONE, **provisional** until the human has read the new names.
+
+## CAP-008 — Requirement (lead, from the human's session's dry run, 2026-12-31)
+
+- **Objective:** chat and account screens with readable user names count as personal data again under `privacy_v2`.
+- **Details:** after CAP-006.1, some such screens were no longer flagged. Only a game's own fixed interface text is excluded. Found on the human's real dry run; described here by mechanism only. PR #402's reviewer had flagged the in-game case.
+- **Constraint:** "when unsure, true" stays; a prompt change ships with an `eval/` run and the `gpu` tier.
+- **Implements:** R-SAN-10, R-NAME-11, DOC-034.D5.
+
+## CAP-008 — Tasks
+
+- [ ] CAP-008.1 — Chat and account screens with readable names are personal data · #403 · ML
+
+## CAP-008 — Results
+

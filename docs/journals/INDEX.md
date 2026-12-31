@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-015 · CLS-009 · CAP-008 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-035
+**Next free:** ING-003 · SAN-016 · CLS-009 · CAP-009 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-035
 
 ## Work items
 
@@ -81,6 +81,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | SAN-012 | The metadata strip's allow-list gains the PNG `cICP` and GIF pixel-aspect structure tags (found on the human's real dry run) (R-SAN-2, SAN-001.D2) | SAN | bug | done (PR #386) | m5 | #384 (PR #386) | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-30 |
 | SAN-013 | A date, timestamp or id in a file name, or an image extension inside a name, no longer blocks clearing; the match is still redacted (R-SAN-3, R-SAN-10, DOC-034.D1, D2) | SAN, DB | bug | done (PRs #393, #399, #401) | m5 | #387 (PR #393), #394 (PR #399), #397 (PR #401) | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-31 |
 | SAN-014 | Ordinary descriptive words on a fixed list aren't replaced as names in caption fields and names (R-SAN-12, DOC-034.D3) | SAN | feature | done (PRs #395, #401) | m5 | #388 (PR #395), #396 (PR #401) | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-31 |
+| SAN-015 | An `entity` span with fewer than 2 letters or digits is ignored (R-SAN-3, R-SAN-4) | SAN | bug | proposed | m5 | #404 | [sanitize_journal.md](sanitize_journal.md) | — | 2026-12-31 |
 | RUN-014 | The role guard judges worker commands in one `awk` pass (desks froze on long heredocs) | RUN | bug | done (human-side) | m3 | PR #107 | [bootstrap_journal.md](bootstrap_journal.md) | `run-014-guard-speed` | 2026-10-12 |
 | RUN-015 | The guard refuses when its judge gives no verdict; `bs` quoting restored (#107's follow-ups) | RUN | bug | done (human-side) | m3 | PR #108 | [bootstrap_journal.md](bootstrap_journal.md) | `run-015-guard-fail-closed` | 2026-10-14 |
 | RUN-016 | One resident Ollama model (`OLLAMA_MAX_LOADED_MODELS=1`) and `make models` pulls `qwen3-vl:8b-instruct` | RUN, MOD | feature | done (human-side) | m3 | PR #139 | [bootstrap_journal.md](bootstrap_journal.md) | `run-016-one-ollama-model` | 2026-10-18 |
@@ -132,6 +133,7 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | CAP-005 | `caption_*_v3`: the visual fields colors, clothing and setting, and `reference`; the caption node's in-memory name hint on a cleared file (R-CAP-1, R-CAP-5, R-SAN-10, DOC-027.D3 to D5) | CAP, PIPE, SAN | feature | done (PRs #362, #364) | m5 | #352 (PR #362), #353 (PR #364) | [caption_journal.md](caption_journal.md) | — | 2026-12-15 |
 | CAP-006 | `privacy_v2`: the privacy check tells game interfaces and stylized characters from photos and documents (R-SAN-10, DOC-034.D5) | CAP, SAN | balance | done, provisional (PR #402) | m5 | #390 (PR #402) | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
 | CAP-007 | `{reference}` only with evidence: "no title" sentences count as empty, and `caption_*_v4` (R-CAP-1, R-CAP-5, R-SAN-10) | CAP | bug | done, provisional (PR #402) | m5 | #400 (PR #402) | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
+| CAP-008 | `privacy_v2` flags chat and account screens with readable names again (R-SAN-10, R-NAME-11, DOC-034.D5) | CAP | bug | proposed | m5 | #403 | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
 | MOD-004 | `models.vlm_nsfw` = `qwen3-vl:8b-instruct` (Q-1) | MOD, CFG | feature | done (PR #271) | m5 | #256 | [models_journal.md](models_journal.md) | `mod-004.1-vlm-nsfw` | 2026-11-15 |
 | MOD-005 | A typed error for a cut-off Ollama answer (PR #298 review) | MOD, SAN | refactor | done (MOD-005.1, PR #310; MOD-005.2, PR #311) | m5 | #299 (PR #310), #307 (PR #311) | [models_journal.md](models_journal.md) | — | 2026-12-03 |
 | NAME-001 | The template engine: tokens, filters, built-ins, normalization, prefix, collisions | NAME, SAN | feature | done (PRs #267, #269) | m5 | #258, #259 | [naming_journal.md](naming_journal.md) | `office/nibble-4688`, `name-001.2-collisions` | 2026-11-15 |
