@@ -22,7 +22,9 @@ from classifier.models.vlm_classify import VlmUnanswered
 from tests.unit.models.vlm_scenario import HINTS, SCENARIO_LABELS, open_scenario_image
 
 # CAP-004.D1, CAP-005.1: earlier versions stay loadable, so earlier rows stay traceable (R-CAP-3).
-V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3")
+# CAP-007.2: v4 changes the reference wording only, so "v3" checks below cover v3 and v4.
+V4_PROMPTS = ("caption_safe_v4", "caption_nsfw_v4")
+V3_PROMPTS = ("caption_safe_v3", "caption_nsfw_v3", *V4_PROMPTS)
 CAPTION_PROMPTS = (
     "caption_safe_v1",
     "caption_nsfw_v1",
@@ -151,7 +153,8 @@ def test_v3_asks_for_the_visual_fields_from_the_picture_only(name: str) -> None:
 def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     body = load_prompt(name).render().lower()  # R-CAP-1, R-CAP-4, R-SAN-10
     assert "- reference: the name of an existing fictional character, franchise or artwork" in body
-    assert '"" when there is none' in body
+    # CAP-007.2: v4 states the empty value as "in doubt, exactly \"\"".
+    assert ('"" when there is none' if name.endswith("_v3") else 'reference is exactly ""') in body
     assert "goes in reference" in body and "never in subject or detail" in body
     # CAP-005.D7: known fictional names only; never a person, never a made-up word from the hint.
     assert "that you recognize" in body
@@ -159,6 +162,40 @@ def test_v3_puts_a_fictional_name_in_reference_only(name: str) -> None:
     assert 'leave it "" for an unfamiliar or made-up word, even one in the file name' in body
     assert "a name that only appears in the file name and that you do not recognize" in body
     assert "as a known fictional work stays out" in body
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+def test_v4_changes_only_v3s_reference_wording(branch: str) -> None:
+    # CAP-007.2: stricter only; the schema, sampling, user lines and every other line stay.
+    v3, v4 = load_prompt(f"caption_{branch}_v3"), load_prompt(f"caption_{branch}_v4")
+    assert v4.version == f"caption_{branch}_v4"
+    assert v4.output_schema == v3.output_schema
+    assert (v4.options, v4.retry_options, v4.keep_alive) == (
+        v3.options,
+        v3.retry_options,
+        v3.keep_alive,
+    )
+    assert (v4.user, v4.user_alt, v4.max_side, v4.jpeg_quality) == (
+        v3.user,
+        v3.user_alt,
+        v3.max_side,
+        v3.jpeg_quality,
+    )
+    old, new = v3.render().splitlines(), v4.render().splitlines()
+    changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+    assert len(changed) == 1 and changed[0][0].startswith("- reference:")
+
+
+@pytest.mark.parametrize("name", V4_PROMPTS)
+def test_v4_gives_a_reference_only_with_evidence(name: str) -> None:
+    body = load_prompt(name).render().lower()  # CAP-007.2
+    assert "given only with evidence: the title is written in the picture" in body
+    assert "it is in the file name" in body
+    assert "you recognize the character with certainty by its own distinctive design" in body
+    assert "a generic look is never evidence" in body
+    for look in ("anime", "hair colour", "cat ears", "armour", "game-like scene"):
+        assert look in body
+    assert 'when in doubt, reference is exactly "", never a sentence' in body
 
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
@@ -241,7 +278,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 @pytest.mark.parametrize("branch", ["safe", "nsfw"])
 def test_the_branch_picks_its_prompt(branch: str) -> None:
-    prompt = load_prompt(f"caption_{branch}_v3")
+    prompt = load_prompt(f"caption_{branch}_v4")
     client, seen = scripted(reply())
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch=branch)
     (body,) = seen
@@ -250,7 +287,7 @@ def test_the_branch_picks_its_prompt(branch: str) -> None:
     assert body["prompt"] == "Caption this image."
     assert body["options"] == prompt.options and body["options"]["num_ctx"] == 4096
     assert body["format"] == prompt.output_schema
-    assert answer.prompt_version == f"caption_{branch}_v3"  # CAP-001.D3
+    assert answer.prompt_version == f"caption_{branch}_v4"  # CAP-001.D3
 
 
 @pytest.mark.parametrize("branch", ["any", "adult", "", None, 1])
@@ -439,7 +476,7 @@ def test_no_caption_field_reaches_the_repr() -> None:
     shown = repr(answer) + str(answer)
     for word in [*PLANTED_WORDS, HINT]:
         assert word not in shown
-    assert shown == "CaptionAnswer(prompt_version='caption_safe_v3')" * 2
+    assert shown == "CaptionAnswer(prompt_version='caption_safe_v4')" * 2
 
 
 def test_an_unanswered_error_quotes_neither_the_answer_nor_the_hint() -> None:
@@ -465,7 +502,7 @@ def test_a_local_replacement_is_the_system_text_and_joins_the_version(
 ) -> None:
     # The loader itself is tested in test_prompts.py; here a replaced prompt stands in for it, so
     # no file is planted and PROMPTS_LOCAL stays off (TST-011.1).
-    name = f"caption_{branch}_v3"
+    name = f"caption_{branch}_v4"
     loaded: list[str] = []
 
     def replaced(n: str) -> Prompt:
@@ -498,8 +535,30 @@ def test_the_recorded_caption_scenario_replays(
             client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
         )
     assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
-    assert answer.prompt_version == f"caption_{branch}_v3"
+    assert answer.prompt_version == f"caption_{branch}_v4"
     # R-CAP-5 keys are always text from v3 on; CAP-005.D9 lets a value be empty.
+    assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
+
+
+@pytest.mark.parametrize("branch", ["safe", "nsfw"])
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v3_regression_replay_of_the_recorded_caption_scenario(
+    label: str,
+    branch: str,
+    ollama_transport: Callable[[str], httpx.BaseTransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A v3 regression replay, not a behaviour the caption node uses: the node captions with v4.
+    # CAP-007.2 keeps the v3 prompts loadable and traceable (R-CAP-3); this replays their
+    # committed recordings (CAP-005.1.3) so the v3 text stays pinned and none is orphaned.
+    monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v3")
+    model = load_config().models.vlm_safe
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = vlm_caption(
+            client, model, open_scenario_image(label), hint=HINTS.get(label), branch=branch
+        )
+    assert answer.caption and answer.subject and 0 < len(answer.tags) <= 8
+    assert answer.prompt_version == f"caption_{branch}_v3"
     assert all(isinstance(v, str) for v in (answer.colors, answer.clothing, answer.setting))
 
 
@@ -511,7 +570,7 @@ def test_v2_regression_replay_of_the_recorded_caption_scenario(
     ollama_transport: Callable[[str], httpx.BaseTransport],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v3.
+    # A v2 regression replay, not a behaviour the caption node uses: the node captions with v4.
     # CAP-005.1 keeps the v2 prompts loadable and traceable (R-CAP-3); this replays their
     # committed recordings (CAP-004.1.3) so the v2 text stays pinned and none is orphaned.
     monkeypatch.setitem(caption_module.CAPTION_PROMPTS, branch, f"caption_{branch}_v2")
@@ -576,6 +635,64 @@ def test_v3_keeps_a_reference_and_cuts_colors_to_three_words() -> None:
     answer = vlm_caption(client, MODEL, picture(), hint=None, branch="nsfw")
     assert answer.colors == "teal gold rose"  # R-CAP-5: one to three colors
     assert answer.reference == "Zorblax Saga"
+
+
+NO_TITLE_PHRASES = [
+    "no reference",
+    "No reference.",
+    "no recognized fictional name",
+    "none",
+    "None",
+    "NONE!",
+    "unknown",
+    "n/a",
+    "N/A.",
+    "not recognized",
+    "no known character",
+    "No known characters.",
+    "no fictional reference found",
+    "No recognizable franchise identified",
+    "not a known character",
+    "(none)",
+    '"none"',
+    '""',
+    "no title",
+    "No specific artwork",
+]
+TITLES = [
+    "No Zorp Left",  # a real title that only starts with "No"
+    "Zorblax Saga",
+    "Nonesuch Quorvel",  # starts with "None"
+    "Unknown Zorp Chronicles",  # a no-title word followed by a title
+    "The Quindle With No Name Tag",
+    "Not Quite Zorp",
+]
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize("phrase", NO_TITLE_PHRASES)
+def test_a_no_title_phrase_in_reference_counts_as_empty(phrase: str) -> None:
+    # CAP-007.1: the model sometimes writes a sentence for "no title"; it means "".
+    client, seen = scripted(reply(**VISUAL | {"reference": f"  {phrase} "}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="safe")
+    assert answer.reference is None and len(seen) == 1  # not a failed answer
+
+
+@pytest.mark.usefixtures("on_v3")
+@pytest.mark.parametrize("title", TITLES)
+def test_a_title_that_only_starts_like_a_no_title_phrase_stays(title: str) -> None:
+    client, _ = scripted(reply(**VISUAL | {"reference": title}))
+    answer = vlm_caption(client, MODEL, picture(), hint=None, branch="nsfw")
+    assert answer.reference == title
+
+
+@pytest.mark.parametrize("version", sorted(V3_PROMPTS))
+def test_the_no_title_check_holds_for_every_version_that_asks_for_reference(version: str) -> None:
+    # CAP-007.1: in the client, not in one prompt's wording.
+    check = caption_module._check(version, visual=True)
+    base = {"subject": "zorp", "detail": "x", "caption": "a zorp", "tags": ["zorp"]} | VISUAL
+    assert check(base | {"reference": "No reference."}).reference is None
+    assert check(base | {"reference": "No Zorp Left"}).reference == "No Zorp Left"
 
 
 @pytest.mark.usefixtures("on_v3")

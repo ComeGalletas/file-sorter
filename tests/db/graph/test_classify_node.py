@@ -40,6 +40,7 @@ from classifier.models import privacy as privacy_module
 from classifier.models import vlm_classify as vlm_module
 from classifier.models.classify_rules import VlmAnswer
 from classifier.models.ollama import OllamaUnavailable
+from classifier.models.privacy import PRIVACY_PROMPT
 from classifier.models.prompts import PROMPTS_DIR
 from classifier.models.siglip import BATCH_SIZE
 from classifier.models.vision import VisionError
@@ -876,8 +877,8 @@ def test_the_privacy_answers_are_stored_with_the_classification(
     ollama = FakeOllama({0: Script(), 100: Script(real_face="identifiable", personal_data=True)})
     result = classify(db, _ctx(folders, config, FakeVision(), ollama))
     assert (result.classified, result.privacy_failed_safe) == (2, 0)
-    assert _privacy(db, drawn) == ("none", False, "privacy_v1")
-    assert _privacy(db, face) == ("identifiable", True, "privacy_v1")
+    assert _privacy(db, drawn) == ("none", False, PRIVACY_PROMPT)
+    assert _privacy(db, face) == ("identifiable", True, PRIVACY_PROMPT)
     assert _row(db, face)["status"] == "classified"
 
 
@@ -919,7 +920,7 @@ def test_a_failed_privacy_check_is_stored_fail_safe_and_the_file_is_classified(
     with caplog.at_level(logging.INFO):
         result = classify(db, _ctx(folders, config, FakeVision(), ollama))
     assert (result.classified, result.errored, result.privacy_failed_safe) == (1, 0, 1)
-    assert _privacy(db, h) == ("identifiable", True, "privacy_v1")  # R-SAN-10's fail-safe
+    assert _privacy(db, h) == ("identifiable", True, PRIVACY_PROMPT)  # R-SAN-10's fail-safe
     assert _row(db, h)["status"] == "classified"
     assert "1 privacy fail-safe" in caplog.text
 
@@ -934,7 +935,7 @@ def test_a_file_that_errors_in_classify_gets_no_privacy_check(
     result = classify(db, _ctx(folders, config, FakeVision(), ollama))
     assert (result.classified, result.errored) == (1, 1)
     assert _privacy(db, bad) == (None, None, None)
-    assert _privacy(db, good) == ("none", False, "privacy_v1")
+    assert _privacy(db, good) == ("none", False, PRIVACY_PROMPT)
     assert len(ollama.calls("privacy")) == 1
 
 
@@ -971,5 +972,5 @@ def test_a_privacy_replacement_hash_is_stored_and_never_logged(
     h = _add(db, folders[1], 58)
     with caplog.at_level(logging.DEBUG):
         assert classify(db, _ctx(folders, config, FakeVision(), FakeOllama())).classified == 1
-    assert _privacy(db, h)[2] == f"privacy_v1+{PRIVACY_HASH}"  # held in the ledger first
+    assert _privacy(db, h)[2] == f"{PRIVACY_PROMPT}+{PRIVACY_HASH}"  # held in the ledger first
     assert PRIVACY_HASH not in caplog.text

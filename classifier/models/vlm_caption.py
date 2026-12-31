@@ -1,7 +1,7 @@
 """The VLM caption client (CAP-001.1; CAP-001.D2, D3, D4; R-CAP-1 to R-CAP-3).
 
 `vlm_caption` is the caption node's one entry point. One call per image on the branch's model,
-with the branch's prompt file (`caption_safe_v3` or `caption_nsfw_v3`, each replaceable on the
+with the branch's prompt file (`caption_safe_v4` or `caption_nsfw_v4`, each replaceable on the
 box by `prompts/local/`, answer 5). It reuses classify's pieces: `pick_frames` (a still sends
 frame 0; an animated image its unique first, middle and last frames), `encode_frames`, the hint
 check and `run_vlm_call` (one retry, then `VlmUnanswered`; `OllamaUnavailable` propagates).
@@ -32,8 +32,9 @@ from classifier.models.vlm_classify import (
 
 Branch = Literal["safe", "nsfw"]
 # CAP-004.D1: v2 added R-CAP-4 (people and characters by visible traits). CAP-005.1: v3 adds
-# R-CAP-5's visual fields and `reference`. The v1 and v2 files stay (R-CAP-3).
-CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v3", "nsfw": "caption_nsfw_v3"}
+# R-CAP-5's visual fields and `reference`. CAP-007.2: v4 gives `reference` only with evidence.
+# The v1 to v3 files stay (R-CAP-3).
+CAPTION_PROMPTS: dict[str, str] = {"safe": "caption_safe_v4", "nsfw": "caption_nsfw_v4"}
 # CAP-001.2: the registered `mark_error` reason for a file the caption VLM never answered.
 UNANSWERED_REASON = "caption_vlm_unanswered"
 MAX_SUBJECT_WORDS = 3  # R-CAP-1: `{subject}` is one to three words
@@ -41,6 +42,17 @@ MAX_TAGS = 8  # CAP-001.D2
 MAX_COLOR_WORDS = 3  # R-CAP-5: the one to three main colors (CAP-005.1, the lead's answer c)
 VISUAL_FIELDS = ("colors", "clothing", "setting")  # R-CAP-5
 _WHITESPACE = re.compile(r"\s+")
+# CAP-007.1: a `reference` that is wholly one of these "no title" phrases means none, like "".
+# Matched on the whole value, lowercased, with wrapping quotes, brackets and trailing punctuation
+# dropped, so a real title that only starts with "No" (synthetic: "No Zorp Left") stays.
+_NO_TITLE = re.compile(
+    r"none|nothing|n/?a|unknown|not (?:recogni[sz]ed|known|identified|applicable)"
+    r"|(?:no|not an?|none)(?: (?:known|recogni[sz]ed|recogni[sz]able|identifiable|existing|"
+    r"specific|clear|fictional|visible))*"
+    r" (?:reference|title|name|character|franchise|artwork|work|match|series)s?"
+    r"(?: (?:found|available|identified|given|recogni[sz]ed|present|visible|detected|known))?"
+)
+_NO_TITLE_TRIM = " \"'`()[]{}.!?,;:"  # `_one_line` has already made whitespace single spaces
 _ERR_BRANCH = "the caption branch must be 'safe' or 'nsfw'"
 
 
@@ -57,7 +69,8 @@ class CaptionAnswer:
     colors: str | None = field(default=None, repr=False)
     clothing: str | None = field(default=None, repr=False)
     setting: str | None = field(default=None, repr=False)
-    # R-CAP-1, R-SAN-10: a fictional name, or None (the prompt's "" means none; CAP-005.D5).
+    # R-CAP-1, R-SAN-10: a fictional name, or None: "" (CAP-005.D5) or a "no title" phrase
+    # (CAP-007.1) means none.
     reference: str | None = field(default=None, repr=False)
 
 
@@ -76,6 +89,14 @@ TAGS_SHAPE = Rejected("tags_shape")
 TAGS_COUNT = Rejected("tags_count")
 
 
+def _reference(value: str) -> str | None:
+    """The `reference` value, or None for "" (CAP-005.D5) or a "no title" phrase (CAP-007.1)."""
+    bare = value.lower().strip(_NO_TITLE_TRIM)  # '""' or "." alone are empty too
+    if not bare or _NO_TITLE.fullmatch(bare):
+        return None
+    return value
+
+
 def _visual(answer: dict[str, Any]) -> dict[str, str | None] | Rejected:
     """The v3 fields: every key required as text, `colors` cut to three words.
 
@@ -90,7 +111,7 @@ def _visual(answer: dict[str, Any]) -> dict[str, str | None] | Rejected:
             return MISSING_FIELD
         values[name] = value
     values["colors"] = " ".join(str(values["colors"]).split(" ")[:MAX_COLOR_WORDS])
-    values["reference"] = values["reference"] or None  # CAP-005.D5: "" means none
+    values["reference"] = _reference(str(values["reference"]))
     return values
 
 

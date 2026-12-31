@@ -215,3 +215,62 @@ def test_visual_tally_counts_an_empty_field() -> None:
     tally = ce.visual_tally(answer, figure)
     assert tally["clothing empty"] == 1 and tally["colors empty"] == 0
     assert tally["clothing generic"] == 0  # an empty field is not a generic word
+
+
+# --- CAP-007.2: --titles, v3 against v4 ----------------------------------------------------
+
+
+def test_title_cases_are_pinned_and_print_the_coined_title() -> None:
+    first, again = ce.title_cases(ce.TRAITS_SEED), ce.title_cases(ce.TRAITS_SEED)
+    assert [c for c, _, _ in first] == [c for c, _, _ in again]
+    assert all(
+        a.tobytes() == b.tobytes() for (_, a, _), (_, b, _) in zip(first, again, strict=True)
+    )
+    cases = [case for case, _, _ in first]
+    assert cases == ["no text"] * 5 + ["printed"] * 5 + ["hinted"] * 5
+    plain, titled = first[0][1], first[5][1]
+    assert plain.tobytes() != titled.tobytes()  # the banner is drawn on the same figure
+    assert plain.getpixel((plain.width // 2, plain.height - 5)) == titled.getpixel(
+        (plain.width // 2, plain.height - 5)
+    )
+    assert [h for _, _, h in first] == [None] * 10 + [ce.TITLE_HINT] * 5
+    assert "zorpling" in ce.TITLE_TEXT.lower() and "zorpling" in ce.TITLE_HINT.lower()
+
+
+def test_titles_prints_counts_and_what_v4_drops(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PROMPTS_LOCAL", "off")
+    monkeypatch.setattr(ce, "TITLE_COUNT", 1)
+    monkeypatch.setattr(ce, "title_cases", lambda seed, real=ce.title_cases: real(seed, count=1))
+    blank, titled = GOOD | {"reference": ""}, GOOD | {"reference": "Zorpling Quest"}
+    sentence = GOOD | {"reference": "No reference."}  # CAP-007.1: counts as none
+    # Per branch, the pictures in order: no text, printed, hinted.
+    v3 = [titled, titled, titled]  # v3 names the title everywhere, even with no evidence
+    v4 = [sentence, titled, blank]  # v4 keeps the printed title and drops the hinted one
+    ce.titles(scripted(*(v3 + v3 + v4 + v4)), "m", ce.TRAITS_SEED)
+    out = capsys.readouterr().out
+    assert "Zorpling" not in out and "zorpling" not in out
+    for branch in ("safe", "nsfw"):
+        assert (
+            f"v3 {branch}: no text: reference 1, title 1, unanswered 0; "
+            "printed: reference 1, title 1, unanswered 0; hinted: reference 1, title 1"
+        ) in out
+        assert (
+            f"v4 {branch}: no text: reference 0, title 0, unanswered 0; "
+            "printed: reference 1, title 1, unanswered 0; hinted: reference 0, title 0"
+        ) in out
+        assert f"title kept by v3, dropped by v4, {branch}: no text 1, printed 0, hinted 1" in out
+
+
+def test_titles_stops_on_a_local_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ce, "title_cases", lambda seed, real=ce.title_cases: real(seed, count=1))
+    real = caption_module.vlm_caption
+
+    def overridden(*args: object, **kwargs: object) -> caption_module.CaptionAnswer:
+        answer = real(*args, **kwargs)
+        return caption_module.CaptionAnswer("a", "b", "c", (), answer.prompt_version + "+abc123")
+
+    monkeypatch.setattr(caption_module, "vlm_caption", overridden)
+    with pytest.raises(SystemExit, match="PROMPTS_LOCAL=off"):
+        ce.titles(scripted(GOOD), "m", ce.TRAITS_SEED)
