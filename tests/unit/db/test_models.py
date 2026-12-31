@@ -56,10 +56,12 @@ def test_real_face_values() -> None:
 
 
 def test_sanitize_log_columns_and_foreign_key() -> None:
-    """DB-002.1: SanitizeLog mirrors 0002; only after_value is nullable; FK has no cascade."""
+    """DB-002.1: SanitizeLog mirrors 0002, plus 0013's blocks_clearing (SAN-013.2); only
+    after_value is nullable; FK has no cascade."""
     table = SanitizeLog.__table__
     assert {c.name for c in table.columns} == {
         "id", "source_hash", "rule_id", "field", "before_hash", "after_value", "created_at",
+        "blocks_clearing",
     }  # fmt: skip
     assert {c.name for c in table.columns if c.nullable} == {"after_value"}
     (fk,) = table.foreign_keys

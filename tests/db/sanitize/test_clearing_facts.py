@@ -127,3 +127,34 @@ def test_with_no_entity_rule_loaded_every_name_redaction_blocks(
 
 def test_an_unknown_hash_is_absent(db: psycopg.Connection, rules: Rules) -> None:
     assert load_facts(db, [_hash(99)], rules) == {}
+
+
+# --- SAN-013.2: a date or an id doesn't block (R-SAN-10, DOC-034.D2) -----------------------
+
+PHONE = {"id": "zorp-phone", "type": "regex", "pattern": r"\d[\d.-]{7,}\d", "replace": "[N]"}
+INSERT_FLAGGED = (
+    "insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value,"
+    " blocks_clearing) values (%s, 'zorp-phone', %s, %s, '[N]', %s)"
+)
+
+
+@pytest.mark.parametrize("field", ["filename", "path_segment"])
+def test_a_row_flagged_not_blocking_does_not_block(
+    db: psycopg.Connection, rules: Rules, field: str
+) -> None:
+    h = _add(db, 10)
+    db.execute(INSERT_FLAGGED, (h, field, HMAC, False))
+    assert cleared(load_facts(db, [h], rules)[h])
+
+
+def test_one_blocking_row_beside_a_date_still_blocks(db: psycopg.Connection, rules: Rules) -> None:
+    h = _add(db, 11)
+    db.execute(INSERT_FLAGGED, (h, "filename", HMAC, False))
+    db.execute(INSERT_FLAGGED, (h, "path_segment", HMAC, True))
+    assert not cleared(load_facts(db, [h], rules)[h])
+
+
+def test_a_row_written_without_the_flag_blocks(db: psycopg.Connection, rules: Rules) -> None:
+    h = _add(db, 12)
+    _log(db, h, "zorp-phone", "filename")  # the old insert, which doesn't name the column
+    assert not cleared(load_facts(db, [h], rules)[h])

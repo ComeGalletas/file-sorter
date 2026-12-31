@@ -63,3 +63,13 @@ def test_a_blank_stem_gives_no_hint(rules: Rules) -> None:
 def test_a_dotfile_is_its_own_stem_as_in_sanitize_name(rules: Rules) -> None:
     # pathlib reads `.png` as a name with no suffix, so nothing is split off, as sanitize does.
     assert name_hint("/source/.png", rules) == ".png"
+
+
+def test_an_inner_image_extension_stays_out_of_the_rules(tmp_path: Path) -> None:
+    # SAN-013.1: as sanitize_name; a short literal inside `jpg` no longer withholds the hint.
+    path = tmp_path / "short.yaml"
+    short = {"id": "short", "type": "literal", "values": ["pg"], "replace": "[s]"}
+    path.write_text(yaml.safe_dump({"exif": {"mode": "strip_all"}, "rules": [short]}), "utf-8")
+    rules = load_rules(path, env=ENV)
+    assert name_hint("/source/Zorblax.jpg.v2.png", rules) == "Zorblax.jpg.v2"
+    assert name_hint("/source/Zorblax.jpgx.png", rules) is None  # not exactly an extension

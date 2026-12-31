@@ -692,3 +692,30 @@ def test_a_sanitized_row_sent_to_error_leaves_no_log_and_a_retry_does_not_double
     retried = run(config, dry_run=True, nodes=M2_NODES)  # R-ING-2: error rows go back to the start
     assert retried.sanitize.sanitized == 1
     assert [row[2:] for row in _log(schema_dsn, target)] == [row[2:] for row in first]
+
+
+# --- SAN-013.2: the node writes whether a name redaction blocks the clearing ----------------
+
+
+def test_the_log_rows_carry_whether_they_block_the_clearing(
+    tmp_path: Path, source: Path, results: Path, schema_dsn: str
+) -> None:
+    phone = {"id": "test-phone", "type": "regex", "pattern": r"\d[\d.-]{7,}\d", "replace": "[N]"}
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(yaml.safe_dump({**RULES, "rules": [*RULES["rules"], phone]}), "utf-8")
+    config = _config(tmp_path, source, results, schema_dsn)
+    dated = _image(source / "2024.01.20" / "quib_2023-12-15.png", "PNG", 30)
+    numbered = _image(source / "quib_123.456.7890.png", "PNG", 60)
+
+    run(config, dry_run=True, nodes=M2_NODES)
+
+    sql = (
+        "select field, rule_id, blocks_clearing from sanitize_log"
+        " where source_hash = %s and field in ('filename', 'path_segment') order by id"
+    )
+    assert _query(schema_dsn, sql, (_hash(dated),)) == [
+        ("path_segment", "test-phone", False),
+        ("filename", "test-phone", False),
+    ]
+    assert _query(schema_dsn, sql, (_hash(numbered),)) == [("filename", "test-phone", True)]
+    assert _files(schema_dsn)[_hash(dated)][2] == "quib_[N]"  # still redacted

@@ -549,6 +549,33 @@ def test_the_render_keeps_a_span_the_entity_keep_list_names(
     assert fake.stems == ["zhyndel_beside_a_quarbish"]
 
 
+@pytest.mark.parametrize(
+    ("subject", "span", "stem"),
+    [
+        # R-SAN-12 (SAN-014.1): a span of listed descriptive words stays in the rendered name.
+        ("silver-haired", "silver_haired", "silver_haired_beside_a_quarbish"),
+        # A surname colour alone is still a name: replaced, and its placeholder dropped.
+        ("brown", "brown", "beside_a_quarbish"),
+    ],
+)
+def test_the_render_keeps_a_span_of_descriptive_words_only(
+    db: psycopg.Connection,
+    folders: tuple[Path, Path],
+    config: Config,
+    tmp_path: Path,
+    subject: str,
+    span: str,
+    stem: str,
+) -> None:
+    config = _with_rules(config, tmp_path, entity=True, keep=[])
+    h = _add(db, 36, caption=_caption(subject, "beside a quarbish"))
+    rendered = f"{span}_beside_a_quarbish"
+    fake = FakeEntityOllama({rendered: span})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert _row(db, h)["proposed_path"].endswith(f"/{stem}.png")
+    assert fake.stems == [rendered]
+
+
 def test_the_placeholders_the_rules_write_are_dropped(
     db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
 ) -> None:
@@ -996,6 +1023,35 @@ def test_the_fill_reaches_the_entity_model_and_a_redacted_word_is_dropped(
     assert _review(db, h) == (True, "thin_name")
 
 
+def test_a_listed_visual_word_filled_into_a_name_stays(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-SAN-12 (SAN-014.1, the human's refinement): the fill's visual words get the descriptive
+    # list, so a listed word the entity model tags alone is kept.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]), least=2)
+    h = _add(db, 94, caption=_visual_caption("zorp", clothing="poncho"))
+    fake = FakeEntityOllama({"poncho": "poncho"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
+    assert fake.stems == ["zorp", "poncho"]
+    assert _row(db, h)["proposed_path"].endswith("/zorp_poncho.png")
+    assert _review(db, h) == (False, None)
+
+
+def test_the_same_word_from_the_original_name_is_still_replaced(
+    db: psycopg.Connection, folders: tuple[Path, Path], config: Config, tmp_path: Path
+) -> None:
+    # R-SAN-12: words from the original name never get the list. The same word, filled from the
+    # original name's head (R-NAME-14 step 2), goes to the full entity rule and is replaced.
+    config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]), least=2)
+    h = _add(db, 95, caption=_visual_caption("zorp"))
+    db.execute("update files set original_sanitized = 'poncho' where source_hash = %s", (h,))
+    fake = FakeEntityOllama({"poncho": "poncho"})
+    assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1, thin=1)
+    assert fake.stems == ["zorp", "poncho"]
+    assert _row(db, h)["proposed_path"].endswith("/zorp.png")
+    assert _review(db, h) == (True, "thin_name")
+
+
 class _AnyJoinedSpan(dict):
     """Every stem of two or more words is one PERSON span; no single word is one."""
 
@@ -1107,11 +1163,12 @@ def test_a_fill_word_beside_a_cleared_reference_still_gets_the_entity_model(
 ) -> None:
     # DOC-027.D7: the exception is the reference's only; the fill is checked in full.
     config = _filling(_with_rules(config, tmp_path, entity=True, keep=[]))
-    h = _add(db, 84, caption=_referenced("zorp", "", colors="teal gold"))
+    # The tagged fill word is a coin: a listed colour such as `teal` would be kept (R-SAN-12).
+    h = _add(db, 84, caption=_referenced("zorp", "", colors="vrask gold"))
     _clear(db, h)
-    fake = FakeEntityOllama({"teal": "teal"})
+    fake = FakeEntityOllama({"vrask": "vrask"})
     assert name(db, _entity_ctx(folders, config, fake)) == NameResult(proposed=1)
-    assert fake.stems == ["zorp", "teal", "gold"]  # one fill word per call (NAME-009.D1)
+    assert fake.stems == ["zorp", "vrask", "gold"]  # one fill word per call (NAME-009.D1)
     assert _row(db, h)["proposed_path"].endswith("/qorvex_zorp_gold.png")
     assert _review(db, h) == (False, None)  # qorvex, zorp, gold: three words
 

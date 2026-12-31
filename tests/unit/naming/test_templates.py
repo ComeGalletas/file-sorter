@@ -251,29 +251,77 @@ def test_descriptive_leads_with_the_reference() -> None:
     )
 
 
-def test_descriptive_caps_detail_at_40() -> None:
-    row = tokens(detail="x" * 39 + "yz", seq=12)
-    assert go(BUILTINS["descriptive"], row) == "zhyndel_vorp_" + "x" * 39 + "y"  # no {seq}
+def test_descriptive_caps_one_long_word_at_60() -> None:
+    # NAME-011.1: a single word past 1.5 × 40 is cut at 60 (NAME-004.D1's cut, moved to 1.5N).
+    row = tokens(detail="x" * 61, seq=12)
+    assert go(BUILTINS["descriptive"], row) == "zhyndel_vorp_" + "x" * 60  # no {seq}
 
 
-# --- NAME-004.D1: |max=N cuts at the last word boundary within N ---------------------------
+# --- NAME-011.1: |max=N ends at a phrase end; the crossing phrase is kept within 1.5N -------
+
+
+@pytest.mark.parametrize(
+    ("detail", "kept"),
+    [
+        pytest.param("plimmer, krandle", "plimmer_krandle", id="fits-unchanged"),
+        pytest.param(
+            "plim; krandle quorb, vexwood glimmering thexpool", "plim_krandle_quorb", id="two-fit"
+        ),
+        pytest.param(
+            "plimmer, krandle quorb vexwood", "plimmer_krandle_quorb_vexwood", id="crossing-kept"
+        ),
+        pytest.param("plimmer, krandle quorbs vexwood", "plimmer", id="crossing-one-past-1.5n"),
+        pytest.param(
+            "plimmer krandle, vexwood glimmering thexpool", "plimmer_krandle", id="crossing-dropped"
+        ),
+        pytest.param("plim, krandle quorbish, vex", "plim_krandle_quorbish", id="crossing-ends-it"),
+        pytest.param(
+            "plimmer krandle quorb vexwood glimmer, thex",
+            "plimmer_krandle_quorb_vexwood",
+            id="first-phrase-cut-at-1.5n",
+        ),
+        pytest.param(
+            "plimmer krandle quorb vexwood", "plimmer_krandle_quorb_vexwood", id="no-punct-in-1.5n"
+        ),
+        pytest.param(
+            "plimmer krandle quorb vexwood glimmer",
+            "plimmer_krandle_quorb_vexwood",
+            id="no-punct-past-1.5n",
+        ),
+        pytest.param(
+            ", plimmer krandle quorb vexwood thex", "plimmer_krandle_quorb", id="leading-comma"
+        ),
+    ],
+)
+def test_max_ends_at_a_phrase(detail: str, kept: str) -> None:
+    # N = 20, so 1.5N = 30.
+    assert go("{detail|max=20}", tokens(detail=detail)) == kept
+
+
+def test_descriptive_keeps_whole_phrases() -> None:
+    detail = "a plimmer beside the krandle, under the quorbish vexwood of glorp"
+    out = go(BUILTINS["descriptive"], tokens(detail=detail))
+    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle"
+
+
+# --- NAME-004.D1: the word cut, now at 1.5N, when not even the first phrase fits -----------
 
 
 @pytest.mark.parametrize(
     ("detail", "limit", "kept"),
     [
-        pytest.param("plimmer krandle quorb", 12, "plimmer", id="cut-at-last-boundary"),
-        pytest.param("plimmer krandle quorb", 15, "plimmer_krandle", id="boundary-right-at-n"),
+        pytest.param("plimmer krandle quorb", 8, "plimmer", id="cut-at-last-boundary"),
+        pytest.param("plimmer krandle quorb", 10, "plimmer_krandle", id="boundary-right-at-1.5n"),
         pytest.param("plimmer krandle", 15, "plimmer_krandle", id="exact-fit-unchanged"),
         pytest.param("plimmer", 40, "plimmer", id="short-unchanged"),
-        pytest.param("plimmer, -- krandle", 12, "plimmer", id="trailing-separators-dropped"),
-        pytest.param("plimmerkrandlequorb", 8, "plimmerk", id="first-word-longer-than-n"),
-        pytest.param("  plimmerkrandle", 6, "plim", id="only-leading-boundary"),
-        pytest.param("zhýndél vorp", 9, "zhyndel", id="accented-letters-are-not-boundaries"),
-        pytest.param("plimmér vorp", 9, "plimmer", id="combining-mark-not-boundary"),
-        pytest.param("qor漢vex plim", 9, "qorvex", id="folded-away-letter-not-boundary"),
-        pytest.param("plimmer krandle", 10, "plimmer", id="nbsp-is-a-boundary"),
-        pytest.param("plimmer_krandle_quorb", 18, "plimmer_krandle", id="underscore-boundary"),
+        pytest.param("plimmer -- krandle quorb", 8, "plimmer", id="trailing-separators-dropped"),
+        pytest.param("plimmerkrandlequorb", 6, "plimmerkr", id="first-word-longer-than-1.5n"),
+        pytest.param("  plimmerkrandle", 4, "plim", id="only-leading-boundary"),
+        pytest.param("zhýndél vorp", 6, "zhyndel", id="accented-letters-are-not-boundaries"),
+        pytest.param("plimmér vorp", 6, "plimmer", id="combining-mark-not-boundary"),
+        pytest.param("qor漢vex plim", 6, "qorvex", id="folded-away-letter-not-boundary"),
+        pytest.param("plimmer krandle", 7, "plimmer", id="nbsp-is-a-boundary"),
+        pytest.param("plimmer_krandle_quorb", 12, "plimmer_krandle", id="underscore-boundary"),
     ],
 )
 def test_max_cuts_at_a_word_boundary(detail: str, limit: int, kept: str) -> None:
@@ -281,18 +329,20 @@ def test_max_cuts_at_a_word_boundary(detail: str, limit: int, kept: str) -> None
 
 
 def test_descriptive_ends_on_a_whole_word() -> None:
-    # The failed readability check (NAME-004): never a word cut in half.
-    detail = "a plimmer beside the krandle under the quorbish vexwood"  # 55 characters
+    # The failed readability check (NAME-004): never a word cut in half. 80 characters, no
+    # phrase end, so the cut is at 1.5 × 40 (NAME-011.1).
+    detail = "a plimmer beside the krandle under the quorbish vexwood of the glorpish thexmoor"
     out = go(BUILTINS["descriptive"], tokens(detail=detail))
-    assert out == "zhyndel_vorp_a_plimmer_beside_the_krandle_under"  # the cut's "the" is trimmed
+    head = "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the_quorbish_vexwood"
+    assert out == head  # the cut's "of" is trimmed
     off = go(BUILTINS["descriptive"], tokens(detail=detail), joining_words=[])
-    assert off == "zhyndel_vorp_a_plimmer_beside_the_krandle_under_the"  # NAME-010.D2
+    assert off == head + "_of"  # NAME-010.D2
 
 
 def test_max_then_or_and_title_then_max() -> None:
     row = tokens(reference="   ", subject="zhyndel vorp quell")
     assert go("{reference|max=2|or=plonk}", row) == "plonk"  # the cut value is blank
-    assert go("{subject|title|max=14}", row) == "zhyndel_vorp"
+    assert go("{subject|title|max=9}", row) == "zhyndel_vorp"  # cut at 1.5 × 9 = 13
 
 
 def test_reference_falls_back_to_subject_while_empty() -> None:
@@ -364,7 +414,7 @@ def test_remaining_tokens() -> None:
 def test_filters_apply_left_to_right() -> None:
     row = tokens(reference="")
     assert go("{reference|max=3|or=plonk}", row) == "plonk"
-    assert go("{subject|max=3|title}", row) == "zhy"
+    assert go("{subject|max=2|title}", row) == "zhy"  # cut at 1.5 × 2 = 3
     assert go("{subject|title}", row) == "zhyndel_vorp"  # normalization lowercases it
 
 
@@ -1255,3 +1305,65 @@ def test_a_protected_piece_the_rules_rewrote_turns_the_trim_off() -> None:
     assert split("{subject}_{reference}", row, Recorder(), Recorder()) == "zorp_quib"
     rewrite = Recorder({"quib": "glim"})
     assert split("{subject}_{reference}", row, Recorder(), rewrite) == "of_zorp_glim"
+
+
+# --- SAN-014.1: the descriptive-word list by word source (R-SAN-12, the human's refinement) --
+
+
+def described(template: str, **row: object) -> tuple[Rendered, Recorder, Recorder]:
+    """`render_name` with the two checkers apart: `strict` (no list) and `listed` (the list)."""
+    strict, listed = Recorder({"poncho": "[PERSON]"}), Recorder()
+    row.setdefault("original_sanitized", "")
+    out = render_name(
+        template,
+        tokens(**row),
+        config=naming(),
+        sanitize=strict,
+        sanitize_generated=keep,
+        placeholder_words=PLACEHOLDERS,
+        fill=True,
+        sanitize_descriptive=listed,
+    )
+    return out, strict, listed
+
+
+def test_caption_text_and_the_visual_fill_get_the_list() -> None:
+    out, strict, listed = described("{subject}", subject="zorp", clothing="poncho", setting="attic")
+    assert out == Rendered("zorp_poncho_attic", thin=False)
+    assert strict.seen == []
+    assert listed.seen == ["zorp", "poncho", "attic"]
+
+
+def test_a_fill_word_from_the_original_name_never_gets_the_list() -> None:
+    out, strict, listed = described(
+        "{subject}", subject="zorp", clothing="hat", original_sanitized="poncho"
+    )
+    assert out == Rendered("zorp_hat", thin=True)  # the original's word is replaced and dropped
+    assert strict.seen == ["poncho"]
+    assert listed.seen == ["zorp", "hat"]
+
+
+def test_a_template_reading_the_original_name_is_checked_without_the_list() -> None:
+    # The stricter side: the block mixes caption and original-name words, so none gets the list.
+    out, strict, listed = described(
+        "{subject}_{original_sanitized}",
+        subject="poncho",
+        original_sanitized="zorp quib",
+        detail="",
+    )
+    assert out.stem == "zorp_quib"
+    assert strict.seen == ["poncho_zorp_quib"]
+    assert listed.seen == []
+
+
+@pytest.mark.parametrize(
+    ("template", "reads"),
+    [
+        ("{subject}_{detail}", False),
+        ("{original_sanitized}", True),
+        ("{subject|or={original_sanitized}}", True),
+        ("{subject}.{ext}", True),
+    ],
+)
+def test_reads_original(template: str, reads: bool) -> None:
+    assert parse(template).reads_original is reads
