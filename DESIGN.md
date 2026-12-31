@@ -112,7 +112,7 @@ ingest → sanitize → classify (embed + VLM format/topic + VLM NSFW level + Fa
   - **One word off the list and the whole span is replaced**, as before.
   - It applies to the caption's fields and to the rendered name, the visual fields' part of the R-NAME-14 fill included. **It never applies to the original file name or path**, where a plain word may well be someone's name, **nor to the fill's words from the original name** (DOC-035.D1).
   - The `literal` and `regex` rules still run first and over every word. The human's entity keep list (R-SAN-9) stays separate and empty by default.
-  - **Accepted risk:** a real name made only of listed words would pass. The caption prompts ask for no names in these fields, and the name stays on the box.
+  - **Accepted risk:** a real name made only of listed words would pass. The caption prompts ask for no names in these fields, and the name stays on the box. On a cleared file, whose original name the caption model sees as a hint (R-SAN-10), a listed word it repeats from that name can stay too; that falls under the risk already accepted for cleared files.
 
 ### 4.3 Classify
 
