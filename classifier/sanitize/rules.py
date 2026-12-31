@@ -6,6 +6,7 @@ ever repeats a value from it: messages name `make init` and the key location onl
 (SAN-001.D5, DOC-007.D2). `sanitize_text` is reused on the rendered name in M5 (R-SAN-7).
 """
 
+import datetime
 import hashlib
 import hmac
 import os
@@ -293,6 +294,10 @@ class Redaction:
     field: str
     before_hash: str
     after_value: str | None = field(repr=False)
+    # SAN-013.2: False only for a name or path `regex` match that is plainly a date or an id
+    # (`_plainly_date_or_id`; R-SAN-10, DOC-034.D2). Decided here, from the text the rule saw,
+    # because `sanitize_log` keeps no matched text.
+    blocks_clearing: bool = True
 
 
 @dataclass(frozen=True)
@@ -368,15 +373,89 @@ def _apply_literals(marked: _Marked, field: str, rules: Rules, out: list[Redacti
     return _sub_marked(combined, marked, replace)
 
 
+# --- SAN-013.2: a date or an id doesn't block clearing (R-SAN-10, DOC-034.D2) -------------
+
+_NAME_FIELDS = (FILENAME, PATH_SEGMENT)
+_PLAIN = re.compile(r"[0-9\s._:-]*[0-9][0-9\s._:-]*")  # only digits and separators
+_SEP = r"[-._ ]"
+_TIME = r"(?:[-._ T]?(?P<hh>[0-9]{2})[-._: ]?(?P<mi>[0-9]{2})(?:[-._: ]?(?P<ss>[0-9]{2}))?)?"
+_YMD = (  # year first: with separators, or compact
+    re.compile(rf"(?P<y>[0-9]{{4}}){_SEP}(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}}){_TIME}"),
+    re.compile(rf"(?P<y>[0-9]{{4}})(?P<m>[0-9]{{2}})(?P<d>[0-9]{{2}}){_TIME}"),
+)
+_YEAR_LAST = re.compile(  # day-month or month-day, separators and a four-digit year only
+    rf"(?P<a>[0-9]{{1,2}}){_SEP}(?P<b>[0-9]{{1,2}}){_SEP}(?P<y>[0-9]{{4}}){_TIME}"
+)
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_HEX_ID = re.compile(r"[0-9a-f]{16,}", re.I)  # also every unbroken run of 16+ digits
+
+
+def _is_date(year: int, month: int, day: int) -> bool:
+    if not 1900 <= year <= 2099:
+        return False
+    try:
+        datetime.date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_time(match: re.Match[str]) -> bool:
+    if match["hh"] is None:
+        return True
+    return int(match["hh"]) < 24 and int(match["mi"]) < 60 and int(match["ss"] or 0) < 60
+
+
+def _is_date_time(text: str) -> bool:
+    for pattern in _YMD:
+        if (m := pattern.fullmatch(text)) and _is_time(m):
+            if _is_date(int(m["y"]), int(m["m"]), int(m["d"])):
+                return True
+    if (m := _YEAR_LAST.fullmatch(text)) and _is_time(m):
+        y, a, b = int(m["y"]), int(m["a"]), int(m["b"])
+        return _is_date(y, b, a) or _is_date(y, a, b)
+    return False
+
+
+def _token_context(text: str, start: int, end: int) -> str:
+    """The whole tokens a match touches, with the separators between them (#387's note).
+
+    A token runs between `_`, whitespace and the field's edges, so a UUID or hex id the match
+    is only part of shows up whole, and a date `_` time pair is one context."""
+
+    def edge(char: str) -> bool:
+        return char == "_" or char.isspace()
+
+    while start > 0 and not edge(text[start - 1]):
+        start -= 1
+    while end < len(text) and not edge(text[end]):
+        end += 1
+    return text[start:end]
+
+
+def _plainly_date_or_id(match: re.Match[str]) -> bool:
+    """True when a regex match holds only digits and separators and the whole tokens around
+    it are exactly a valid date (with or without a time), a UUID, a hex id of 16 or more
+    characters, or a run of 16 or more digits (R-SAN-10, DOC-034.D2).
+
+    Decided on the text the rule saw, so a placeholder an earlier rule wrote into the token
+    makes it fail. Anything else, `+`, `(` and `)` included, is doubtful: False (fail closed).
+    """
+    if not _PLAIN.fullmatch(match[0]):
+        return False
+    context = _token_context(match.string, match.start(), match.end())
+    return bool(_UUID.fullmatch(context) or _HEX_ID.fullmatch(context) or _is_date_time(context))
+
+
 def _apply_regexes(marked: _Marked, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
     for rule in rules.of_type(RegexRule):
 
         def replace(match: re.Match[str], rule: RegexRule = rule) -> str:
             if not match[0]:  # an empty match redacts nothing
                 return ""
-            out.append(
-                Redaction(rule.id, field, before_hash(match[0], rules.log_key), rule.replace)
-            )
+            blocks = field not in _NAME_FIELDS or not _plainly_date_or_id(match)
+            hashed = before_hash(match[0], rules.log_key)
+            out.append(Redaction(rule.id, field, hashed, rule.replace, blocks))
             return rule.replace  # inserted as is: no group expansion
 
         marked = _sub_marked(re.compile(rule.pattern), marked, replace)
