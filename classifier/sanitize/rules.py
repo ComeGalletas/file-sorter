@@ -6,6 +6,7 @@ ever repeats a value from it: messages name `make init` and the key location onl
 (SAN-001.D5, DOC-007.D2). `sanitize_text` is reused on the rendered name in M5 (R-SAN-7).
 """
 
+import datetime
 import hashlib
 import hmac
 import os
@@ -28,6 +29,7 @@ from pydantic import (
 
 from classifier.graph.ingest_files import IMAGE_EXTENSIONS
 from classifier.naming.templates import normalize  # R-NAME-5: the keep list's fold, SAN-008.D1
+from classifier.sanitize.descriptive import is_descriptive  # R-SAN-12
 
 LOG_KEY_ENV = "SANITIZE_LOG_KEY"
 
@@ -293,6 +295,10 @@ class Redaction:
     field: str
     before_hash: str
     after_value: str | None = field(repr=False)
+    # SAN-013.2: False only for a name or path `regex` match that is plainly a date or an id
+    # (`_plainly_date_or_id`; R-SAN-10, DOC-034.D2). Decided here, from the text the rule saw,
+    # because `sanitize_log` keeps no matched text.
+    blocks_clearing: bool = True
 
 
 @dataclass(frozen=True)
@@ -368,15 +374,125 @@ def _apply_literals(marked: _Marked, field: str, rules: Rules, out: list[Redacti
     return _sub_marked(combined, marked, replace)
 
 
+# --- SAN-013.2: a date or an id doesn't block clearing (R-SAN-10, DOC-034.D2) -------------
+
+_NAME_FIELDS = (FILENAME, PATH_SEGMENT)
+_PLAIN = re.compile(r"[0-9\s._:-]*[0-9][0-9\s._:-]*")  # only digits and separators
+# SAN-013.3 (#394): a date is separated throughout (a separator between every group) or a
+# compact 8-digit group; a time follows after one separator of its own, separated throughout
+# or compact (4 or 6 digits). A whole token of 12 or 14 digits is a compact date and time.
+# Only a full date-time with seconds may carry up to two trailing groups (milliseconds or a
+# counter). Fixed widths and required separators, so no group can borrow another's digits.
+# SAN-013.4 (#397): two trailing groups that read as a local phone number block
+# (`_local_number`).
+_SEP = r"[-._ ]"
+_BEFORE_TIME = r"[-._ T]"
+_TIME_SEP = r"[-._: ]"
+_TRAILING = r"(?:[-._ ](?P<t1>[0-9]{1,6})(?:[-._ ](?P<t2>[0-9]{1,6}))?)?"
+_DATES = (  # (pattern, year last: month and day are tried in both orders)
+    (rf"(?P<y>[0-9]{{4}}){_SEP}(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}})", False),
+    (rf"(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}}){_SEP}(?P<y>[0-9]{{4}})", True),
+    (r"(?P<y>[0-9]{4})(?P<m>[0-9]{2})(?P<d>[0-9]{2})", False),
+    (r"(?P<m>[0-9]{2})(?P<d>[0-9]{2})(?P<y>[0-9]{4})", True),
+)
+_TIMES = (
+    "",
+    rf"{_BEFORE_TIME}(?P<hh>[0-9]{{2}}){_TIME_SEP}(?P<mi>[0-9]{{2}})"
+    rf"(?:{_TIME_SEP}(?P<ss>[0-9]{{2}}){_TRAILING})?",
+    rf"{_BEFORE_TIME}(?P<hh>[0-9]{{2}})(?P<mi>[0-9]{{2}})(?:(?P<ss>[0-9]{{2}}){_TRAILING})?",
+)
+_DATE_TIMES = (
+    *((re.compile(date + time), last) for date, last in _DATES for time in _TIMES),
+    (
+        re.compile(
+            r"(?P<y>[0-9]{4})(?P<m>[0-9]{2})(?P<d>[0-9]{2})(?P<hh>[0-9]{2})(?P<mi>[0-9]{2})"
+            rf"(?:(?P<ss>[0-9]{{2}}){_TRAILING})?"
+        ),
+        False,
+    ),
+)
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_HEX_ID = re.compile(r"[0-9a-f]{16,}", re.I)  # also every unbroken run of 16+ digits
+_TOKEN = re.compile(r"[^_\s]+")  # a token runs between `_`, whitespace and the edges
+_NEIGHBOURS = 2  # whole tokens a date-time may add on each side of the matched ones
+
+
+def _is_date(year: int, month: int, day: int) -> bool:
+    if not 1900 <= year <= 2099:
+        return False
+    try:
+        datetime.date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_time(match: re.Match[str]) -> bool:
+    found = match.groupdict()
+    if found.get("hh") is None:  # a date alone, or no time group in this pattern
+        return True
+    return int(found["hh"]) < 24 and int(found["mi"]) < 60 and int(found.get("ss") or 0) < 60
+
+
+def _local_number(match: re.Match[str]) -> bool:
+    """SAN-013.4 (#397): two trailing groups shaped like a local phone number: a last group of
+    4 or 5 digits and at least 7 digits in all (3-4, 4-4, 6-4, 5-5, any separator). Milliseconds
+    alone, or a counter such as `273_273298` (a 6-digit last group), aren't one."""
+    found = match.groupdict()
+    first, last = found.get("t1"), found.get("t2")
+    if first is None or last is None:
+        return False
+    return len(last) in (4, 5) and len(first) + len(last) >= 7
+
+
+def _is_date_time(text: str) -> bool:
+    for pattern, year_last in _DATE_TIMES:
+        if (m := pattern.fullmatch(text)) and _is_time(m) and not _local_number(m):
+            y, a, b = int(m["y"]), int(m["m"]), int(m["d"])
+            if _is_date(y, a, b) or (year_last and _is_date(y, b, a)):
+                return True
+    return False
+
+
+def _plainly_date_or_id(match: re.Match[str]) -> bool:
+    """True when a regex match holds only digits and separators and all of its digits belong to
+    a valid date (with or without a time), a UUID, a hex id of 16 or more characters, or a run
+    of 16 or more digits (R-SAN-10, DOC-034.D2).
+
+    The decision reads whole tokens, never the match alone (#387's note): the tokens the match
+    touches must be exactly a UUID or a hex id, or, with up to `_NEIGHBOURS` whole tokens on
+    either side, exactly a date-time, so a time matched alone counts beside its date
+    (SAN-013.3). Decided on the text the rule saw, so a placeholder an earlier rule wrote into
+    a token makes it fail. Anything else, `+`, `(` and `)` included, is doubtful: False (fail
+    closed).
+    """
+    if not _PLAIN.fullmatch(match[0]):
+        return False
+    text = match.string
+    spans = [(t.start(), t.end()) for t in _TOKEN.finditer(text)]
+    touched = [i for i, (s, e) in enumerate(spans) if s < match.end() and e > match.start()]
+    if not touched:
+        return False
+    first, last = touched[0], touched[-1]
+    context = text[spans[first][0] : spans[last][1]]
+    if _UUID.fullmatch(context) or _HEX_ID.fullmatch(context):
+        return True
+    return any(
+        _is_date_time(text[spans[lo][0] : spans[hi][1]])
+        for lo in range(max(0, first - _NEIGHBOURS), first + 1)
+        for hi in range(last, min(len(spans) - 1, last + _NEIGHBOURS) + 1)
+    )
+
+
 def _apply_regexes(marked: _Marked, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
     for rule in rules.of_type(RegexRule):
 
         def replace(match: re.Match[str], rule: RegexRule = rule) -> str:
             if not match[0]:  # an empty match redacts nothing
                 return ""
-            out.append(
-                Redaction(rule.id, field, before_hash(match[0], rules.log_key), rule.replace)
-            )
+            blocks = field not in _NAME_FIELDS or not _plainly_date_or_id(match)
+            hashed = before_hash(match[0], rules.log_key)
+            out.append(Redaction(rule.id, field, hashed, rule.replace, blocks))
             return rule.replace  # inserted as is: no group expansion
 
         marked = _sub_marked(re.compile(rule.pattern), marked, replace)
@@ -409,8 +525,20 @@ def _is_kept(span: str, kept: frozenset[str]) -> bool:
     return bool(kept) and normalize(span) in kept and _folds_whole(span)
 
 
+def _spares(span: str, kept: frozenset[str], descriptive: bool) -> bool:
+    """A span the entity rule leaves alone: on the keep list (R-SAN-9), or, where the caller
+    asks for it (caption fields and the rendered name, never the file name or path), made only
+    of ordinary descriptive words (R-SAN-12, DOC-034.D3)."""
+    return _is_kept(span, kept) or (descriptive and is_descriptive(span))
+
+
 def _apply_entities(
-    text: str, field: str, rules: Rules, entity: EntityFn, out: list[Redaction]
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn,
+    out: list[Redaction],
+    descriptive: bool = False,
 ) -> str:
     for rule in rules.of_type(EntityRule):
         kept = rule.kept()
@@ -421,7 +549,10 @@ def _apply_entities(
         spans = {
             (span, label)
             for span, label in entity(text, list(rule.labels))
-            if span and label in rule.labels and span in text and not _is_kept(span, kept)
+            if span
+            and label in rule.labels
+            and span in text
+            and not _spares(span, kept, descriptive)
         }
         for span, label in sorted(spans, key=lambda pair: len(pair[0]), reverse=True):
             after = rule.replace.format(label=label)
@@ -435,16 +566,25 @@ def _apply_entities(
 
 
 def sanitize_text(
-    text: str, field: str, rules: Rules, entity: EntityFn | None = None
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn | None = None,
+    *,
+    descriptive: bool = False,
 ) -> tuple[str, list[Redaction]]:
     """Redact `text`: literal, then regex, then entity when given (R-SAN-4, SAN-001.D1).
+
+    `descriptive` (R-SAN-12): an entity span made only of ordinary descriptive words is kept.
+    Only the caption's fields and the rendered name ask for it; the original file name and
+    path never do (`sanitize_name`). The literal and regex rules run over every word either way.
 
     Returns the redacted text and one `Redaction` per replaced match.
     """
     redactions: list[Redaction] = []
     text, _ = _deterministic(text, field, rules, redactions)
     if entity is not None:
-        text = _apply_entities(text, field, rules, entity, redactions)
+        text = _apply_entities(text, field, rules, entity, redactions, descriptive)
     return text, redactions
 
 
@@ -477,14 +617,17 @@ def _unmarked_view(text: str, mask: list[bool]) -> tuple[str, list[int]]:
     return "".join(view), where
 
 
-def _found(entity: EntityFn, text: str, rule: EntityRule) -> set[tuple[str, str]]:
+def _found(
+    entity: EntityFn, text: str, rule: EntityRule, descriptive: bool = False
+) -> set[tuple[str, str]]:
     """The model's spans in `text` for `rule`, filtered as `_apply_entities` does: the rule's
-    labels, a span the text holds, and the keep list (R-SAN-9, SAN-008.D4)."""
+    labels, a span the text holds, the keep list (R-SAN-9, SAN-008.D4) and, when asked, the
+    descriptive words (R-SAN-12)."""
     kept = rule.kept()
     return {
         (span, label)
         for span, label in entity(text, list(rule.labels))
-        if span and label in rule.labels and span in text and not _is_kept(span, kept)
+        if span and label in rule.labels and span in text and not _spares(span, kept, descriptive)
     }
 
 
@@ -509,13 +652,14 @@ def _visual_entity_rule(
     rule: EntityRule,
     entity: EntityFn,
     out: list[Redaction],
+    descriptive: bool = False,
 ) -> _Marked:
-    """DOC-030.D1 steps 2 and 3 for one entity rule (SAN-011.D1)."""
+    """DOC-030.D1 steps 2 and 3 for one entity rule (SAN-011.D1); R-SAN-12 filters both calls."""
     text, mask = marked
     view, where = _unmarked_view(text, mask)
     if not view.strip():
         return marked  # nothing but placeholders: nothing to send
-    first = _occurrences(view, _found(entity, view, rule))
+    first = _occurrences(view, _found(entity, view, rule, descriptive))
     words = [(m.start(), m.end()) for m in _WORD.finditer(view)]
     hit = [w for w in words if any(s < w[1] and w[0] < e for s, e, _, _ in first)]
     edits: list[tuple[int, int, str, str]] = []  # view positions, span, label
@@ -526,7 +670,7 @@ def _visual_entity_rule(
         for start, end in hit:
             word = view[start:end]
             if word not in alone:
-                alone[word] = _occurrences(word, _found(entity, word, rule))
+                alone[word] = _occurrences(word, _found(entity, word, rule, descriptive))
             edits.extend((start + s, start + e, span, label) for s, e, span, label in alone[word])
     for start, end, span, label in sorted(edits, reverse=True):
         after = rule.replace.format(label=label)
@@ -538,7 +682,12 @@ def _visual_entity_rule(
 
 
 def sanitize_visual(
-    text: str, field: str, rules: Rules, entity: EntityFn | None = None
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn | None = None,
+    *,
+    descriptive: bool = False,
 ) -> tuple[str, list[Redaction]]:
     """`sanitize_text` for a caption's visual field: whole field, then words (DOC-030.D1).
 
@@ -552,15 +701,54 @@ def sanitize_visual(
 
     The keep list (R-SAN-9) filters both calls; a failed call raises, so nothing is returned
     half-checked (fail closed); the redactions hold only the final replacements. Accepted
-    gap (DOC-030.D2): a multi-word name with no word flagged alone stays. Without `entity`,
-    this is `sanitize_text`.
+    gap (DOC-030.D2): a multi-word name with no word flagged alone stays. `descriptive` is
+    `sanitize_text`'s (R-SAN-12), applied to both calls. Without `entity`, this is
+    `sanitize_text`.
     """
     redactions: list[Redaction] = []
     marked = _deterministic(text, field, rules, redactions)
     if entity is not None:
         for rule in rules.of_type(EntityRule):
-            marked = _visual_entity_rule(marked, field, rules, rule, entity, redactions)
+            marked = _visual_entity_rule(
+                marked, field, rules, rule, entity, redactions, descriptive
+            )
     return marked[0], redactions
+
+
+def _is_extension(piece: str) -> bool:
+    return f".{piece.lower()}" in IMAGE_EXTENSIONS
+
+
+def sanitize_stem(
+    stem: str, rules: Rules, entity: EntityFn | None = None
+) -> tuple[str, list[Redaction]]:
+    """`sanitize_text` for a file stem, with every image-extension piece held out (R-SAN-3).
+
+    SAN-013.1 (DOC-034.D1): a `.`-separated piece that is exactly an image extension
+    (`IMAGE_EXTENSIONS`, any case) never reaches the rules wherever it stands, because a short
+    literal value can match inside it. Each run of other pieces between them is redacted on its
+    own, its dots kept, and the pieces are put back in place, so the stem reads the same apart
+    from the redactions. Any other dotted piece is part of the name: fail closed (P-2).
+    """
+    parts: list[str] = []
+    run: list[str] = []
+    redactions: list[Redaction] = []
+
+    def flush() -> None:
+        if run:
+            clean, found = sanitize_text(".".join(run), FILENAME, rules, entity)
+            parts.append(clean)
+            redactions.extend(found)
+            run.clear()
+
+    for piece in stem.split("."):
+        if _is_extension(piece):
+            flush()
+            parts.append(piece)
+        else:
+            run.append(piece)
+    flush()
+    return ".".join(parts), redactions
 
 
 def sanitize_name(
@@ -568,8 +756,9 @@ def sanitize_name(
 ) -> SanitizedName:
     """Redact a source-relative path: each folder segment and the file stem (SAN-001.D1).
 
-    An image extension is split off first and never reaches the rules. Any other dotted
-    tail (`first.last`) is part of the name and is redacted with it: fail closed (P-2).
+    An image extension is split off first and never reaches the rules, nor does an image
+    extension inside the stem (`sanitize_stem`, SAN-013.1). Any other dotted tail
+    (`first.last`) is part of the name and is redacted with it: fail closed (P-2).
     """
     path = PurePosixPath(relative_path)
     if path.is_absolute() or not path.name or ".." in path.parts:
@@ -584,6 +773,6 @@ def sanitize_name(
         clean, found = sanitize_text(segment, PATH_SEGMENT, rules, entity)
         segments.append(clean)
         redactions.extend(found)
-    stem, found = sanitize_text(stem, FILENAME, rules, entity)
+    stem, found = sanitize_stem(stem, rules, entity)
     redactions.extend(found)
     return SanitizedName(stem, suffix, tuple(segments), tuple(redactions))

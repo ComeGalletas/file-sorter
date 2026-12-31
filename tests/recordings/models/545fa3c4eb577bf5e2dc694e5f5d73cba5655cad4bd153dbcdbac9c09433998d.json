@@ -1,0 +1,66 @@
+{
+  "request": {
+    "format": {
+      "properties": {
+        "observation": {
+          "type": "string"
+        },
+        "personal_data": {
+          "type": "boolean"
+        },
+        "real_face": {
+          "enum": [
+            "none",
+            "real",
+            "identifiable"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "observation",
+        "real_face",
+        "personal_data"
+      ],
+      "type": "object"
+    },
+    "image_digests": [
+      "7a517b4a912a4f926dd27522afbe663a8e3e257fab624f3a175ca4c55d0d60b3"
+    ],
+    "keep_alive": "5m",
+    "model": "qwen3-vl:8b-instruct",
+    "options": {
+      "num_ctx": 4096,
+      "seed": 7,
+      "temperature": 0.0
+    },
+    "prompt": "Check this image.",
+    "prompt_source": {
+      "name": "privacy_v2",
+      "prompt": {
+        "alt": false,
+        "slots": {}
+      },
+      "sha256": "ddc0b9ec42dcf7d43eb56039bf44c69c03dd09bec9cfe4b062569d09b0ad91bd",
+      "system": {
+        "slots": {}
+      }
+    },
+    "stream": false,
+    "system": "You check one image for a personal file organizer's privacy filter. Answer only with the JSON asked for. Judge only what the picture shows.\n\nobservation: one short sentence on whether the image shows a face, and whether it is a photograph, a drawing, a game screen or a document.\n\nGAME IMAGES: a video game's menus, HUD (health bars, maps, score, buttons), in-game chat window or inventory screen is not a photograph and not a document. A stylized or clearly rendered game character (cel-shaded, low-poly, pixel art, cartoon or anime style) is drawn, not a real face. The names of game characters, classes, items and places shown in a game's interface are not personal data. A game image alone sets neither real_face nor personal_data. The rules below still apply to anything else in the picture.\n\nREAL_FACE (choose exactly one):\n- none: no photographed or photorealistic human face. Use it only when every face is plainly drawn, painted, stylized or sculpted (a drawing, an anime, cartoon or game character, a statue), or when there is no face or figure at all.\n- real: a real human face that is not clear enough to identify someone: too small, blurred, turned away, masked or covered.\n- identifiable: a real human face clear enough to recognize the person.\n\nRULES FOR REAL_FACE:\n- Any photographed or photorealistic face counts as real or identifiable, including renders and AI-generated images: a convincing synthetic face cannot be told from a real person. A game character rendered to look like a photograph counts as real.\n- A cosplay photo shows a real face.\n- A real person whose face is masked or covered is real, never none.\n- When unsure, answer identifiable.\n\nPERSONAL_DATA: true when the picture shows anything that could be personal data, even slightly: a readable name, handle, address, phone number, email, account or chat screen, an ID, card or other document, a licence plate, or a real person's face. A real account, profile, messaging or chat screen counts, even when it is about a game. When unsure, true. False only when nothing of the kind is visible.\n"
+  },
+  "response": {
+    "created_at": "2026-12-31T08:51:04.618865211Z",
+    "done": true,
+    "done_reason": "stop",
+    "eval_count": 25,
+    "eval_duration": 211754000,
+    "load_duration": 783528,
+    "model": "qwen3-vl:8b-instruct",
+    "prompt_eval_cached_count": 461,
+    "prompt_eval_count": 1495,
+    "prompt_eval_duration": 414722000,
+    "response": "{\n  \"observation\": \"none\",\n  \"real_face\": \"none\",\n  \"personal_data\": false\n}",
+    "total_duration": 732546582
+  }
+}

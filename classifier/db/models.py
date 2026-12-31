@@ -159,6 +159,9 @@ class SanitizeLog(Base):
     field: Mapped[str] = mapped_column(String(70))
     before_hash: Mapped[str] = mapped_column(String(64))
     after_value: Mapped[str | None] = mapped_column(Text)  # the replacement token only
+    # SAN-013.2: false only for a name or path regex match that is plainly a date or an id
+    # (R-SAN-10, DOC-034.D2); true by default, so older rows keep blocking the clearing.
+    blocks_clearing: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

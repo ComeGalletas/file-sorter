@@ -1,6 +1,6 @@
 """The privacy check (SAN-010.1; R-SAN-10, R-NAME-11, R-CAP-3, P-2).
 
-One call per file on `models.vlm_safe` with `prompts/privacy_v1.md` (replaceable on the box by
+One call per file on `models.vlm_safe` with `prompts/privacy_v2.md` (replaceable on the box by
 `prompts/local/`, R-CLS-8). It receives **the image only**: there is no name, hint or caption
 parameter, and the user line has no slot. It answers `real_face` (`none`, `real` or
 `identifiable`) and `personal_data`, with the prompt's effective version.
@@ -15,7 +15,7 @@ The schema's `observation` is asked first, so the model looks before it answers,
 discarded: never returned, stored, logged or put in a repr (SAN-010.1, the lead on #349).
 
 `check_privacy_batch` runs one stage's images in order on one model, so the per-stage batch
-(R-PIPE-1) keeps R-MOD-1's single resident model; `privacy_v1` pins the same `num_ctx` as every
+(R-PIPE-1) keeps R-MOD-1's single resident model; `privacy_v2` pins the same `num_ctx` as every
 prompt file. The classify-node wiring is SAN-010.3.
 """
 
@@ -39,7 +39,9 @@ from classifier.models.vlm_classify import (
     run_vlm_call,
 )
 
-PRIVACY_PROMPT = "privacy_v1"
+# CAP-006.1: v2 tells game screens and stylized game characters from photos and documents.
+# v1 stays loadable and traceable (R-CAP-3).
+PRIVACY_PROMPT = "privacy_v2"
 UNANSWERED_REASON = "privacy_vlm_unanswered"
 IMAGE_UNREADABLE = "image_unreadable"  # the cause code when the frames cannot be encoded
 
