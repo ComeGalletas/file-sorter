@@ -377,17 +377,41 @@ def _apply_literals(marked: _Marked, field: str, rules: Rules, out: list[Redacti
 
 _NAME_FIELDS = (FILENAME, PATH_SEGMENT)
 _PLAIN = re.compile(r"[0-9\s._:-]*[0-9][0-9\s._:-]*")  # only digits and separators
+# SAN-013.3 (#394): a date is separated throughout (a separator between every group) or a
+# compact 8-digit group; a time follows after one separator of its own, separated throughout
+# or compact (4 or 6 digits). A whole token of 12 or 14 digits is a compact date and time.
+# Only a full date-time with seconds may carry up to two trailing groups (milliseconds or a
+# counter). Fixed widths and required separators, so no group can borrow another's digits.
 _SEP = r"[-._ ]"
-_TIME = r"(?:[-._ T]?(?P<hh>[0-9]{2})[-._: ]?(?P<mi>[0-9]{2})(?:[-._: ]?(?P<ss>[0-9]{2}))?)?"
-_YMD = (  # year first: with separators, or compact
-    re.compile(rf"(?P<y>[0-9]{{4}}){_SEP}(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}}){_TIME}"),
-    re.compile(rf"(?P<y>[0-9]{{4}})(?P<m>[0-9]{{2}})(?P<d>[0-9]{{2}}){_TIME}"),
+_BEFORE_TIME = r"[-._ T]"
+_TIME_SEP = r"[-._: ]"
+_TRAILING = r"(?:[-._ ][0-9]{1,6}){0,2}"
+_DATES = (  # (pattern, year last: month and day are tried in both orders)
+    (rf"(?P<y>[0-9]{{4}}){_SEP}(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}})", False),
+    (rf"(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}}){_SEP}(?P<y>[0-9]{{4}})", True),
+    (r"(?P<y>[0-9]{4})(?P<m>[0-9]{2})(?P<d>[0-9]{2})", False),
+    (r"(?P<m>[0-9]{2})(?P<d>[0-9]{2})(?P<y>[0-9]{4})", True),
 )
-_YEAR_LAST = re.compile(  # day-month or month-day, separators and a four-digit year only
-    rf"(?P<a>[0-9]{{1,2}}){_SEP}(?P<b>[0-9]{{1,2}}){_SEP}(?P<y>[0-9]{{4}}){_TIME}"
+_TIMES = (
+    "",
+    rf"{_BEFORE_TIME}(?P<hh>[0-9]{{2}}){_TIME_SEP}(?P<mi>[0-9]{{2}})"
+    rf"(?:{_TIME_SEP}(?P<ss>[0-9]{{2}}){_TRAILING})?",
+    rf"{_BEFORE_TIME}(?P<hh>[0-9]{{2}})(?P<mi>[0-9]{{2}})(?:(?P<ss>[0-9]{{2}}){_TRAILING})?",
+)
+_DATE_TIMES = (
+    *((re.compile(date + time), last) for date, last in _DATES for time in _TIMES),
+    (
+        re.compile(
+            r"(?P<y>[0-9]{4})(?P<m>[0-9]{2})(?P<d>[0-9]{2})(?P<hh>[0-9]{2})(?P<mi>[0-9]{2})"
+            rf"(?:(?P<ss>[0-9]{{2}}){_TRAILING})?"
+        ),
+        False,
+    ),
 )
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _HEX_ID = re.compile(r"[0-9a-f]{16,}", re.I)  # also every unbroken run of 16+ digits
+_TOKEN = re.compile(r"[^_\s]+")  # a token runs between `_`, whitespace and the edges
+_NEIGHBOURS = 2  # whole tokens a date-time may add on each side of the matched ones
 
 
 def _is_date(year: int, month: int, day: int) -> bool:
@@ -401,50 +425,49 @@ def _is_date(year: int, month: int, day: int) -> bool:
 
 
 def _is_time(match: re.Match[str]) -> bool:
-    if match["hh"] is None:
+    found = match.groupdict()
+    if found.get("hh") is None:  # a date alone, or no time group in this pattern
         return True
-    return int(match["hh"]) < 24 and int(match["mi"]) < 60 and int(match["ss"] or 0) < 60
+    return int(found["hh"]) < 24 and int(found["mi"]) < 60 and int(found.get("ss") or 0) < 60
 
 
 def _is_date_time(text: str) -> bool:
-    for pattern in _YMD:
+    for pattern, year_last in _DATE_TIMES:
         if (m := pattern.fullmatch(text)) and _is_time(m):
-            if _is_date(int(m["y"]), int(m["m"]), int(m["d"])):
+            y, a, b = int(m["y"]), int(m["m"]), int(m["d"])
+            if _is_date(y, a, b) or (year_last and _is_date(y, b, a)):
                 return True
-    if (m := _YEAR_LAST.fullmatch(text)) and _is_time(m):
-        y, a, b = int(m["y"]), int(m["a"]), int(m["b"])
-        return _is_date(y, b, a) or _is_date(y, a, b)
     return False
 
 
-def _token_context(text: str, start: int, end: int) -> str:
-    """The whole tokens a match touches, with the separators between them (#387's note).
-
-    A token runs between `_`, whitespace and the field's edges, so a UUID or hex id the match
-    is only part of shows up whole, and a date `_` time pair is one context."""
-
-    def edge(char: str) -> bool:
-        return char == "_" or char.isspace()
-
-    while start > 0 and not edge(text[start - 1]):
-        start -= 1
-    while end < len(text) and not edge(text[end]):
-        end += 1
-    return text[start:end]
-
-
 def _plainly_date_or_id(match: re.Match[str]) -> bool:
-    """True when a regex match holds only digits and separators and the whole tokens around
-    it are exactly a valid date (with or without a time), a UUID, a hex id of 16 or more
-    characters, or a run of 16 or more digits (R-SAN-10, DOC-034.D2).
+    """True when a regex match holds only digits and separators and all of its digits belong to
+    a valid date (with or without a time), a UUID, a hex id of 16 or more characters, or a run
+    of 16 or more digits (R-SAN-10, DOC-034.D2).
 
-    Decided on the text the rule saw, so a placeholder an earlier rule wrote into the token
-    makes it fail. Anything else, `+`, `(` and `)` included, is doubtful: False (fail closed).
+    The decision reads whole tokens, never the match alone (#387's note): the tokens the match
+    touches must be exactly a UUID or a hex id, or, with up to `_NEIGHBOURS` whole tokens on
+    either side, exactly a date-time, so a time matched alone counts beside its date
+    (SAN-013.3). Decided on the text the rule saw, so a placeholder an earlier rule wrote into
+    a token makes it fail. Anything else, `+`, `(` and `)` included, is doubtful: False (fail
+    closed).
     """
     if not _PLAIN.fullmatch(match[0]):
         return False
-    context = _token_context(match.string, match.start(), match.end())
-    return bool(_UUID.fullmatch(context) or _HEX_ID.fullmatch(context) or _is_date_time(context))
+    text = match.string
+    spans = [(t.start(), t.end()) for t in _TOKEN.finditer(text)]
+    touched = [i for i, (s, e) in enumerate(spans) if s < match.end() and e > match.start()]
+    if not touched:
+        return False
+    first, last = touched[0], touched[-1]
+    context = text[spans[first][0] : spans[last][1]]
+    if _UUID.fullmatch(context) or _HEX_ID.fullmatch(context):
+        return True
+    return any(
+        _is_date_time(text[spans[lo][0] : spans[hi][1]])
+        for lo in range(max(0, first - _NEIGHBOURS), first + 1)
+        for hi in range(last, min(len(spans) - 1, last + _NEIGHBOURS) + 1)
+    )
 
 
 def _apply_regexes(marked: _Marked, field: str, rules: Rules, out: list[Redaction]) -> _Marked:
