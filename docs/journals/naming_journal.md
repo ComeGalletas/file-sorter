@@ -610,6 +610,9 @@ One commit in `classifier/naming/templates.py` (`_cut`), with synthetic unit tes
 
 ## NAME-011 — Tasks
 
-- [ ] NAME-011.1 — `|max=N` ends at a phrase · #389 · Pipeline · acceptance: named in the PR
+- [x] NAME-011.1 — `|max=N` ends at a phrase · #389 · Pipeline · acceptance: `tests/unit/naming/test_templates.py` · NAME-011.1 `f0b317a`
+- [ ] NAME-011.2 — The `_cut` docstring, and leading separators don't count toward N (PR #392's review) · #398 · Pipeline · acceptance: `tests/unit/naming/test_templates.py`
 
 ## NAME-011 — Results
+
+- **Lead, at merge (NAME-011.1, PR #392, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `f0b317a`), Privacy PASS. Pre-push: 4066 passed, 75 deselected; acceptance 198 passed. Existing NAME-004 tests were rescaled so that 1.5 × N equals the old N, and the PR lists each change. Merged as `ac3c822`. Status DONE. Minors (→ NAME-011.2): the module docstring still describes the old cut; a leading separator counts toward N.

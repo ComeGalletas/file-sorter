@@ -837,10 +837,15 @@ One PR with two commits: the extension split in `classifier/sanitize/rules.py`; 
 
 ## SAN-013 — Tasks
 
-- [ ] SAN-013.1 — Keep image extensions inside a name out of the rules · #387 · Pipeline · acceptance: named in the PR
-- [ ] SAN-013.2 — A `regex` match that is only a date or an id doesn't block clearing · #387 · Pipeline · acceptance: named in the PR
+- [x] SAN-013.1 — Keep image extensions inside a name out of the rules · #387 · Pipeline · acceptance: `tests/unit/sanitize/` · SAN-013.1.1 `f9343c1`
+- [x] SAN-013.2 — A `regex` match that is only a date or an id doesn't block clearing · #387 · Pipeline · acceptance: `tests/unit/sanitize/` · SAN-013.2.1 `d745b89` (migration `0013`)
+- [x] SAN-013.3 — Tighten the date and time shapes that don't block clearing (PR #393's review) · #394 · Pipeline · acceptance: `tests/unit/sanitize/test_date_id_matches.py` · SAN-013.3.1 `2a78319`
+- [ ] SAN-013.4 — Narrow the trailing groups after a date-time so a two-group local number blocks (PR #399's review) · #397 · Pipeline · acceptance: `tests/unit/sanitize/test_date_id_matches.py`
 
 ## SAN-013 — Results
+
+- **Lead, at merge (SAN-013.1 and SAN-013.2, PR #393, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `11e667a`), Privacy PASS. Pre-push: 4111 passed, 75 deselected; acceptance `tests/unit/sanitize/` 346 passed. The first pre-push was blocked at the acceptance step by a `.task` that listed three paths, which pytest read as one; fixed to one path and pushed again, no code change. `Redaction.blocks_clearing` is decided when a `regex` redaction in a name or path segment is written, from the whole token around the match; literal and entity rows always block; migration `0013` adds `sanitize_log.blocks_clearing` (default true, so earlier rows keep blocking); `name_hint` returns the stem with placeholders when every redaction is non-blocking. Merged as `ff50e98`. Status DONE. Minors: the date shapes were looser than the spec (→ SAN-013.3); a rule spanning an inner extension piece isn't matched whole (accepted, DOC-034.D1, pinned by a test in SAN-013.3).
+- **Lead, at merge (SAN-013.3, PR #399, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `2a78319`), Privacy PASS. Pre-push: 4177 passed, 75 deselected; acceptance 93 passed. A separated date needs a separator between every group; a compact date is a whole 8-digit group (year first, or month and day then year), and a whole 12- or 14-digit token is a compact date-time; up to two trailing groups of 1–6 digits are allowed only after a full date-time with seconds (milliseconds, counters). The six date-and-time shapes the human's session named all clear. Merged as `d0d104f`. Status DONE. **Accepted residual, until SAN-013.4 (#397):** after a full date-time with seconds, any two short digit groups clear (for example a local number split 3-4); the digits are still redacted.
 
 ## SAN-014 — Requirement (lead, from the human's answer relayed by the human's session, 2026-12-31)
 
@@ -860,6 +865,11 @@ One commit: the list and the span check in `classifier/sanitize/`, applied where
 
 ## SAN-014 — Tasks
 
-- [ ] SAN-014.1 — Ordinary descriptive words aren't replaced as names · #388 · Pipeline · acceptance: named in the PR
+- [x] SAN-014.1 — Ordinary descriptive words aren't replaced as names · #388 · Pipeline · acceptance: `tests/unit/sanitize/test_descriptive.py` · SAN-014.1.1 `d92c0a8`, SAN-014.1.2 `e5cc498`, SAN-014.1.3 `476db83`
+- [ ] SAN-014.2 — The reviewed list words get the surname-like treatment, with `golden` (PR #395's review; the human's side's answer) · #396 · Pipeline · acceptance: `tests/unit/sanitize/test_descriptive.py`
 
 ## SAN-014 — Results
+
+- **SAN-014.D3 — sources in the name node** (the human's side, 2026-12-31): the list applies to caption-derived words and to the R-NAME-14 fill's visual words, never to words from the original file name. Where the node can't tell the sources apart (a template that reads `{original_sanitized}` or `{ext}`), the whole file-derived block gets no list.
+- **SAN-014.D4 — surname-like words** (the human's side, 2026-12-31): `long`, `short`, `fox`, `foxes`, `bird`, `hood`, `knight`, `head`, `bow` and `lion` count only beside a word that is neither surname-like nor a surname colour; a surname colour also needs such a companion. `angel` is a given name and is never listed.
+- **Lead, at merge (SAN-014.1, PR #395, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `4ab8fb4`), Privacy PASS. Pre-push: 4195 passed, 75 deselected; acceptance 62 passed. One QA-owned test changed with the lead's approval (gate 5's runner test now tags a word off the list). Merged as `9b576c5`. Status DONE. Minors: some listed words may be names, surnames or places (→ SAN-014.2, with the human's side's split); a template reading the original name gets no list (accepted, the stricter side). **Privacy advisory, accepted:** on a cleared file the local caption model sees the original stem, so a listed stem word it echoes into a caption survives; this sits inside R-SAN-10's accepted risk for cleared files (DOC-027.D5). The push overlapped another desk's pre-push because the lead's go was ambiguous; both passed.
