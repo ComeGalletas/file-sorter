@@ -330,6 +330,30 @@ One commit: the prompt, the version switch and new synthetic eval cases. Then `e
 
 ## CAP-006 — Tasks
 
-- [ ] CAP-006.1 — `privacy_v2`: game interfaces and stylized characters told from photos and documents · #390 · ML · acceptance: named in the PR
+- [x] CAP-006.1 — `privacy_v2`: game interfaces and stylized characters told from photos and documents · #390 · ML · acceptance: `tests/gpu/models/test_privacy.py` · CAP-006.1.1 `dcb376e`, CAP-006.1.2 `38ba7be`, CAP-006.1.3 `56c197b`
 
 ## CAP-006 — Results
+
+- **Lead, at merge (CAP-006.1 with CAP-007, PR #402, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `a2b90bb`), Privacy PASS. Pre-push passed: the default tiers, the `gpu` tier and the acceptance test. `eval/privacy_eval.py`, v1 against v2, on synthetic drawn pictures: every kind met its expectation under both versions, and nothing v1 flagged went unflagged by v2. v1 already answered the drawn game cases correctly, so the gain shows only on real game captures, which the human's side checks on the box. The pipeline-owned classify-node test reads `PRIVACY_PROMPT`. Merged as `981b258`. Status DONE, **provisional** until the human has read the new names (CAP-007.D1). Follow-up minor: an in-game chat window with a player's handle is still personal data; say so in the prompt and add a handle-bearing case to the eval.
+
+## CAP-007 — Requirement (lead, from the human's session's dry run, 2026-12-31)
+
+- **Objective:** a name carries a fictional title only when there is evidence for it.
+- **Details:** on the dry run after SAN-013 and SAN-014, the caption model sometimes wrote a sentence in place of an empty `reference`, and the sentence reached the name. With nothing readable in the picture and nothing in the file name, it also guessed a well-known title from the art style. Found on the human's real dry run; described here by mechanism only.
+- **Constraint:** stricter only. CAP-005.D7 stays: an unfamiliar or made-up name stays empty. Nothing else in the prompts changes, and the schema is unchanged.
+- **Implements:** R-CAP-1, R-CAP-5, R-SAN-10.
+
+## CAP-007 — Confirmed reading
+
+- **CAP-007.D1 — the approval** (the human's session, 2026-12-31): it falls under the human's "send your fixes" and "from this point on the work is independent". `privacy_v2` and `caption_*_v4` are **provisional** until the human has read the new names.
+- **CAP-007.D2 — what "kept" means in the eval** (lead, on #400): v3 against v4 on the same synthetic title pictures. A coined title that is only in the file-name hint is what D7 keeps out, so v4 dropping it is D7 holding, not a regression.
+
+## CAP-007 — Tasks
+
+- [x] CAP-007.1 — A reference that is wholly a "no title" phrase counts as empty, for every version · #400 · ML · acceptance: `tests/gpu/models/test_privacy.py` (with CAP-006.1) · `1f47612`
+- [x] CAP-007.2 — `caption_safe_v4` and `caption_nsfw_v4`: a title only with evidence · #400 · ML · `7364ffa`
+- [x] CAP-007.3 — The switch to v4, with re-recorded scenarios and a v3 regression replay (added along the way) · #400 · ML · `a2b90bb`
+
+## CAP-007 — Results
+
+- **Lead, at merge (CAP-007, PR #402, 2026-12-31):** Reviewer APPROVE_WITH_MINORS (full, at `a2b90bb`), Privacy PASS. `eval/caption_eval.py --titles`, v3 against v4, on synthetic drawn pictures: a figure with no text got no reference under either version; a title printed in the picture was kept every time by both; a coined title found only in the file-name hint was kept sometimes by v3 and never by v4, which is D7 holding (CAP-007.D2). The eval can't show whether a real title in a file name is still kept; the human's side checks that on the box. A value that is wholly "none", "unknown", "n/a", "no name" and similar counts as empty, so a work actually titled that way loses its title (accepted). Merged as `981b258`. Status DONE, **provisional** until the human has read the new names.

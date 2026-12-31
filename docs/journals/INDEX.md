@@ -7,7 +7,7 @@ Every work ID, its journal and its state. The rules are in `CLAUDE.md` §1 (DOC-
 
 DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo existed. They were committed at bootstrap as one commit per work item, so their task lines read `pre-repo` instead of per-task hashes.
 
-**Next free:** ING-003 · SAN-015 · CLS-009 · CAP-007 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-035
+**Next free:** ING-003 · SAN-015 · CLS-009 · CAP-008 · RAG-001 · NAME-012 · FOP-003 · API-003 · MOD-006 · PIPE-004 · CFG-005 · RUN-025 · DB-010 · CLI-012 · TST-021 · DOC-035
 
 ## Work items
 
@@ -130,7 +130,8 @@ DOC-001 to DOC-003 and CLS-001's design were done on 2026-10-05, before the repo
 | CAP-003 | Safe-branch captions end `caption_vlm_unanswered` (failed G1 readability check) | CAP, MOD | bug | done (PR #325) | m5 | #320 (PR #325) | [caption_journal.md](caption_journal.md) | `cap-003.1-caption-unanswered` | 2026-12-10 |
 | CAP-004 | Both caption prompts describe a person or human-looking character by visible physical traits (R-CAP-4, DOC-026.D4) | CAP | feature | done (PR #345) | m5 | #341 (PR #345) | [caption_journal.md](caption_journal.md) | `cap-004.1-caption-physical-traits` | 2026-12-14 |
 | CAP-005 | `caption_*_v3`: the visual fields colors, clothing and setting, and `reference`; the caption node's in-memory name hint on a cleared file (R-CAP-1, R-CAP-5, R-SAN-10, DOC-027.D3 to D5) | CAP, PIPE, SAN | feature | done (PRs #362, #364) | m5 | #352 (PR #362), #353 (PR #364) | [caption_journal.md](caption_journal.md) | — | 2026-12-15 |
-| CAP-006 | `privacy_v2`: the privacy check tells game interfaces and stylized characters from photos and documents (R-SAN-10, DOC-034.D5) | CAP, SAN | balance | in progress | m5 | #390 | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
+| CAP-006 | `privacy_v2`: the privacy check tells game interfaces and stylized characters from photos and documents (R-SAN-10, DOC-034.D5) | CAP, SAN | balance | done, provisional (PR #402) | m5 | #390 (PR #402) | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
+| CAP-007 | `{reference}` only with evidence: "no title" sentences count as empty, and `caption_*_v4` (R-CAP-1, R-CAP-5, R-SAN-10) | CAP | bug | done, provisional (PR #402) | m5 | #400 (PR #402) | [caption_journal.md](caption_journal.md) | — | 2026-12-31 |
 | MOD-004 | `models.vlm_nsfw` = `qwen3-vl:8b-instruct` (Q-1) | MOD, CFG | feature | done (PR #271) | m5 | #256 | [models_journal.md](models_journal.md) | `mod-004.1-vlm-nsfw` | 2026-11-15 |
 | MOD-005 | A typed error for a cut-off Ollama answer (PR #298 review) | MOD, SAN | refactor | done (MOD-005.1, PR #310; MOD-005.2, PR #311) | m5 | #299 (PR #310), #307 (PR #311) | [models_journal.md](models_journal.md) | — | 2026-12-03 |
 | NAME-001 | The template engine: tokens, filters, built-ins, normalization, prefix, collisions | NAME, SAN | feature | done (PRs #267, #269) | m5 | #258, #259 | [naming_journal.md](naming_journal.md) | `office/nibble-4688`, `name-001.2-collisions` | 2026-11-15 |
