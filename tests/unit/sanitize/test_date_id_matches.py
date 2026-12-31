@@ -144,3 +144,84 @@ def test_a_date_keeps_the_caption_hint_with_its_placeholder(rules: Rules) -> Non
     assert name_hint("/source/quib_2023.12.15.png", rules) == "quib_[PHONE]"
     assert name_hint("/source/quib_123.456.7890.png", rules) is None
     assert name_hint("/source/zorp_2023.12.15.png", rules) is None  # a literal still blocks
+
+
+# --- SAN-013.3: the date and time shapes, tightened (#394) ----------------------------------
+
+# A second synthetic pattern that also spans `_`, so a whole date-time can be one match.
+SPANNING = {"id": "phone", "type": "regex", "pattern": r"\d[\d_ .-]{6,}\d", "replace": "[N]"}
+
+
+@pytest.fixture(params=[False, True], ids=["phone", "spanning"])
+def either(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[Rules, bool]:
+    """The example phone pattern, and one that matches across `_` and spaces (True)."""
+    return write_rules(tmp_path, ZORP, SPANNING if request.param else PHONE), request.param
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The lead's shapes on #394, which must still clear.
+        "zorp_2030-12-05_21-26-16",
+        "zorp 2030-12-05 213348",  # a separated date, a compact time
+        "2030-12-05_15-41-53-812_quib",  # milliseconds after the seconds
+        "20301205224404_1",  # a counter after a compact date-time
+        "20301205201217_273_273298",  # two trailing groups
+        "zorp_12052030_010641",  # month, day, year, compact
+        # The forms #394 keeps.
+        "quib_20301205",
+        "quib_203012052126",
+        "quib_20301205212616",
+        "quib_20301205_2126",
+        "quib_20301205-212616",
+        "quib 2030-12-05 21:26",
+        "quib_05.12.2030_21.26.16",
+    ],
+)
+def test_the_accepted_date_time_shapes_still_clear(text: str, either: tuple[Rules, bool]) -> None:
+    rules, spanning = either
+    done, found = sanitize_text(text, FILENAME, rules)
+    rows = [r.blocks_clearing for r in found if r.rule_id == "phone"]
+    assert not any(rows)
+    # The example phone pattern needs 9+ characters, so it may not match a short shape at all;
+    # the spanning one always does, and the digits are still redacted.
+    if spanning:
+        assert rows and "[N]" in done
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "quib_2023-1-12345",  # the reviewer's case: no separator before a time
+        # 9-15 digit runs a backtracking parse could read as a date and time.
+        "quib_202312151",
+        "quib_2023121514",
+        "quib_20231215143",
+        "quib_2023121514302",
+        "quib_202312151430221",
+        # A separated date with a group run together, or a bad time.
+        "quib_2023-12-1514-30",
+        "quib 2023-12-15 14:30:99",
+        "quib 2023-12-15 1430 99",  # a trailing group needs the seconds first
+        "quib 2023-12-15 14:30:22 123 4567 89",  # at most two trailing groups
+        # A phone next to a date in the same token.
+        "quib_2023-12-15+44-123-456-7890",
+        "quib_2023-12-15(123)456-7890",
+        "quib 2023-12-15 (123) 456-7890",
+        "quib_2023-12-15_555-123-4567",
+    ],
+)
+def test_loose_date_shapes_and_phones_beside_a_date_block(
+    text: str, either: tuple[Rules, bool]
+) -> None:
+    _, found = sanitize_text(text, FILENAME, either[0])
+    rows = [r.blocks_clearing for r in found if r.rule_id == "phone"]
+    assert rows and any(rows)
+
+
+def test_a_rule_spanning_an_inner_extension_is_not_matched_whole(tmp_path: Path) -> None:
+    # DOC-034.D1, accepted: the extension piece is held out, so a value that runs across it
+    # is no longer seen whole; each side is checked on its own.
+    across = {"id": "across", "type": "literal", "values": ["zorp jpg quib"], "replace": "[A]"}
+    name = sanitize_name("zorp.jpg.quib.png", write_rules(tmp_path, across))
+    assert (name.stem, name.redactions) == ("zorp.jpg.quib", ())
