@@ -818,3 +818,48 @@ One commit in `classifier/sanitize/exif.py` and `tests/unit/sanitize/test_exif.p
 - **Regression check:** with the old allow-list, the 7 new keep and pass cases fail.
 - **Light runs:** `test_exif.py` 103 passed; `make lint` clean. Pre-push counts are in the PR.
 - **Status:** DONE. **Self-rating:** 10/10, proud: yes. Small task: two allow-list entries, the approved scope only, each with a pass and a fail-closed test.
+
+## SAN-013 — Requirement (lead, from the human's verdict relayed by the human's session, 2026-12-31)
+
+- **Objective:** an ordinary date, timestamp or id in a file name, or an image extension inside a name, no longer stops a file from being cleared (R-SAN-10), so a fictional `{reference}` isn't lost for that reason.
+- **Details:** the rules see every dot-separated piece of a stem except the last suffix, so a short `literal` value can match inside an inner `jpg` or `jpeg`. The example `phone` pattern matches any long run of digits and separators, which includes dates and timestamps. Found in the human's readability review of a real dry run; described here by mechanism only.
+- **Constraint:** the match is still redacted, and the human's `sanitize.yaml` is unchanged. Every phone shape that gates 2 and 5 plant still blocks. Rows written before the change, and anything doubtful, fail closed.
+- **Implements:** R-SAN-3 and R-SAN-10 as amended by DOC-034 (D1, D2); C-42.
+
+## SAN-013 — Confirmed reading
+
+- **SAN-013.D1 — what the rules see** (DOC-034.D1): a dot-separated piece of a file name that is exactly a known image extension is kept out of the rules wherever it stands. It stays in place in the stem, as the last suffix always has (SAN-001.D1).
+- **SAN-013.D2 — computed when the redaction is written** (lead, 2026-12-31): `sanitize_log` keeps no matched text, so whether a `regex` match blocks clearing is decided when the redaction is written and stored as a flag that defaults to blocking. The decision looks at the whole token around the match, because the phone pattern sees only the digit pieces of a UUID or hex id.
+
+## SAN-013 — Plan
+
+One PR with two commits: the extension split in `classifier/sanitize/rules.py`; then the flag on `sanitize_log` (a migration), the decision where a `regex` redaction is written, and the clearing query (`clearing.py`) counting only blocking rows. Unit tests both ways on synthetic names; db tests for the column and the query.
+
+## SAN-013 — Tasks
+
+- [ ] SAN-013.1 — Keep image extensions inside a name out of the rules · #387 · Pipeline · acceptance: named in the PR
+- [ ] SAN-013.2 — A `regex` match that is only a date or an id doesn't block clearing · #387 · Pipeline · acceptance: named in the PR
+
+## SAN-013 — Results
+
+## SAN-014 — Requirement (lead, from the human's answer relayed by the human's session, 2026-12-31)
+
+- **Objective:** a visible trait such as a hair colour stays in a caption field and a name instead of being replaced as a person's name.
+- **Details:** the `entity` model tags plain descriptive words as a name, and `subject` and `detail` keep the single check (DOC-030), so the trait is lost. Found in the human's readability review of a real dry run; described here by mechanism only.
+- **Constraint:** a fixed, committed list. Words that are also given names or places are never on it. Colours that are also common surnames count only beside a body, clothing or animal word. One unlisted word means the whole span is replaced. Never applied to the original file name or path. The human's keep list (R-SAN-9) stays separate.
+- **Implements:** R-SAN-12 (DOC-034.D3); C-41, superseding DOC-031.D3's "no list of colour words is exempt".
+
+## SAN-014 — Confirmed reading
+
+- **SAN-014.D1 — the human's decision** (2026-12-31, relayed: "go with both of your recommendations"): ordinary descriptive words may stay in names, on a fixed list. The accepted risk is that a real name made only of listed words passes; it stays on the box.
+- **SAN-014.D2 — the gates still bite** (lead): no seed name drawn by gates 2 and 5, or listed in `eval/data/entity_synthetic.yaml`, may be fully covered by the list. A test enforces it.
+
+## SAN-014 — Plan
+
+One commit: the list and the span check in `classifier/sanitize/`, applied where entity spans are replaced for caption fields and the rendered name, with unit tests both ways and the gate-seed test. It lands after SAN-013, which also touches `rules.py`.
+
+## SAN-014 — Tasks
+
+- [ ] SAN-014.1 — Ordinary descriptive words aren't replaced as names · #388 · Pipeline · acceptance: named in the PR
+
+## SAN-014 — Results

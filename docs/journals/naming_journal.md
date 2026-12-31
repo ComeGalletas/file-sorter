@@ -592,3 +592,24 @@ Branch: `name-004.1-max-word-boundary` (commit `e5bad4a`).
 - **Light runs:** naming and config unit 385 passed; `test_name_node.py` 68 passed; lint clean. The first unit run (the Stop hook's) failed the config tests because YAML reads a bare `on` as `true`; `config.yaml` now quotes it, and `test_joining_words_default_as_designed` pins it.
 - **Status:** DONE. **Self-rating:** 9/10, proud yes. The point off: where a stopping piece was rewritten, or a file word repeats a protected piece exactly, the trim is conservative and keeps a joining word. That case is tested.
 - **Lead, at merge (PR #381, 2026-12-29):** pre-push: default tiers 4006 passed; acceptance 187 passed. Reviewer / Privacy auditor: APPROVE (full `reviewer`) / PASS. Merged as `9607823`. NAME-010 is done.
+
+## NAME-011 — Requirement (lead, from the human's verdict relayed by the human's session, 2026-12-31)
+
+- **Objective:** a name cut by `|max=N` reads as finished, not broken off inside a phrase.
+- **Details:** `descriptive` ends with `{detail|max=40}`, which cuts at the last word boundary, so names ended mid-phrase. Found in the human's readability review of a real dry run; described by mechanism only.
+- **Constraint:** `max=40` and `naming.joining_words` stay unchanged; `naming.max_len` still caps the name.
+- **Implements:** R-NAME-2's filters as amended by DOC-034.D4; C-43 (amends NAME-004.D1).
+
+## NAME-011 — Confirmed reading
+
+- **NAME-011.D1 — the rule** (DOC-034.D4): phrases are split at commas and semicolons; whole phrases are added while they fit in N; the crossing phrase is kept whole within 1.5 × N, else left out; a first phrase longer than 1.5 × N is cut at a word boundary there. A value that fits in N is unchanged. The joining-word trim (R-NAME-9) runs after, as today.
+
+## NAME-011 — Plan
+
+One commit in `classifier/naming/templates.py` (`_cut`), with synthetic unit tests for each branch.
+
+## NAME-011 — Tasks
+
+- [ ] NAME-011.1 — `|max=N` ends at a phrase · #389 · Pipeline · acceptance: named in the PR
+
+## NAME-011 — Results

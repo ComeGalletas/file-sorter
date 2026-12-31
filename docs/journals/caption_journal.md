@@ -316,3 +316,20 @@ Rules: CLAUDE.md §1 (DOC-001). Public repo: never write image file names, capti
 
 - **Lead, at merge (CAP-005.2, PR #364, 2026-12-17):** Reviewer APPROVE (full, at `2ced1bf`), Privacy PASS. The original stem is built in `name_hint()` with literal and regex rules only, held in one local for the local caption call and deleted; any change by those rules means no hint and `reference` dropped (CAP-005.D8). The leak test pins the stem's absence from `files`, `sanitize_log`, logs, exceptions and reprs. The WIP commit `0254962` stays in history (task ID, completed by `2ced1bf`). Residual by design (DOC-027.D5): the model may echo stem words into `reference`. CAP-005 is done.
 
+
+## CAP-006 — Requirement (lead, from the human's verdict relayed by the human's session, 2026-12-31)
+
+- **Objective:** the privacy check stops flagging game interfaces and stylized game characters as real faces or personal data, so more game captures can be cleared.
+- **Details:** a new prompt version, `prompts/privacy_v2.md`, with wording changes only. Found in the human's readability review of a real dry run; described by mechanism only.
+- **Constraint:** the answers mean what they meant in `privacy_v1`: when unsure, `identifiable`, and a photorealistic render counts as real. Real account or chat screens and documents still set `personal_data`. Nothing from M6 (Q-12, the M6 `personal_data` changes; M6's prompt is now `privacy_v3`).
+- **Implements:** R-SAN-10, R-SAN-12's M5 note (DOC-034.D5).
+
+## CAP-006 — Plan
+
+One commit: the prompt, the version switch and new synthetic eval cases. Then `eval/privacy_eval.py` before and after on synthetic pictures, and the gpu tier, in a GPU slot.
+
+## CAP-006 — Tasks
+
+- [ ] CAP-006.1 — `privacy_v2`: game interfaces and stylized characters told from photos and documents · #390 · ML · acceptance: named in the PR
+
+## CAP-006 — Results
