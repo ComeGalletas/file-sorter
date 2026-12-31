@@ -1058,6 +1058,7 @@ Rule text in DESIGN.md (R-SAN-2, R-SAN-3, R-SAN-10 to R-SAN-12, R-CAP-5, R-NAME-
 - **DOC-035.D2: wording.** R-SAN-10: the match is digits and separators, and the id around it may hold letters. A date still keeps a file out of the final check. R-NAME-2: separators count. R-SAN-3: the extension list is a fixed one. R-SAN-12 now follows R-SAN-11.
 - **DOC-035.D3: a listed word that is also a common surname needs a companion (R-SAN-12),** as the surname colours do. It narrows the list, so two such words side by side can't let a name through. (human's session)
 - **DOC-035.D4: the edges of DOC-034.D1 and D2, from the reviews of the code.** A value that spans an inner image extension isn't matched whole (accepted). A date counts only with separators throughout or as one run of 8, 12 or 14 digits, so a mixed form still blocks clearing. Up to two short digit groups may follow a full date and time, for milliseconds and counters; a short local number written there wouldn't block clearing, and is still redacted (accepted). (lead, from the review of #393)
+- **DOC-035.D5: `{reference}` needs evidence (R-CAP-1).** More files can carry a title now (DOC-034.D2), so a guessed one matters more. Stricter only: a title may be left out, never added. (human's session)
 
 ## DOC-035 — Plan
 
