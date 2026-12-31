@@ -1039,9 +1039,36 @@ Rule text in DESIGN.md (R-SAN-2, R-SAN-3, R-SAN-10 to R-SAN-12, R-CAP-5, R-NAME-
 
 ## DOC-034 — Tasks
 
-- [x] DOC-034.1 — DESIGN.md: descriptive words, dates and ids, phrase cuts, the `privacy_v2` rewording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+- [x] DOC-034.1 — DESIGN.md: descriptive words, dates and ids, phrase cuts, the `privacy_v2` rewording · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py` · 6b78911
 
 ## DOC-034 — Results
+
+- **Status:** merged (#391).
+- **Privacy:** synthetic wording only; nothing about the human's images.
+
+## DOC-035 — Requirement (lead's review of #391, 2026-12-31)
+
+**Objective:** Say where the descriptive-word list applies when a name is filled, and settle the review's minor points.
+
+**Constraint:** human-side PR (RUN-002.D16), from the human's session's own worktree (RUN-023.D1), docs only.
+
+## DOC-035 — Confirmed reading
+
+- **DOC-035.D1: the list covers the visual fields' part of the fill, not the original name's part (R-SAN-12, R-NAME-14, C-36).** The human approved keeping ordinary descriptive words in names (DOC-034.D3). A word from the original file name can be someone's name, so it keeps the full check. (human's session, under the human's instruction to work independently)
+- **DOC-035.D2: wording.** R-SAN-10: the match is digits and separators, and the id around it may hold letters. A date still keeps a file out of the final check. R-NAME-2: separators count. R-SAN-3: the extension list is a fixed one. R-SAN-12 now follows R-SAN-11.
+- **DOC-035.D3: a listed word that is also a common surname needs a companion (R-SAN-12),** as the surname colours do. It narrows the list, so two such words side by side can't let a name through. (human's session)
+- **DOC-035.D4: the edges of DOC-034.D1 and D2, from the reviews of the code.** A value that spans an inner image extension isn't matched whole (accepted). A date counts only with separators throughout or as one run of 8, 12 or 14 digits, so a mixed form still blocks clearing. Up to two short digit groups may follow a full date and time, for milliseconds and counters; two groups shaped like a local phone number still block (SAN-013.4). Accepted: a last group of 3 or 6 digits doesn't block, and milliseconds followed by a 4-digit counter do. (lead, from the review of #393)
+- **DOC-035.D5: `{reference}` needs evidence (R-CAP-1).** More files can carry a title now (DOC-034.D2), so a guessed one matters more. Stricter only: a title may be left out, never added. (human's session)
+
+## DOC-035 — Plan
+
+Rule text in DESIGN.md, human-side; no code. The `privacy_v1` mentions are updated by CAP-006 when `privacy_v2` lands.
+
+## DOC-035 — Tasks
+
+- [x] DOC-035.1 — DESIGN.md: the fill and the word list, and the review's minor points · the human's session, from its own worktree · acceptance: `tests/unit/test_role_guard.py`
+
+## DOC-035 — Results
 
 - **Status:** in review.
 - **Privacy:** synthetic wording only; nothing about the human's images.
