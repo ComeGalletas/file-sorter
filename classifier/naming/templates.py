@@ -6,8 +6,11 @@ template, a token value or a name (privacy items 2 and 19).
 
 Grammar: literal text and fields `{name[:width]|filter|filter...}`. Filters are `title`,
 `max=N` and `or=<fallback>`, where the fallback is literal text or one `{token}`
-(NAME-001.D2). Only `seq` takes a `:width`. `max=N` cuts at the last word boundary within
-N characters (NAME-004.D1).
+(NAME-001.D2). Only `seq` takes a `:width`. `max=N` ends at a phrase end (NAME-011.1,
+DOC-034.D4): whole phrases, split at commas and semicolons, are kept while they fit in N; the
+phrase that crosses N is kept whole within 1.5 × N, else left out; a first phrase longer than
+1.5 × N is cut at a word boundary there (NAME-004.D1's cut). Leading separators and punctuation
+don't count (NAME-011.2).
 """
 
 from __future__ import annotations
@@ -324,9 +327,12 @@ def _cut(value: str, limit: int) -> str:
     A value of at most N characters is unchanged. Otherwise whole phrases (split at commas and
     semicolons) are kept while they fit in N; the phrase that crosses N is kept whole if the head
     stays within 1.5 × N (rounded down), else left out. If not even the first phrase fits within
-    1.5 × N, it is cut at the last word boundary within 1.5 × N (NAME-004.D1's cut). Trailing
-    separators and punctuation are dropped; the joining-word trim (R-NAME-9) runs later.
+    1.5 × N, it is cut at the last word boundary within 1.5 × N (NAME-004.D1's cut). Leading
+    separators and punctuation are dropped before anything is counted (NAME-011.2), and trailing
+    ones after the cut; the joining-word trim (R-NAME-9) runs later.
     """
+    while value and _is_boundary(value[0]):  # NAME-011.2: `normalize()` drops them anyway
+        value = value[1:]
     if len(value) <= limit:
         return value
     soft = limit * 3 // 2

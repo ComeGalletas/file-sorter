@@ -219,6 +219,56 @@ def test_loose_date_shapes_and_phones_beside_a_date_block(
     assert rows and any(rows)
 
 
+# --- SAN-013.4: two trailing groups shaped like a local number block (#397) -----------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2030-12-05_15-41-53-555-1234",  # 3-4
+        "2030-12-05_15-41-53.5555.1234",  # 4-4
+        "2030-12-05_15-41-53 555123 1234",  # 6-4
+        "2030-12-05_15-41-53-55512-34567",  # 5-5
+        "20301205201217-555-1234",  # after a compact date-time
+        "quib_5551234567_2030-12-05",  # a 10-digit number beside a date (the review's case)
+        # The accepted residual, fail closed: milliseconds and a 4-digit counter read as 3-4.
+        "2030-12-05_15-41-53-812-0001",
+    ],
+)
+def test_two_trailing_groups_like_a_local_number_block(
+    text: str, either: tuple[Rules, bool]
+) -> None:
+    _, found = sanitize_text(text, FILENAME, either[0])
+    rows = [r.blocks_clearing for r in found if r.rule_id == "phone"]
+    assert rows and any(rows)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["20301205201217_555_1234", "2030-12-05_15-41-53_5555_1234", "20301205201217_55512_34567"],
+)
+def test_underscore_separated_trailing_groups_block_too(tmp_path: Path, text: str) -> None:
+    # The example phone pattern doesn't cross `_`; one that does sees the date-time whole.
+    rules = write_rules(tmp_path, ZORP, SPANNING)
+    _, found = sanitize_text(text, FILENAME, rules)
+    assert [r.blocks_clearing for r in found] == [True]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "20301205201217_273_273298",  # a 6-digit last group: a counter
+        "2030-12-05_15-41-53-812_quib",  # milliseconds alone
+        "20301205201217_12_3456",  # 6 digits in all: shorter than a local number
+    ],
+)
+def test_trailing_groups_that_are_no_local_number_still_clear(
+    text: str, either: tuple[Rules, bool]
+) -> None:
+    _, found = sanitize_text(text, FILENAME, either[0])
+    assert not any(r.blocks_clearing for r in found if r.rule_id == "phone")
+
+
 def test_a_rule_spanning_an_inner_extension_is_not_matched_whole(tmp_path: Path) -> None:
     # DOC-034.D1, accepted: the extension piece is held out, so a value that runs across it
     # is no longer seen whole; each side is checked on its own.

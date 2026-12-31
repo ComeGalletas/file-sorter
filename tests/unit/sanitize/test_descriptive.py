@@ -89,7 +89,6 @@ def test_a_span_of_listed_words_is_descriptive(span: str) -> None:
         "hazel",
         "robin",
         "angel",  # SAN-014.1.3: a given name, taken off
-        "golden hair",  # a place, so not added
         "blue eyes2",  # a digit makes a word unlisted
         "elf's hat",  # so does an apostrophe
         "café",  # and a letter outside ASCII
@@ -141,6 +140,19 @@ def test_a_surname_colour_counts_beside_each_kind_of_companion(companion: str) -
         ("short bow", False),
         ("knight head", False),
         ("hooded knight", True),
+        # SAN-014.2: the review's words and `golden`, both ways
+        ("golden eyes", True),
+        ("teal dress", True),
+        ("duck costume", True),
+        ("bright smile", False),  # `smile` is not listed
+        ("bright eyes", True),
+        ("golden", False),
+        ("teal", False),
+        ("bright", False),
+        ("teal golden", False),
+        ("gold crown", False),  # a surname colour's companion is never surname-like
+        ("slate cape", False),
+        ("light blue cape", True),
     ],
 )
 def test_a_surname_like_word_needs_a_word_from_outside_its_group(span: str, kept: bool) -> None:
@@ -150,6 +162,8 @@ def test_a_surname_like_word_needs_a_word_from_outside_its_group(span: str, kept
 def test_the_surname_like_group_is_listed_and_never_a_companion() -> None:
     assert SURNAME_LIKE == {
         "long", "short", "fox", "foxes", "bird", "hood", "knight", "head", "bow", "lion",
+        "golden", "teal", "slate", "bunny", "bee", "tiger", "wing", "bright", "crown", "belt",
+        "horn", "duck", "light", "cape",
     }  # fmt: skip
     assert SURNAME_LIKE <= WORDS
     assert not (SURNAME_LIKE & COMPANIONS)
@@ -158,6 +172,11 @@ def test_the_surname_like_group_is_listed_and_never_a_companion() -> None:
 def test_angel_is_name_like_and_not_listed() -> None:
     assert "angel" in NAME_LIKE
     assert "angel" not in WORDS
+
+
+def test_golden_is_listed_now_and_no_longer_name_like() -> None:
+    # SAN-014.2: listed, surname-like; nothing new is name-like.
+    assert "golden" in WORDS and "golden" not in NAME_LIKE
 
 
 # --- sanitize_text and sanitize_visual -------------------------------------------------------
