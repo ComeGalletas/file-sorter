@@ -252,10 +252,12 @@ def test_a_fill_word_the_entity_rule_takes_is_reported_not_failed(
     names_file: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """DOC-032.D1: the entity model tags a colour word as a person, so the rows whose marker
+    """DOC-032.D1: the entity model tags a setting word as a person, so the rows whose marker
     it is lose it. The gate passes, and the report counts those losses as explained by a
-    recorded entity redaction, in fixed text that never prints the word."""
-    word = gate_5.COLORS[0]
+    recorded entity redaction, in fixed text that never prints the word. The word is one the
+    descriptive list doesn't hold: a listed word, such as gate 5's colours, would now be kept
+    (R-SAN-12, SAN-014.1)."""
+    word = gate_5.SETTINGS[0]
     assert run(rules_path, entity_data, names_file, also=[(word, "PERSON")]) == 0
     out = capsys.readouterr().out
     lines = [line for line in out.splitlines() if line.startswith(gate_5.REPORT_HEAD)]

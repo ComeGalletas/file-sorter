@@ -62,6 +62,10 @@ _FILE, _KEPT, _GENERATED, _FILL = "file", "kept", "generated", "fill"
 _FIXED = "fixed"  # the template's own text, for the joining-word trim only (`_segments`)
 _KIND = MappingProxyType({"reference": _KEPT, "seq": _GENERATED})
 
+# R-SAN-12 (SAN-014.1): the tokens drawn from the original file name, whose words never get the
+# descriptive-word list (`render_name`'s `sanitize_descriptive`).
+_ORIGINAL_TOKENS = frozenset({"original_sanitized", "ext"})
+
 MAX_TEMPLATE_LEN = 200  # DB-009.1's naming_templates.template column
 
 # R-NAME-1; NAME-001.D1 (descriptive) and NAME-001.D2 (the others). Only `category-seq`
@@ -120,6 +124,20 @@ class Template:
                 if part.ref.name == "seq":
                     return True
                 if any(isinstance(f.arg, Ref) and f.arg.name == "seq" for f in part.filters):
+                    return True
+        return False
+
+    @property
+    def reads_original(self) -> bool:
+        """True when a token from the original file name appears, as a field or an `or=`
+        fallback: `{original_sanitized}` or `{ext}` (R-SAN-12, SAN-014.1)."""
+        for part in self.parts:
+            if isinstance(part, Field):
+                if part.ref.name in _ORIGINAL_TOKENS:
+                    return True
+                if any(
+                    isinstance(f.arg, Ref) and f.arg.name in _ORIGINAL_TOKENS for f in part.filters
+                ):
                     return True
         return False
 
@@ -440,6 +458,7 @@ def _filled_stem(
     at: int,
     sanitize: Callable[[str], str],
     sanitize_generated: Callable[[str], str],
+    fill_word: Callable[[str], str] | None = None,
 ) -> str:
     """R-SAN-7 on a stem with the R-NAME-14 fill at `runs[at]` (NAME-009.D1 to D3).
 
@@ -450,11 +469,14 @@ def _filled_stem(
     a word it tags is replaced as usual and R-NAME-9 drops it (DOC-029.D2). The parts are joined
     with the template's separators, and the literal and regex rules run once over the whole
     stem, fill included, so a value assembled across the join still goes (NAME-009.D2).
+    `fill_word` checks each fill word in place of `sanitize` when given (R-SAN-12: the visual
+    words get the descriptive list, the original name's words don't; `render_name`).
     """
+    check = fill_word or sanitize
     head, fill, tail = runs[:at], runs[at][0], runs[at + 1 :]
     head_text = "".join(text for text, _ in head)
     base = _rechecked(head, sanitize, sanitize_generated) if normalize(head_text) else ""
-    words = [normalize(sanitize(word)) for word in fill.split("_") if word]
+    words = [normalize(check(word)) for word in fill.split("_") if word]
     lead = "_" if fill.startswith("_") or _ends_in_separator(head_text) else ""
     trail = "_" if fill.endswith("_") else ""
     joined = base + lead + "_".join(w for w in words if w) + trail
@@ -487,12 +509,21 @@ def _checked(
     drop: frozenset[str],
     once: frozenset[str],
     trim: Callable[[str], str] | None = None,
+    fill_word: Callable[[str], str] | None = None,
+    strict: Callable[[str], str] | None = None,
 ) -> str:
-    """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9."""
+    """Steps 2 to 3b of `render_name`: normalize, the R-SAN-7 re-check, then R-NAME-9.
+
+    `fill_word` checks the fill's words one by one (`_filled_stem`). Where the fill is joined
+    to the rest instead, the whole stem gets `strict` when given: no descriptive list for
+    text that may hold the original name's words (R-SAN-12).
+    """
     at = next((i for i, (_, kind) in enumerate(runs) if kind == _FILL), None)
     if at is not None and sanitize_generated is not None:
-        stem = _filled_stem(runs, at, sanitize, sanitize_generated)
+        stem = _filled_stem(runs, at, sanitize, sanitize_generated, fill_word)
     else:
+        if at is not None and strict is not None:
+            sanitize = strict
         # NAME-009.D1, Q1: with no deterministic rules to run over the joined stem, the one
         # sanitizer given sees the fill joined to the rest, as before; it fails closed.
         plain = [(text, _FILE if kind == _FILL else kind) for text, kind in runs]
@@ -527,7 +558,7 @@ def _original_head(original: str, ext: str, limit: int) -> str:
 
 def _fill_words(
     stem: str, tokens: Tokens, config: NamingConfig, excluded: frozenset[str]
-) -> list[str]:
+) -> tuple[list[str], frozenset[str]]:
     """R-NAME-14 steps 1 and 2: the words to append to a thin `stem`.
 
     The visual fields first, `clothing`, then `setting`, then `colors` (DOC-031.D1,
@@ -536,15 +567,21 @@ def _fill_words(
     the head of the original name (`_original_head`), minus the words held by then
     (NAME-008.D5). The count here is on text that has not been re-checked yet: `render_name`
     re-checks and counts again.
+
+    Also returns the words that came from the original name (R-SAN-12: they never get the
+    descriptive-word list). A word already added from a visual field is the field's.
     """
     held = {word for word in stem.split("_") if word}
     words: list[str] = []
+    original: set[str] = set()
 
-    def add(text: str) -> None:
+    def add(text: str, from_original: bool = False) -> None:
         for word in text.split("_"):
             if word and word not in held:
                 held.add(word)
                 words.append(word)
+                if from_original:
+                    original.add(word)
 
     def short() -> bool:
         return informative("_".join([stem, *words]), excluded) < config.min_informative_words
@@ -554,8 +591,9 @@ def _fill_words(
             break
         add(normalize(value))
     if short() and config.original_fallback_chars:
-        add(_original_head(tokens.original_sanitized, tokens.ext, config.original_fallback_chars))
-    return words
+        head = _original_head(tokens.original_sanitized, tokens.ext, config.original_fallback_chars)
+        add(head, from_original=True)
+    return words, frozenset(original)
 
 
 def _with_fill(runs: list[tuple[str, str]], words: list[str]) -> list[tuple[str, str]]:
@@ -642,6 +680,7 @@ def render_name(
     sanitize_generated: Callable[[str], str] | None = None,
     placeholder_words: frozenset[str] = frozenset(),
     fill: bool = False,
+    sanitize_descriptive: Callable[[str], str] | None = None,
 ) -> Rendered:
     """The normalized stem: prefix and cap applied, before collisions (NAME-001.2).
 
@@ -672,10 +711,19 @@ def render_name(
     4. an empty stem falls back to `short_hash` (NAME-001.D4);
     5. adult rows get `nsfw_prefix` (R-NAME-8; `""` disables it);
     6. cap at `max_len`, prefix included, keeping the head (NAME-001.D5).
+
+    `sanitize_descriptive` (R-SAN-12, SAN-014.1) is `sanitize` with the descriptive-word list:
+    a span of ordinary descriptive words stays. It checks the caption-derived text and the
+    fill's visual words. **Never a word from the original file name:** a fill word from the
+    original name's head gets `sanitize`, and so does the whole file-derived block of a
+    template that reads `{original_sanitized}` or `{ext}`, because its words can't be told
+    apart there (the stricter side). Without it, `sanitize` checks everything.
     """
     parsed = template if isinstance(template, Template) else parse(template)
     runs = _runs(parsed, tokens)
-    sanitize = _cached(sanitize)  # NAME-009.D1, Q2: this call only, never across rows
+    strict = _cached(sanitize)  # NAME-009.D1, Q2: this call only, never across rows
+    listed = strict if sanitize_descriptive is None else _cached(sanitize_descriptive)
+    sanitize = strict if parsed.reads_original else listed
     once = config.folded_generic_words()
     joining = config.folded_joining_words()
     segments = _segments(parsed, tokens)
@@ -690,10 +738,23 @@ def render_name(
     if fill and least:
         excluded = _excluded(config, placeholder_words)
         if informative(stem, excluded) < least:
-            words = _fill_words(stem, tokens, config, excluded)
+            words, original = _fill_words(stem, tokens, config, excluded)
             if words:
+
+                def fill_word(word: str) -> str:  # R-SAN-12: the original name's words: no list
+                    return (strict if word in original else listed)(word)
+
                 runs = _with_fill(runs, words)
-                stem = _checked(runs, sanitize, sanitize_generated, placeholder_words, once, edges)
+                stem = _checked(
+                    runs,
+                    sanitize,
+                    sanitize_generated,
+                    placeholder_words,
+                    once,
+                    edges,
+                    fill_word,
+                    strict if original else None,
+                )
             thin = informative(stem, excluded) < least
     if not stem:
         stem = normalize(tokens.short_hash)  # NAME-001.D4
