@@ -21,7 +21,13 @@ import pytest
 
 from classifier.config import load_config
 from classifier.models.ollama import OllamaClient, OllamaError
-from classifier.models.privacy import PrivacyAnswer, RealFace, check_privacy, check_privacy_batch
+from classifier.models.privacy import (
+    PRIVACY_PROMPT,
+    PrivacyAnswer,
+    RealFace,
+    check_privacy,
+    check_privacy_batch,
+)
 from classifier.models.vlm_classify import VlmUnanswered, rate_nsfw
 from tests.unit.models.vlm_scenario import SCENARIO_LABELS, open_scenario_image
 
@@ -35,7 +41,7 @@ def assert_answered(answer: PrivacyAnswer) -> None:
     # A fail-safe answer here means the call failed: name the prerequisites.
     assert not answer.failed_safe, f"the privacy call failed ({answer.causes}); {PREREQS}"
     assert isinstance(answer.real_face, RealFace) and isinstance(answer.personal_data, bool)
-    assert answer.prompt_version == "privacy_v1"
+    assert answer.prompt_version == PRIVACY_PROMPT
 
 
 @pytest.mark.parametrize("label", SCENARIO_LABELS)

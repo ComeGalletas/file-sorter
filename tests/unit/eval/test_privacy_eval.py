@@ -19,7 +19,7 @@ from classifier.models.privacy import PrivacyAnswer, RealFace  # noqa: E402
 PLANT = "Qorvexian plorvat observation"
 
 
-def answer(face: RealFace, personal: bool, version: str = "privacy_v1") -> PrivacyAnswer:
+def answer(face: RealFace, personal: bool, version: str = pe.PRIVACY_PROMPT) -> PrivacyAnswer:
     return PrivacyAnswer(face, personal, version)
 
 

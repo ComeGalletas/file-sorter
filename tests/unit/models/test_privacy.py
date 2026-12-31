@@ -89,7 +89,7 @@ def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 
 def test_the_prompt_front_matter() -> None:
     prompt = load_prompt(PRIVACY_PROMPT)
-    assert prompt.version == "privacy_v1"
+    assert prompt.version == "privacy_v2"
     assert prompt.temperature == 0  # R-SAN-10
     assert prompt.num_ctx == 4096 and prompt.options["num_ctx"] == 4096  # R-MOD-1
     assert prompt.retry_options["temperature"] > 0
@@ -111,9 +111,9 @@ def test_the_prompt_pins_the_same_num_ctx_as_every_prompt_file() -> None:
         num_ctx = load_prompt(path.stem).num_ctx
         if num_ctx is not None:
             others[path.name] = num_ctx
-    assert {"classify_v1.md", "nsfw_level_v1.md", "privacy_v1.md"} <= set(others)
+    assert {"classify_v1.md", "nsfw_level_v1.md", "privacy_v2.md"} <= set(others)
     differs = sorted(name for name, value in others.items() if value != mine)
-    assert not differs, f"num_ctx differs from privacy_v1's {mine} in: {differs}"
+    assert not differs, f"num_ctx differs from privacy_v2's {mine} in: {differs}"
 
 
 def test_the_prompt_keeps_the_nsfw_calls_keep_alive() -> None:
@@ -206,7 +206,7 @@ def test_v2_has_a_local_example_file() -> None:
 def test_an_answer_is_parsed(face: str, personal: bool) -> None:
     client, _ = scripted(reply(real_face=face, personal_data=personal))
     answer = check_privacy(client, MODEL, picture())
-    assert answer == PrivacyAnswer(RealFace(face), personal, "privacy_v1")
+    assert answer == PrivacyAnswer(RealFace(face), personal, "privacy_v2")
     assert not answer.failed_safe
 
 
@@ -275,7 +275,7 @@ def test_two_failures_give_the_fail_safe_and_never_raise(
     # R-SAN-10: identifiable; R-NAME-11: personal data true; the codes say why.
     assert (answer.real_face, answer.personal_data) == (RealFace.IDENTIFIABLE, True)
     assert answer.causes == causes and answer.failed_safe
-    assert answer.prompt_version == "privacy_v1"
+    assert answer.prompt_version == "privacy_v2"
     assert len(seen) == 2
 
 
@@ -326,10 +326,10 @@ def test_a_local_replacement_joins_the_version(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(privacy_module, "load_effective_prompt", replaced)
     client, seen = scripted(reply(), reply(real_face="maybe"), reply(real_face="maybe"))
-    assert check_privacy(client, MODEL, picture()).prompt_version == "privacy_v1+0123abcd"
+    assert check_privacy(client, MODEL, picture()).prompt_version == "privacy_v2+0123abcd"
     assert seen[0]["system"] == "Qorvex placeholder."
     failed = check_privacy(client, MODEL, picture())  # R-CAP-3: the fail-safe keeps the version
-    assert failed.failed_safe and failed.prompt_version == "privacy_v1+0123abcd"
+    assert failed.failed_safe and failed.prompt_version == "privacy_v2+0123abcd"
 
 
 # --- the per-stage batch (R-PIPE-1, R-MOD-1) -----------------------------------------------
@@ -380,5 +380,20 @@ def test_the_recorded_privacy_scenario_replays(
     model = load_config().models.vlm_safe
     with OllamaClient(HOST, transport=ollama_transport("models")) as client:
         answer = check_privacy(client, model, open_scenario_image(label))
+    assert not answer.failed_safe
+    assert answer.real_face is RealFace.NONE and answer.prompt_version == "privacy_v2"
+
+
+@pytest.mark.parametrize("label", SCENARIO_LABELS)
+def test_v1_regression_replay_of_the_recorded_privacy_scenario(
+    label: str, ollama_transport: Callable[[str], httpx.BaseTransport]
+) -> None:
+    # A v1 regression replay, not a behaviour the classify node uses: it checks with v2.
+    # CAP-006.1 keeps privacy_v1 loadable and traceable (R-CAP-3); this replays its committed
+    # recordings (SAN-010.1.3) so the v1 text stays pinned and none is orphaned.
+    model = load_config().models.vlm_safe
+    prompt = load_prompt("privacy_v1")
+    with OllamaClient(HOST, transport=ollama_transport("models")) as client:
+        answer = check_privacy(client, model, open_scenario_image(label), prompt=prompt)
     assert not answer.failed_safe
     assert answer.real_face is RealFace.NONE and answer.prompt_version == "privacy_v1"
