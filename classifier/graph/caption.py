@@ -161,7 +161,8 @@ def sanitize_caption(
     redactions: list[Redaction] = []
 
     def clean(text: str, field_name: str, with_entity: EntityFn | None = entity) -> str:
-        done, found = sanitize_text(text, field_name, rules, with_entity)
+        # R-SAN-12: a span of ordinary descriptive words is kept in every caption field
+        done, found = sanitize_text(text, field_name, rules, with_entity, descriptive=True)
         redactions.extend(found)
         return done.strip()
 
@@ -175,7 +176,7 @@ def sanitize_caption(
         # fields keep the single check.
         if text is None:
             return None
-        done, found = sanitize_visual(text, field_name, rules, entity)
+        done, found = sanitize_visual(text, field_name, rules, entity, descriptive=True)
         redactions.extend(found)
         return done.strip()  # lead on #353: "" stays ""
 
