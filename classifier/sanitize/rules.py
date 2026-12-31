@@ -563,13 +563,50 @@ def sanitize_visual(
     return marked[0], redactions
 
 
+def _is_extension(piece: str) -> bool:
+    return f".{piece.lower()}" in IMAGE_EXTENSIONS
+
+
+def sanitize_stem(
+    stem: str, rules: Rules, entity: EntityFn | None = None
+) -> tuple[str, list[Redaction]]:
+    """`sanitize_text` for a file stem, with every image-extension piece held out (R-SAN-3).
+
+    SAN-013.1 (DOC-034.D1): a `.`-separated piece that is exactly an image extension
+    (`IMAGE_EXTENSIONS`, any case) never reaches the rules wherever it stands, because a short
+    literal value can match inside it. Each run of other pieces between them is redacted on its
+    own, its dots kept, and the pieces are put back in place, so the stem reads the same apart
+    from the redactions. Any other dotted piece is part of the name: fail closed (P-2).
+    """
+    parts: list[str] = []
+    run: list[str] = []
+    redactions: list[Redaction] = []
+
+    def flush() -> None:
+        if run:
+            clean, found = sanitize_text(".".join(run), FILENAME, rules, entity)
+            parts.append(clean)
+            redactions.extend(found)
+            run.clear()
+
+    for piece in stem.split("."):
+        if _is_extension(piece):
+            flush()
+            parts.append(piece)
+        else:
+            run.append(piece)
+    flush()
+    return ".".join(parts), redactions
+
+
 def sanitize_name(
     relative_path: str | PurePosixPath, rules: Rules, entity: EntityFn | None = None
 ) -> SanitizedName:
     """Redact a source-relative path: each folder segment and the file stem (SAN-001.D1).
 
-    An image extension is split off first and never reaches the rules. Any other dotted
-    tail (`first.last`) is part of the name and is redacted with it: fail closed (P-2).
+    An image extension is split off first and never reaches the rules, nor does an image
+    extension inside the stem (`sanitize_stem`, SAN-013.1). Any other dotted tail
+    (`first.last`) is part of the name and is redacted with it: fail closed (P-2).
     """
     path = PurePosixPath(relative_path)
     if path.is_absolute() or not path.name or ".." in path.parts:
@@ -584,6 +621,6 @@ def sanitize_name(
         clean, found = sanitize_text(segment, PATH_SEGMENT, rules, entity)
         segments.append(clean)
         redactions.extend(found)
-    stem, found = sanitize_text(stem, FILENAME, rules, entity)
+    stem, found = sanitize_stem(stem, rules, entity)
     redactions.extend(found)
     return SanitizedName(stem, suffix, tuple(segments), tuple(redactions))
