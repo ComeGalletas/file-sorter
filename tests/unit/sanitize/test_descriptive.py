@@ -16,6 +16,7 @@ from classifier.sanitize.descriptive import (
     COMPANIONS,
     NAME_LIKE,
     SURNAME_COLOURS,
+    SURNAME_LIKE,
     WORDS,
     is_descriptive,
 )
@@ -67,7 +68,8 @@ def tagging(*spans: str):  # noqa: ANN201 - an EntityFn
         "elf girl",
         "pointy ears",
         "poncho",
-        "angel",
+        "chibi girl",  # SAN-014.1.3: a figure style
+        "striped bowtie",
         "long-haired witch",
     ],
 )
@@ -86,6 +88,8 @@ def test_a_span_of_listed_words_is_descriptive(span: str) -> None:
         "amber eyes",
         "hazel",
         "robin",
+        "angel",  # SAN-014.1.3: a given name, taken off
+        "golden hair",  # a place, so not added
         "blue eyes2",  # a digit makes a word unlisted
         "elf's hat",  # so does an apostrophe
         "café",  # and a letter outside ASCII
@@ -112,11 +116,48 @@ def test_every_listed_word_is_plain_lowercase_ascii() -> None:
         assert re.fullmatch(r"[a-z]+", word), word
 
 
-@pytest.mark.parametrize("companion", ["hair", "eyes", "ears", "tail", "dress", "fox"])
+@pytest.mark.parametrize("companion", ["hair", "eyes", "ears", "tail", "dress", "cat"])
 def test_a_surname_colour_counts_beside_each_kind_of_companion(companion: str) -> None:
     assert companion in COMPANIONS
     assert is_descriptive(f"gold {companion}")
     assert not is_descriptive("gold")
+
+
+@pytest.mark.parametrize(
+    ("span", "kept"),
+    [
+        # SAN-014.1.3, the human's examples, both ways
+        ("long hair", True),
+        ("fox-eared", True),
+        ("red bow", True),
+        ("long", False),
+        ("fox", False),
+        ("brown long", False),
+        # a surname colour's companion comes from outside the surname-like group
+        ("white fox", False),
+        ("white bow", False),
+        ("white cat", True),
+        # two surname-like words don't vouch for each other
+        ("short bow", False),
+        ("knight head", False),
+        ("hooded knight", True),
+    ],
+)
+def test_a_surname_like_word_needs_a_word_from_outside_its_group(span: str, kept: bool) -> None:
+    assert is_descriptive(span) is kept
+
+
+def test_the_surname_like_group_is_listed_and_never_a_companion() -> None:
+    assert SURNAME_LIKE == {
+        "long", "short", "fox", "foxes", "bird", "hood", "knight", "head", "bow", "lion",
+    }  # fmt: skip
+    assert SURNAME_LIKE <= WORDS
+    assert not (SURNAME_LIKE & COMPANIONS)
+
+
+def test_angel_is_name_like_and_not_listed() -> None:
+    assert "angel" in NAME_LIKE
+    assert "angel" not in WORDS
 
 
 # --- sanitize_text and sanitize_visual -------------------------------------------------------
