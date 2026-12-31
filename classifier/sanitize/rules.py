@@ -525,11 +525,19 @@ def _is_kept(span: str, kept: frozenset[str]) -> bool:
     return bool(kept) and normalize(span) in kept and _folds_whole(span)
 
 
+def _too_short(span: str) -> bool:
+    """SAN-015.1 (#404): fewer than 2 letters or digits can't carry a name. Such a span is
+    ignored, since replacing it hits that character inside other words (`hat coat` with `a`)."""
+    return sum(char.isalnum() for char in span) < 2
+
+
 def _spares(span: str, kept: frozenset[str], descriptive: bool) -> bool:
-    """A span the entity rule leaves alone: on the keep list (R-SAN-9), or, where the caller
-    asks for it (caption fields and the rendered name, never the file name or path), made only
-    of ordinary descriptive words (R-SAN-12, DOC-034.D3)."""
-    return _is_kept(span, kept) or (descriptive and is_descriptive(span))
+    """A span the entity rule leaves alone: one with fewer than 2 letters or digits
+    (SAN-015.1), one on the keep list (R-SAN-9), or, where the caller asks for it (caption
+    fields and the rendered name, never the file name or path), one made only of ordinary
+    descriptive words (R-SAN-12, DOC-034.D3). Any other span is replaced wherever the text
+    holds it, inside a longer word too (#404: a name can be joined into one)."""
+    return _too_short(span) or _is_kept(span, kept) or (descriptive and is_descriptive(span))
 
 
 def _apply_entities(
