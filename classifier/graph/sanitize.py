@@ -94,8 +94,8 @@ select source_hash, short_hash, source_path, ext
 # SAN-001.D18: the log describes the current working copy, so a retry replaces the rows.
 _CLEAR_LOG = "delete from sanitize_log where source_hash = %s"
 _INSERT_LOG = """
-insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value)
-values (%s, %s, %s, %s, %s)
+insert into sanitize_log (source_hash, rule_id, field, before_hash, after_value, blocks_clearing)
+values (%s, %s, %s, %s, %s, %s)
 """
 _SANITIZED = """
 update files
@@ -319,7 +319,14 @@ def _sanitize_one(
                     cursor.executemany(
                         _INSERT_LOG,
                         [
-                            (row.source_hash, r.rule_id, r.field, r.before_hash, r.after_value)
+                            (
+                                row.source_hash,
+                                r.rule_id,
+                                r.field,
+                                r.before_hash,
+                                r.after_value,
+                                r.blocks_clearing,  # SAN-013.2
+                            )
                             for r in redactions
                         ],
                     )

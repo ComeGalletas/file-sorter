@@ -57,12 +57,12 @@ from classifier.models.vlm_classify import VlmImageError, VlmUnanswered
 from classifier.sanitize.clearing import cleared, load_facts
 from classifier.sanitize.entity import EntityUnavailableError, entity_detector
 from classifier.sanitize.rules import (
-    FILENAME,
     EntityFn,
     EntityRule,
     Redaction,
     Rules,
     load_rules,
+    sanitize_stem,
     sanitize_text,
     sanitize_visual,
 )
@@ -286,19 +286,23 @@ def name_hint(source_path: str, rules: Rules) -> str | None:
     """A cleared file's original stem, for the local caption model only (P-2's one exception).
 
     The stem is split from an image extension as `sanitize_name` does it (any other dotted tail
-    stays, fail closed). Only the `literal` and `regex` rules run. If they change it at all, a
-    deterministic rule matches the name, so the file must not count as cleared (R-SAN-10): None
-    is returned, and the redactions are dropped, never logged (CAP-005.D8). None as well for an
-    empty stem. The caller keeps the result in a local for one call and nowhere else.
+    stays, fail closed), and an image extension inside it stays out of the rules
+    (`sanitize_stem`, SAN-013.1). Only the `literal` and `regex` rules run. If one of their
+    redactions blocks the clearing, a deterministic rule matches the name, so the file must not
+    count as cleared (R-SAN-10): None is returned, and the redactions are dropped, never logged
+    (CAP-005.D8). A regex match that is plainly a date or an id doesn't block (SAN-013.2,
+    DOC-034.D2): the stem is returned with its placeholder, never the matched text. None as
+    well for an empty stem. The caller keeps the result in a local for one call and
+    nowhere else.
     """
     path = PurePosixPath(source_path)
     stem = path.stem if path.suffix.lower() in IMAGE_EXTENSIONS else path.name
     if not stem.strip():
         return None
-    done, found = sanitize_text(stem, FILENAME, rules, None)
-    if found or done != stem:
+    done, found = sanitize_stem(stem, rules, None)
+    if any(r.blocks_clearing for r in found) or (not found and done != stem):
         return None
-    return stem
+    return done
 
 
 def _caption_one(
