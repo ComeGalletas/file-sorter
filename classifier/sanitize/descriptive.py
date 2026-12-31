@@ -26,7 +26,7 @@ COLOURS = frozenset(
         "red", "blue", "yellow", "purple", "pink", "teal", "cyan", "magenta", "beige", "navy",
         "maroon", "turquoise", "cream", "ochre", "slate", "crimson", "pastel", "dark",
         "light", "pale", "bright", "blonde", "blond", "brunette", "colorful", "colourful",
-        "multicolored", "multicoloured", "silvery", "reddish", "pinkish", "bluish",
+        "multicolored", "multicoloured", "silvery", "reddish", "pinkish", "bluish", "golden",
     }
 )  # fmt: skip
 # R-SAN-12: colours that are also common surnames; kept only beside a COMPANIONS word.
@@ -58,6 +58,7 @@ CLOTHING = frozenset(
         "veil", "crown", "helmet", "mask", "bikini", "swimsuit", "collar", "belt", "sleeves",
         "sleeveless", "overalls", "glasses", "blouse", "corset", "leggings", "necklace",
         "headband", "headphones", "eyepatch", "blindfold", "bowtie", "goggles", "sash",
+        "costume",
     }
 )  # fmt: skip
 # Words that say how something looks (SAN-014.1.3): listed, and they let a surname-like word
@@ -88,10 +89,15 @@ FIGURES = frozenset(
 )  # fmt: skip
 
 # SAN-014.1.3: listed words that are also common surnames. Each stays in its own set above, and
-# counts only beside a word that is neither one of these nor a surname colour.
+# counts only beside a word that is neither one of these nor a surname colour. SAN-014.2 adds the
+# words PR #395's review raised, and `golden`.
 SURNAME_LIKE = frozenset(
-    {"long", "short", "fox", "foxes", "bird", "hood", "knight", "head", "bow", "lion"}
-)
+    {
+        "long", "short", "fox", "foxes", "bird", "hood", "knight", "head", "bow", "lion",
+        "golden", "teal", "slate", "bunny", "bee", "tiger", "wing", "bright", "crown", "belt",
+        "horn", "duck", "light", "cape",
+    }
+)  # fmt: skip
 
 # Hair, eyes and ears are body words for the surname-colour rule; a surname-like word is never
 # a surname colour's companion.
@@ -104,7 +110,7 @@ NAME_LIKE = frozenset(
         "rose", "amber", "violet", "hazel", "ruby", "jade", "olive", "scarlet", "iris", "lily",
         "robin", "ginger", "indigo", "lavender", "auburn", "orange", "jersey", "raven", "fawn",
         "wolf", "bear", "prince", "king", "queen", "bob", "wren", "jay", "lark", "mohawk", "tan",
-        "angel", "golden",
+        "angel",
     }
 )  # fmt: skip
 

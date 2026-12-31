@@ -288,9 +288,16 @@ def test_descriptive_caps_one_long_word_at_60() -> None:
             "plimmer_krandle_quorb_vexwood",
             id="no-punct-past-1.5n",
         ),
+        # NAME-011.2: a leading comma doesn't count, so `vexwood` fits within 1.5N (29 of 30).
         pytest.param(
-            ", plimmer krandle quorb vexwood thex", "plimmer_krandle_quorb", id="leading-comma"
+            ", plimmer krandle quorb vexwood thex",
+            "plimmer_krandle_quorb_vexwood",
+            id="leading-comma",
         ),
+        pytest.param(
+            " ;, plimmer, krandle quorb vexwood", "plimmer_krandle_quorb_vexwood", id="leading-run"
+        ),
+        pytest.param(", plimmer krandle", "plimmer_krandle", id="leading-comma-then-fits"),
     ],
 )
 def test_max_ends_at_a_phrase(detail: str, kept: str) -> None:
@@ -316,7 +323,8 @@ def test_descriptive_keeps_whole_phrases() -> None:
         pytest.param("plimmer", 40, "plimmer", id="short-unchanged"),
         pytest.param("plimmer -- krandle quorb", 8, "plimmer", id="trailing-separators-dropped"),
         pytest.param("plimmerkrandlequorb", 6, "plimmerkr", id="first-word-longer-than-1.5n"),
-        pytest.param("  plimmerkrandle", 4, "plim", id="only-leading-boundary"),
+        # NAME-011.2: the leading spaces don't count, so the cut is at 1.5N of the word itself.
+        pytest.param("  plimmerkrandle", 4, "plimme", id="only-leading-boundary"),
         pytest.param("zhýndél vorp", 6, "zhyndel", id="accented-letters-are-not-boundaries"),
         pytest.param("plimmér vorp", 6, "plimmer", id="combining-mark-not-boundary"),
         pytest.param("qor漢vex plim", 6, "qorvex", id="folded-away-letter-not-boundary"),

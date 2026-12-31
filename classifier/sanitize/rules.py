@@ -383,10 +383,12 @@ _PLAIN = re.compile(r"[0-9\s._:-]*[0-9][0-9\s._:-]*")  # only digits and separat
 # or compact (4 or 6 digits). A whole token of 12 or 14 digits is a compact date and time.
 # Only a full date-time with seconds may carry up to two trailing groups (milliseconds or a
 # counter). Fixed widths and required separators, so no group can borrow another's digits.
+# SAN-013.4 (#397): two trailing groups that read as a local phone number block
+# (`_local_number`).
 _SEP = r"[-._ ]"
 _BEFORE_TIME = r"[-._ T]"
 _TIME_SEP = r"[-._: ]"
-_TRAILING = r"(?:[-._ ][0-9]{1,6}){0,2}"
+_TRAILING = r"(?:[-._ ](?P<t1>[0-9]{1,6})(?:[-._ ](?P<t2>[0-9]{1,6}))?)?"
 _DATES = (  # (pattern, year last: month and day are tried in both orders)
     (rf"(?P<y>[0-9]{{4}}){_SEP}(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}})", False),
     (rf"(?P<m>[0-9]{{1,2}}){_SEP}(?P<d>[0-9]{{1,2}}){_SEP}(?P<y>[0-9]{{4}})", True),
@@ -432,9 +434,20 @@ def _is_time(match: re.Match[str]) -> bool:
     return int(found["hh"]) < 24 and int(found["mi"]) < 60 and int(found.get("ss") or 0) < 60
 
 
+def _local_number(match: re.Match[str]) -> bool:
+    """SAN-013.4 (#397): two trailing groups shaped like a local phone number: a last group of
+    4 or 5 digits and at least 7 digits in all (3-4, 4-4, 6-4, 5-5, any separator). Milliseconds
+    alone, or a counter such as `273_273298` (a 6-digit last group), aren't one."""
+    found = match.groupdict()
+    first, last = found.get("t1"), found.get("t2")
+    if first is None or last is None:
+        return False
+    return len(last) in (4, 5) and len(first) + len(last) >= 7
+
+
 def _is_date_time(text: str) -> bool:
     for pattern, year_last in _DATE_TIMES:
-        if (m := pattern.fullmatch(text)) and _is_time(m):
+        if (m := pattern.fullmatch(text)) and _is_time(m) and not _local_number(m):
             y, a, b = int(m["y"]), int(m["m"]), int(m["d"])
             if _is_date(y, a, b) or (year_last and _is_date(y, b, a)):
                 return True
