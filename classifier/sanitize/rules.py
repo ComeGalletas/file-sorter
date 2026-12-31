@@ -29,6 +29,7 @@ from pydantic import (
 
 from classifier.graph.ingest_files import IMAGE_EXTENSIONS
 from classifier.naming.templates import normalize  # R-NAME-5: the keep list's fold, SAN-008.D1
+from classifier.sanitize.descriptive import is_descriptive  # R-SAN-12
 
 LOG_KEY_ENV = "SANITIZE_LOG_KEY"
 
@@ -488,8 +489,20 @@ def _is_kept(span: str, kept: frozenset[str]) -> bool:
     return bool(kept) and normalize(span) in kept and _folds_whole(span)
 
 
+def _spares(span: str, kept: frozenset[str], descriptive: bool) -> bool:
+    """A span the entity rule leaves alone: on the keep list (R-SAN-9), or, where the caller
+    asks for it (caption fields and the rendered name, never the file name or path), made only
+    of ordinary descriptive words (R-SAN-12, DOC-034.D3)."""
+    return _is_kept(span, kept) or (descriptive and is_descriptive(span))
+
+
 def _apply_entities(
-    text: str, field: str, rules: Rules, entity: EntityFn, out: list[Redaction]
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn,
+    out: list[Redaction],
+    descriptive: bool = False,
 ) -> str:
     for rule in rules.of_type(EntityRule):
         kept = rule.kept()
@@ -500,7 +513,10 @@ def _apply_entities(
         spans = {
             (span, label)
             for span, label in entity(text, list(rule.labels))
-            if span and label in rule.labels and span in text and not _is_kept(span, kept)
+            if span
+            and label in rule.labels
+            and span in text
+            and not _spares(span, kept, descriptive)
         }
         for span, label in sorted(spans, key=lambda pair: len(pair[0]), reverse=True):
             after = rule.replace.format(label=label)
@@ -514,16 +530,25 @@ def _apply_entities(
 
 
 def sanitize_text(
-    text: str, field: str, rules: Rules, entity: EntityFn | None = None
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn | None = None,
+    *,
+    descriptive: bool = False,
 ) -> tuple[str, list[Redaction]]:
     """Redact `text`: literal, then regex, then entity when given (R-SAN-4, SAN-001.D1).
+
+    `descriptive` (R-SAN-12): an entity span made only of ordinary descriptive words is kept.
+    Only the caption's fields and the rendered name ask for it; the original file name and
+    path never do (`sanitize_name`). The literal and regex rules run over every word either way.
 
     Returns the redacted text and one `Redaction` per replaced match.
     """
     redactions: list[Redaction] = []
     text, _ = _deterministic(text, field, rules, redactions)
     if entity is not None:
-        text = _apply_entities(text, field, rules, entity, redactions)
+        text = _apply_entities(text, field, rules, entity, redactions, descriptive)
     return text, redactions
 
 
@@ -556,14 +581,17 @@ def _unmarked_view(text: str, mask: list[bool]) -> tuple[str, list[int]]:
     return "".join(view), where
 
 
-def _found(entity: EntityFn, text: str, rule: EntityRule) -> set[tuple[str, str]]:
+def _found(
+    entity: EntityFn, text: str, rule: EntityRule, descriptive: bool = False
+) -> set[tuple[str, str]]:
     """The model's spans in `text` for `rule`, filtered as `_apply_entities` does: the rule's
-    labels, a span the text holds, and the keep list (R-SAN-9, SAN-008.D4)."""
+    labels, a span the text holds, the keep list (R-SAN-9, SAN-008.D4) and, when asked, the
+    descriptive words (R-SAN-12)."""
     kept = rule.kept()
     return {
         (span, label)
         for span, label in entity(text, list(rule.labels))
-        if span and label in rule.labels and span in text and not _is_kept(span, kept)
+        if span and label in rule.labels and span in text and not _spares(span, kept, descriptive)
     }
 
 
@@ -588,13 +616,14 @@ def _visual_entity_rule(
     rule: EntityRule,
     entity: EntityFn,
     out: list[Redaction],
+    descriptive: bool = False,
 ) -> _Marked:
-    """DOC-030.D1 steps 2 and 3 for one entity rule (SAN-011.D1)."""
+    """DOC-030.D1 steps 2 and 3 for one entity rule (SAN-011.D1); R-SAN-12 filters both calls."""
     text, mask = marked
     view, where = _unmarked_view(text, mask)
     if not view.strip():
         return marked  # nothing but placeholders: nothing to send
-    first = _occurrences(view, _found(entity, view, rule))
+    first = _occurrences(view, _found(entity, view, rule, descriptive))
     words = [(m.start(), m.end()) for m in _WORD.finditer(view)]
     hit = [w for w in words if any(s < w[1] and w[0] < e for s, e, _, _ in first)]
     edits: list[tuple[int, int, str, str]] = []  # view positions, span, label
@@ -605,7 +634,7 @@ def _visual_entity_rule(
         for start, end in hit:
             word = view[start:end]
             if word not in alone:
-                alone[word] = _occurrences(word, _found(entity, word, rule))
+                alone[word] = _occurrences(word, _found(entity, word, rule, descriptive))
             edits.extend((start + s, start + e, span, label) for s, e, span, label in alone[word])
     for start, end, span, label in sorted(edits, reverse=True):
         after = rule.replace.format(label=label)
@@ -617,7 +646,12 @@ def _visual_entity_rule(
 
 
 def sanitize_visual(
-    text: str, field: str, rules: Rules, entity: EntityFn | None = None
+    text: str,
+    field: str,
+    rules: Rules,
+    entity: EntityFn | None = None,
+    *,
+    descriptive: bool = False,
 ) -> tuple[str, list[Redaction]]:
     """`sanitize_text` for a caption's visual field: whole field, then words (DOC-030.D1).
 
@@ -631,14 +665,17 @@ def sanitize_visual(
 
     The keep list (R-SAN-9) filters both calls; a failed call raises, so nothing is returned
     half-checked (fail closed); the redactions hold only the final replacements. Accepted
-    gap (DOC-030.D2): a multi-word name with no word flagged alone stays. Without `entity`,
-    this is `sanitize_text`.
+    gap (DOC-030.D2): a multi-word name with no word flagged alone stays. `descriptive` is
+    `sanitize_text`'s (R-SAN-12), applied to both calls. Without `entity`, this is
+    `sanitize_text`.
     """
     redactions: list[Redaction] = []
     marked = _deterministic(text, field, rules, redactions)
     if entity is not None:
         for rule in rules.of_type(EntityRule):
-            marked = _visual_entity_rule(marked, field, rules, rule, entity, redactions)
+            marked = _visual_entity_rule(
+                marked, field, rules, rule, entity, redactions, descriptive
+            )
     return marked[0], redactions
 
 

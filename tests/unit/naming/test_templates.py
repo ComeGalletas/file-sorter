@@ -1305,3 +1305,65 @@ def test_a_protected_piece_the_rules_rewrote_turns_the_trim_off() -> None:
     assert split("{subject}_{reference}", row, Recorder(), Recorder()) == "zorp_quib"
     rewrite = Recorder({"quib": "glim"})
     assert split("{subject}_{reference}", row, Recorder(), rewrite) == "of_zorp_glim"
+
+
+# --- SAN-014.1: the descriptive-word list by word source (R-SAN-12, the human's refinement) --
+
+
+def described(template: str, **row: object) -> tuple[Rendered, Recorder, Recorder]:
+    """`render_name` with the two checkers apart: `strict` (no list) and `listed` (the list)."""
+    strict, listed = Recorder({"poncho": "[PERSON]"}), Recorder()
+    row.setdefault("original_sanitized", "")
+    out = render_name(
+        template,
+        tokens(**row),
+        config=naming(),
+        sanitize=strict,
+        sanitize_generated=keep,
+        placeholder_words=PLACEHOLDERS,
+        fill=True,
+        sanitize_descriptive=listed,
+    )
+    return out, strict, listed
+
+
+def test_caption_text_and_the_visual_fill_get_the_list() -> None:
+    out, strict, listed = described("{subject}", subject="zorp", clothing="poncho", setting="attic")
+    assert out == Rendered("zorp_poncho_attic", thin=False)
+    assert strict.seen == []
+    assert listed.seen == ["zorp", "poncho", "attic"]
+
+
+def test_a_fill_word_from_the_original_name_never_gets_the_list() -> None:
+    out, strict, listed = described(
+        "{subject}", subject="zorp", clothing="hat", original_sanitized="poncho"
+    )
+    assert out == Rendered("zorp_hat", thin=True)  # the original's word is replaced and dropped
+    assert strict.seen == ["poncho"]
+    assert listed.seen == ["zorp", "hat"]
+
+
+def test_a_template_reading_the_original_name_is_checked_without_the_list() -> None:
+    # The stricter side: the block mixes caption and original-name words, so none gets the list.
+    out, strict, listed = described(
+        "{subject}_{original_sanitized}",
+        subject="poncho",
+        original_sanitized="zorp quib",
+        detail="",
+    )
+    assert out.stem == "zorp_quib"
+    assert strict.seen == ["poncho_zorp_quib"]
+    assert listed.seen == []
+
+
+@pytest.mark.parametrize(
+    ("template", "reads"),
+    [
+        ("{subject}_{detail}", False),
+        ("{original_sanitized}", True),
+        ("{subject|or={original_sanitized}}", True),
+        ("{subject}.{ext}", True),
+    ],
+)
+def test_reads_original(template: str, reads: bool) -> None:
+    assert parse(template).reads_original is reads
